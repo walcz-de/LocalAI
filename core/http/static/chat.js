@@ -1403,8 +1403,34 @@ async function promptGPT(systemPrompt, input) {
 
           if (line.startsWith("data: ")) {
             try {
-              const eventData = JSON.parse(line.substring(6));
-              
+              let eventData = JSON.parse(line.substring(6));
+
+              // The MCP endpoint (/v1/mcp/chat/completions) now emits STANDARD
+              // OpenAI chat.completion.chunk objects — mcp.go delegates to the
+              // regular chat endpoint. The legacy switch below expects custom
+              // {type, ...} events, so a standard chunk (no top-level `type`)
+              // falls through and NOTHING renders ("no answer" in MCP mode).
+              // Translate standard chunks into the legacy shape the switch
+              // understands: reasoning → reasoning, tool_calls → tool_call,
+              // content → assistant, anything else (role-only/empty) → status.
+              if (eventData.type === undefined && Array.isArray(eventData.choices)) {
+                const delta = eventData.choices[0]?.delta || {};
+                if (delta.reasoning_content) {
+                  eventData = { type: "reasoning", content: delta.reasoning_content };
+                } else if (delta.tool_calls && delta.tool_calls.length) {
+                  const tc = delta.tool_calls[0];
+                  eventData = {
+                    type: "tool_call",
+                    name: tc.function?.name,
+                    arguments: tc.function?.arguments || {},
+                  };
+                } else if (delta.content) {
+                  eventData = { type: "assistant", content: delta.content };
+                } else {
+                  eventData = { type: "status", message: "" };
+                }
+              }
+
               // Handle different event types
               switch (eventData.type) {
                 case "reasoning":
