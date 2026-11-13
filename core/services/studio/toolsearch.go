@@ -196,7 +196,13 @@ func toolSearchTools(deferred []session.Tool, groups []string) []session.Tool {
 				}
 				var b strings.Builder
 				for _, h := range hits {
-					fmt.Fprintf(&b, "%s: %s\n", h.Name, firstSentence(h.Description, toolSearchLine))
+					fmt.Fprintf(&b, "%s: %s", h.Name, firstSentence(h.Description, toolSearchLine))
+					// The parameter names spare a tool_describe when the call is simple,
+					// and keep the model from guessing one.
+					if params := paramNames(byName[h.Name].Schema); len(params) > 0 {
+						fmt.Fprintf(&b, " Parameters: %s.", strings.Join(params, ", "))
+					}
+					b.WriteByte('\n')
 				}
 				return strings.TrimRight(b.String(), "\n"), nil
 			},
@@ -248,6 +254,9 @@ func toolSearchTools(deferred []session.Tool, groups []string) []session.Tool {
 				if err != nil {
 					return "", fmt.Errorf("%s: %w", in.Name, err)
 				}
+				if err := checkArgumentNames(t.Schema, args); err != nil {
+					return "", fmt.Errorf("%s: %w", in.Name, err)
+				}
 				// The tool is the one the chat would have offered: its Run
 				// carries the acting user and, for an unattended run, the
 				// action policy.
@@ -280,6 +289,46 @@ func callArguments(raw json.RawMessage) (json.RawMessage, error) {
 		return nil, errors.New("arguments must be an object")
 	}
 	return json.RawMessage(trim), nil
+}
+
+// checkArgumentNames refuses arguments that the tool's schema does not declare.
+// Many tools drop an unknown argument without a word: a model that guesses a
+// parameter (a "query" for a list tool that filters by "search") then gets an
+// unfiltered result and keeps calling. Naming the parameters in the error lets
+// it correct the call at once. An object with properties is closed unless
+// additionalProperties is true or a schema, the rule llama.cpp's grammar
+// builder applies; a schema without properties is not checked.
+func checkArgumentNames(schema, args json.RawMessage) error {
+	var s struct {
+		Properties           map[string]json.RawMessage `json:"properties"`
+		AdditionalProperties json.RawMessage            `json:"additionalProperties"`
+	}
+	if len(schema) == 0 || json.Unmarshal(schema, &s) != nil || s.Properties == nil {
+		return nil
+	}
+	if extra := strings.TrimSpace(string(s.AdditionalProperties)); extra != "" && extra != "false" {
+		return nil
+	}
+	var given map[string]json.RawMessage
+	if json.Unmarshal(args, &given) != nil {
+		return nil
+	}
+	var unknown []string
+	for k := range given {
+		if _, ok := s.Properties[k]; !ok {
+			unknown = append(unknown, fmt.Sprintf("%q", k))
+		}
+	}
+	if len(unknown) == 0 {
+		return nil
+	}
+	sort.Strings(unknown)
+	allowed := paramNames(schema)
+	list := "none"
+	if len(allowed) > 0 {
+		list = strings.Join(allowed, ", ")
+	}
+	return fmt.Errorf("unknown argument %s; the parameters are: %s", strings.Join(unknown, ", "), list)
 }
 
 // oneLine cuts a description to its first sentence or line, at most n runes.

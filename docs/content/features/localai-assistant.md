@@ -72,9 +72,9 @@ Every tool the model is offered is sent to it again on every turn, and the two g
 
 | Tool | What it does |
 |---|---|
-| `tool_search` | Takes a few words (`query`, and `limit`, default 5, at most 20) and returns the best matching tools, each with a one-line description. |
+| `tool_search` | Takes a few words (`query`, and `limit`, default 5, at most 20) and returns the best matching tools, each with a one-line description and the names of its parameters. |
 | `tool_describe` | Takes a tool name and returns its full description and parameters. |
-| `tool_call` | Takes a tool name and its `arguments` and runs the tool. |
+| `tool_call` | Takes a tool name and its `arguments` and runs the tool. An argument the tool's schema does not declare is refused with an error that lists the tool's parameters. |
 
 The three together are under 400 tokens. The setting `chats_tool_search` decides when a chat uses them:
 
@@ -85,6 +85,8 @@ The three together are under 400 tokens. The setting `chats_tool_search` decides
 The tools of MCP connectors load on demand only with `on`. With `auto` and `off` they are sent in full, as before. With `on`, a chat with many connectors sends the three tools instead of every connector schema on every turn: `tool_call` runs the connector tool the chat would have offered, so the switches of the chat, the grants of a saved agent and the `act.spend` rule apply in the same way. The MCP servers of the model's own configuration are not affected.
 
 The decision uses only the tools the chat would send and the window, so a chat gets the same answer on every turn. It changes only when you change the switches of the chat or the model.
+
+`tool_call` checks argument names, not values. A schema whose `properties` are listed is closed unless `additionalProperties` is `true` or a schema, the rule llama.cpp applies when it builds a grammar from a schema; a schema without `properties` is not checked. Many tools drop an argument they do not know without a word, so a model that guesses a parameter (a `query` for a list tool that filters by `search`) would get an unfiltered result and call again; the error names the parameters, and the model can correct the call at once.
 
 Permissions do not change. `tool_call` runs the same tool a direct call would, with the same checks: the role, the switches of the chat, the ceiling of a saved agent, the `act.spend` rule of a run that starts by itself, and the account of the person who is chatting. `tool_search` and `tool_describe` list and describe only tools the chat could call. Any other name, whether the tool exists or not, gets the same answer: `no such tool`. The tools of other groups, like the file and web tools, are always sent in full; so are the tools of MCP connectors unless the setting is `on`. The tools panel (`GET /api/chats/{id}/tools`) marks a group that loads on demand with `deferred: true`, and the Tools menu shows it as "Loaded on demand".
 

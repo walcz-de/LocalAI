@@ -229,6 +229,42 @@ var _ = Describe("the tool search bridge", func() {
 		Expect(err).To(MatchError(ContainSubstring("arguments must be an object")))
 	})
 
+	It("refuses an argument the schema does not declare and names the parameters", func() {
+		b := bridge(fixtureTools())
+		_, err := call(b["tool_call"], `{"name":"gallery_search","arguments":{"title":"qwen","query":"qwen"}}`)
+		Expect(err).To(MatchError(`gallery_search: unknown argument "title"; the parameters are: query, tag`))
+		closed := searchable("closed", "takes nothing")
+		closed.Schema = json.RawMessage(`{"type":"object","properties":{},"additionalProperties":false}`)
+		_, err = call(bridge([]session.Tool{closed})["tool_call"], `{"name":"closed","arguments":{"x":1}}`)
+		Expect(err).To(MatchError(`closed: unknown argument "x"; the parameters are: none`))
+	})
+
+	It("runs a call whose arguments the schema declares or leaves open", func() {
+		b := bridge(fixtureTools())
+		out, err := call(b["tool_call"], `{"name":"gallery_search","arguments":{"query":"qwen","tag":"llm"}}`)
+		Expect(err).NotTo(HaveOccurred())
+		Expect(out).To(Equal(`gallery_search {"query":"qwen","tag":"llm"}`))
+		open := searchable("open", "takes more", "query")
+		open.Schema = json.RawMessage(`{"type":"object","properties":{"query":{"type":"string"}},"additionalProperties":true}`)
+		typed := searchable("typed", "takes strings", "query")
+		typed.Schema = json.RawMessage(`{"type":"object","properties":{"query":{"type":"string"}},"additionalProperties":{"type":"string"}}`)
+		free := searchable("free", "no schema")
+		free.Schema = json.RawMessage(`{"type":"object"}`)
+		b = bridge([]session.Tool{open, typed, free})
+		for _, name := range []string{"open", "typed", "free"} {
+			out, err = call(b["tool_call"], `{"name":"`+name+`","arguments":{"query":"x","title":"y"}}`)
+			Expect(err).NotTo(HaveOccurred(), name)
+			Expect(out).To(ContainSubstring(`"title":"y"`), name)
+		}
+	})
+
+	It("names the parameters of each tool it finds", func() {
+		b := bridge(fixtureTools())
+		out, err := call(b["tool_search"], `{"query":"gallery search","limit":1}`)
+		Expect(err).NotTo(HaveOccurred())
+		Expect(out).To(Equal("gallery_search: Search the model gallery for models by name or tag. Parameters: query, tag."))
+	})
+
 	It("passes the error of the tool through, and cannot call a bridge tool", func() {
 		boom := searchable("boom", "fails")
 		boom.Run = func(context.Context, json.RawMessage) (string, error) { return "", errors.New("it broke") }
