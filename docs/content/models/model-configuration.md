@@ -91,7 +91,7 @@ LocalAI changes only config files that are inside the models directory. If the f
 
 | Field | Type | Description |
 |-------|------|-------------|
-| `parameters.model` | string | Path to the model file (relative to models directory) or URL |
+| `parameters.model` | string | Path to the model file (relative to models directory), or a reference LocalAI downloads (`huggingface://`, `github://`). A plain `https://` URL is kept as it is for backends that fetch it themselves; see below |
 | `download_files` | array | List of files to download. Each entry has `filename`, `uri`, and optional `sha256` |
 
 **Example:**
@@ -104,6 +104,25 @@ download_files:
     uri: https://example.com/model.gguf
     sha256: abc123...
 ```
+
+#### Direct URLs and single-file backends
+
+Backends that open one local file named by `model` cannot use a plain `http://` or `https://` URL there. These are llama.cpp and its builds and forks (`ik-llama-cpp`, `turboquant`, `bonsai`, `ds4`), `whisper`, `stablediffusion-ggml`, and the other native backends that load a GGUF, ONNX or ggml file, such as `piper`, `silero-vad`, `parakeet-cpp` and the `*-tts-cpp` backends. LocalAI does not download such a URL, so the config is refused when it is loaded, with an error that shows the form to use:
+
+```yaml
+# Refused: backend llama-cpp loads a local file
+parameters:
+  model: https://huggingface.co/ggml-org/models/resolve/main/tinyllamas/stories260K.gguf
+
+# Works: the file is downloaded under its name, and model names it
+download_files:
+  - filename: stories260K.gguf
+    uri: https://huggingface.co/ggml-org/models/resolve/main/tinyllamas/stories260K.gguf
+parameters:
+  model: stories260K.gguf
+```
+
+A config imported with `POST /models/import` (the **Import** page) is rewritten to the second form before it is saved, and the file is downloaded as part of the import. Backends that fetch a URL or a repository themselves (`mlx`, `vllm`, `transformers`, `diffusers` and the other Python backends) keep the URL in `model` unchanged. A config with no `backend` is not checked.
 
 ## Model artifacts
 
@@ -300,6 +319,10 @@ and `context_size` and nothing else.
   layer (`99999999`), and the `llama-cpp` backend lowers that to what fits in the
   free device memory unless the model turns off `fit_params` (see [GPU auto-fit settings](#gpu-auto-fit-mode)). Other backends read
   an unset value as their own default.
+  It is the recommended choice, **Auto (recommended)**. For a loaded model on
+  Auto, a line under the choice says what llama.cpp's fitting decided, for
+  example "Auto: 30/40 layers on the GPU, experts of 10 layers in system
+  memory", when the server reports it.
 - **Custom** writes the number you enter. **All layers** writes `99999999`, the
   value LocalAI uses when the key is unset. A slider appears when the memory
   estimate reports the model's layer count (`block_count`); today it does not, so
@@ -564,6 +587,7 @@ These are set via the `options:` array in the model configuration (format: `key:
 | `spec_n_min` / `draft_min` | int | 0 | Minimum draft tokens required to use speculation |
 | `spec_p_min` / `draft_p_min` | float | 0 | Minimum probability threshold for greedy acceptance |
 | `spec_p_split` | float | 0.1 | Split probability for tree-based branching |
+| `spec_adaptive` | bool | on with a draft model, off otherwise | Choose the draft length of each request at every step from the measured acceptance and step time, up to `spec_n_max`. Drafting stops while it does not pay and is tried again later. Works with every `spec_type`. When not set, it is on for a draft model (`draft-simple`, `draft-eagle3`) and off for the n-gram types, MTP, DFlash and DSpark. |
 
 **Draft-model options** (apply when `spec_type=draft`, i.e. a `draft_model` is configured)
 
@@ -1125,6 +1149,24 @@ feature_flags:
   feature_name: true
   another_feature: false
 ```
+
+## Concurrency Limits
+
+`limits` caps how many requests one model serves at the same time:
+
+```yaml
+limits:
+  max_concurrent: 1        # 0 or unset means no limit
+  retry_after_seconds: 30  # 0 or unset means 1 second
+```
+
+When the model already serves `max_concurrent` requests, LocalAI refuses a new one with HTTP `429`, `type: "rate_limit_error"`, `code: "admission_rejected"` and a `Retry-After` header set to `retry_after_seconds`. It does not queue the request. The limit applies to every inference endpoint that names the model: chat, completions, edits, embeddings, moderations, `/v1/responses`, Anthropic messages, audio transcription, speech, diarization and classification, and image generation, inpainting and upscaling. Realtime sessions do not count against it.
+
+A request with `background: true` on `/v1/responses` holds its slot only until the response is queued, not while it runs.
+
+The count is kept per LocalAI instance. With several frontends, each one applies the limit on its own.
+
+Unlike `--max-concurrent-backend-requests`, which counts the requests of all models together, this limit is per model. For example, `max_concurrent: 1` on a whisper model refuses a second transcription while chat requests to other models continue.
 
 ## MCP Configuration
 

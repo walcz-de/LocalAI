@@ -182,6 +182,9 @@ var drafting = &es.Drafting{
 		Default: "4 in builds with paged serving",
 		Doc:     "Pause drafting while more than this many requests generate, and resume when the load drops. 0 never pauses.",
 	},
+	// Drawn as a toggle under every mode, not among the rarely used flags:
+	// it changes the speed of drafting more than any other flag.
+	AdaptiveKey: "spec_adaptive",
 	Modes: []es.DraftMode{
 		{
 			ID: "off", Label: "Off",
@@ -211,6 +214,56 @@ var drafting = &es.Drafting{
 			Set:    map[string]any{"spec_n_max": 6, "spec_p_min": 0.75},
 			Fields: []string{"spec_n_max", "spec_p_min"},
 		},
+	},
+}
+
+// placementProfiles hold the one placement setup of the quick setup, Auto:
+// nothing about placement is written, so llama.cpp's fitting (-fit, on by
+// default) decides how many layers go to the GPU and which MoE experts stay in
+// system memory, from the free memory of the device when the model loads. The
+// fields, the tensor placement block, the MoE entries of the placement section
+// and the manual presets are the ways to override it; any of them reads back
+// as Custom.
+var placementProfiles = []es.Preset{
+	{
+		ID: "placementAuto", Name: "Auto (recommended)", Profile: true, Set: es.ProfileSetPlacement,
+		Description: "llama.cpp fits the model to the free memory when it loads: how many layers go to the GPU, and which MoE experts stay in system memory.",
+		BestFor:     "Most models. Override it only to place the model by hand.",
+		Settings: map[string]any{
+			"gpu_layers": nil, "override_tensor": nil, "n_cpu_ffn": nil, "moe_cache_cpu_share": nil, "fit": nil,
+		},
+		Clears: []string{"cpu_moe", "n_cpu_moe", "moe_cache_mib"},
+	},
+}
+
+// draftProfiles are the drafting setups of the quick setup. Measured on
+// NVIDIA Thor with Qwen3-8B and a Qwen3-0.6B draft model at 1, 4 and 8
+// streams: the adaptive draft length was 33%, 22% and 59% faster than a
+// fixed one with the draft model on prose; on code edits it was about even
+// with the draft model (6% slower at 4 streams) and with n-grams (12% and 8%
+// slower at 4 and 8 streams). So chat gets it and code editing does not.
+var draftProfiles = []es.Preset{
+	{
+		ID: "draftOff", Name: "Off", Profile: true, Set: es.ProfileSetDrafting, DraftMode: "off",
+		Description: "No drafting: every token comes from the model alone.",
+		BestFor:     "Many parallel requests, and speed comparisons.",
+	},
+	{
+		ID: "draftChat", Name: "Chat: draft model, adaptive", Profile: true, Set: es.ProfileSetDrafting, DraftMode: "model",
+		Description: "A small draft model proposes tokens, and the adaptive draft length picks how many at each step.",
+		BestFor:     "Chat and prose. Measured 22% to 59% faster than a fixed draft length.",
+		Settings:    map[string]any{"spec_adaptive": true},
+	},
+	{
+		ID: "draftCode", Name: "Code editing: n-gram", Profile: true, Set: es.ProfileSetDrafting, DraftMode: "ngram",
+		Description: "N-gram drafting proposes text that is already in the context. No extra model. The adaptive draft length stays off.",
+		BestFor:     "Code edits and other output that repeats its input.",
+		Settings:    map[string]any{"spec_type": "ngram-mod", "spec_adaptive": false},
+	},
+	{
+		ID: "draftMtp", Name: "MTP", Profile: true, Set: es.ProfileSetDrafting, DraftMode: "mtp",
+		Description: "The model's multi-token prediction head drafts, with the values LocalAI uses for MTP. Only for a model with an MTP head.",
+		BestFor:     "Models with an MTP head: no second model to load.",
 	},
 }
 
@@ -245,6 +298,12 @@ var presets = []es.Preset{
 	},
 }
 
+// allPresets lists the profiles, then the one-shot presets.
+func allPresets() []es.Preset {
+	out := append(append(append([]es.Preset{}, placementProfiles...), profiles...), draftProfiles...)
+	return append(append(out, presets...), upstreamPreset())
+}
+
 // Engine returns the llama.cpp engine.
 func Engine() *es.Engine {
 	return &es.Engine{
@@ -260,14 +319,14 @@ func Engine() *es.Engine {
 			Excluded: []string{"ik-llama-cpp"},
 			Empty:    true,
 		},
-		Groups: []es.Group{GroupMemory, GroupSpeed, GroupServing, GroupPlacement, GroupSampling, GroupTemplate, GroupSpeculative, GroupAdvanced},
+		Groups: []es.Group{GroupMemory, GroupSpeed, GroupPatches, GroupServing, GroupPlacement, GroupSampling, GroupTemplate, GroupSpeculative, GroupAdvanced},
 		// Drawn closed: rarely used, and some of them turn other features off.
 		// The speculative group is the Drafting section, drawn open with its
 		// rarely used flags folded inside it.
 		Collapsed: []es.Group{GroupAdvanced},
-		Flags:     flags,
+		Flags:     append(append([]es.Flag{}, flags...), patchFlags()...),
 		Combined:  []es.Combined{loadMode, backendSampling},
-		Presets:   append(append([]es.Preset{}, profiles...), presets...),
+		Presets:   allPresets(),
 		// The MoE placement section of the editor writes these.
 		ReservedOptions: []string{"cpu_moe", "n_cpu_moe", "moe_cache_mib"},
 		Estimate: map[string]string{

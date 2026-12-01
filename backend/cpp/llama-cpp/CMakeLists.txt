@@ -164,6 +164,11 @@ if(LLAMA_GRPC_BUILD_TESTS)
     target_compile_features(option_parse_test PRIVATE cxx_std_17)
     add_test(NAME option_parse_test COMMAND option_parse_test)
 
+    add_executable(patch_switches_test patch_switches_test.cpp patch_switches.h)
+    target_include_directories(patch_switches_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+    target_compile_features(patch_switches_test PRIVATE cxx_std_17)
+    add_test(NAME patch_switches_test COMMAND patch_switches_test)
+
     add_executable(parallel_params_test parallel_params_test.cpp parallel_params.h)
     target_include_directories(parallel_params_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
     target_compile_features(parallel_params_test PRIVATE cxx_std_17)
@@ -178,6 +183,11 @@ if(LLAMA_GRPC_BUILD_TESTS)
     target_include_directories(prompt_cache_policy_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
     target_compile_features(prompt_cache_policy_test PRIVATE cxx_std_17)
     add_test(NAME prompt_cache_policy_test COMMAND prompt_cache_policy_test)
+
+    add_executable(draft_policy_test draft_policy_test.cpp draft_policy.h)
+    target_include_directories(draft_policy_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+    target_compile_features(draft_policy_test PRIVATE cxx_std_17)
+    add_test(NAME draft_policy_test COMMAND draft_policy_test)
 
     add_executable(slot_cache_test slot_cache_test.cpp slot_cache.h)
     target_include_directories(slot_cache_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})

@@ -20,6 +20,222 @@ patches alive. Other files in `patches/` are not applied.
 | `0006-server-prompt-cache-disk.patch` | Backport of ggml-org/llama.cpp#32303 (open): a disk tier under the RAM prompt cache, `cache_disk_path` and `cache_disk_max_size_mib`. Rebased on the pin (`server_prompt::lora` instead of `lora_changed`; the startup lora config is `server_prompt_cache::lora_disk`). Tests, README and the Python test of the pull request are left out. Drop it when the pin contains #32303. |
 | `0007-prompt-cache-disk-localai.patch` | LocalAI hooks on 0006: cache namespaces (a salt in the prefix hash chain), zero-retention prompts kept off disk, the writer thread, the bounded save on unload, retention (ttl, namespace quota), free-space watermarks, the read-or-recompute gate and fewer checkpoints per file. See "Disk prompt cache" below. |
 | `0008-llguidance-template-grammars.patch` | The grammars llama.cpp generates (chat-template tool calls, a response format next to tools) run on llguidance when `common_params_sampling::grammar_llguidance` is set: the GBNF is translated to llguidance Lark at sampler creation, the lazy triggers are kept, and the request falls back to GBNF when translation, compilation or llguidance fails, or when llguidance rejects a sampled token that GBNF accepts. `grpc-server.cpp` sets the field when `grammar_engine` is `llguidance` (`template_grammars_on_llguidance`, `grammar_engine.h`). Rules below. |
+| `0009-cuda-kv-rows-f16-convert.patch` | Backport of ggml-org/llama.cpp#33427 (open): with a unified KV cache and a quantized K/V type, CUDA flash attention converts only the K/V rows in use to f16. Builds on #32520. Test cases of the pull request left out. Drop it when the pin contains #33427. |
+| `0010-cuda-mmq-stream-k-column-order.patch` | Backport of ggml-org/llama.cpp#32921 (open): MMQ stream-k walks the column tiles outermost when a block gets several tiles (NVIDIA, dense, J == 128), so blocks that read the same rows of x share them in L2. Test cases left out. Drop it when the pin contains #32921. |
+| `0012-cuda-fa-mma-ncols2-head-padding.patch` | Backport of ggml-org/llama.cpp#31641 (open): from 32 tokens up, the MMA flash attention kernel picks the `ncols2` that pads the GQA ratio least (ratios 5, 6, 9, 12). Test cases left out. Drop it when the pin contains #31641. |
+| `0017-spec-adaptive-draft.patch` | Adaptive speculative draft length: with `common_params::spec_adaptive` (model option `spec_adaptive`, `--spec-adaptive`), each step picks every decoding slot's draft length from the measured acceptance and step time (`draft_policy.h`). Off in `common.h`; LocalAI turns it on by default for a draft model. Rules below. |
+| `0070-metal-moe-fewrow.patch` | Metal: below 32 tokens, the tokens routed to the same expert share one read of its Q8_0 weights in `MUL_MAT_ID` (speculative verify windows, several decoding sequences). New kernel and dispatch files plus small hooks; `LLAMA_LOCALAI_METAL_MOE_FEWROW=0`, or the model option `localai_metal_moe_fewrow:false`, runs the upstream code. Rules below. |
+| `0071-metal-fa-gqa-rows.patch` | Metal: single-token decode flash attention over a long KV reads and dequantizes each K/V element once for several query heads of a GQA group (Q8_0 K/V, or F16 with head size 64 and 8 or more heads per KV head). New kernel and dispatch files plus small hooks; `LLAMA_LOCALAI_METAL_FA_GQA=0`, or the model option `localai_metal_fa_gqa:false`, runs the upstream code. Rules below. |
+
+## Runtime switches
+
+A patch that can be turned off at run time reads one `LLAMA_LOCALAI_*`
+variable, once per process. Each switch can also be set per model with its
+model option: `grpc-server.cpp` sets the variable from the option before it
+loads the model, and keeps a variable that is already set in the environment.
+The option names and variables are in `patch_switches.h` and in
+`PatchSwitches` (`pkg/enginesettings/llamacpp/patches.go`), which the model
+editor draws and a test keeps equal to the header. A new switch needs an entry
+in both tables and a row in the switches table of
+`docs/content/models/engine-settings.md`.
+
+## Upstream speed backports (0009, 0010, 0012)
+
+These patches carry open upstream pull requests that make CUDA inference
+faster, so LocalAI users get the speed before upstream merges them. They
+change only ggml kernel code: no API, option or file format. Each patch is
+the source part of the pull request at the head commit named in its header,
+regenerated against the pin; the `tests/test-backend-ops.cpp` cases of the
+pull requests are left out, because LocalAI does not build that test and the
+file changes on almost every bump.
+
+LocalAI measured each one against the same tree without it (CUDA on GB10
+sm_121 and Thor sm_110; `test-backend-ops` passes for MUL_MAT, MUL_MAT_ID,
+FLASH_ATTN_EXT and GET_ROWS on both). Medians of at least 3 alternated runs;
+decode (tg128) does not change on either device.
+
+| Patch | Pull request | Author's claim | LocalAI measurement |
+|---|---|---|---|
+| 0009 | #33427 | +16% decode with a unified KV cache, q8_0 K/V and several populated slots (RTX 3060 Ti). | GB10, Qwen3-8B Q4_K_M, `-kvu`, q8_0 K/V: prompt +6% to +8% at 1, 3 and 8 sequences, decode unchanged. Thor: 0% to +3%. |
+| 0010 | #32921 | Up to +26% prompt processing at micro-batch 256 and 512 on GB10 (27B Q8_0). Not bit-exact with the old order. | GB10, micro-batch 256 / 512: gemma-3-27B Q4_K_M +6.5% / +13.1%, Llama-3.1-8B +4.2% / +8.8%, Qwen3-8B +2.3% / +6.7%. Thor: within noise. |
+| 0012 | #31641 | 1.24x to 1.42x flash attention for GQA ratios 5 and 6 at batches of 32 to 2048. | GB10, Qwen3-14B (GQA ratio 5), `-fa 1 -ub 512`: pp512 +11.4%, pp2048 +13.4%. |
+
+Measured and not carried (do not add them back without new numbers):
+
+- ggml-org/llama.cpp#33351 (MMQ MoE force_tiling): on Thor, gpt-oss-20b
+  MXFP4 prompt processing is 3.6% to 4.3% slower (an MoE Q8_0 model gains
+  1% to 2%); GB10 is unchanged.
+- ggml-org/llama.cpp#31022 (Vulkan `mul_mat_vecq` dequant hoist): on Strix
+  Halo (RADV gfx1151), Qwen3-8B Q4_K_M decode with 8 sequences is 6% to 8%
+  slower; single-stream decode is unchanged.
+
+Rules for each bump:
+
+1. Check each pull request: `gh pr view N -R ggml-org/llama.cpp --json
+   state,mergeCommit`. When it is merged, check that the pin contains the
+   merge commit (`git merge-base --is-ancestor <mergeCommit> <pin>` in a
+   llama.cpp clone) and delete the patch in the bump pull request.
+   `upstream-watch.sh` probes for each one too (run it on the unpatched
+   pin); a probe can miss a pull request that changed before it merged, so
+   `gh` is the check that counts.
+2. When the pull request is closed without a merge, delete the patch.
+3. When a patch stops applying, rebase it on the pin from the pull request's
+   current head (`gh pr diff N`) and regenerate it with `git diff` from a
+   checkout of the pin with 0001 to the previous patch applied. If the
+   rebase is not simple, delete the patch: it is an optimisation, and the
+   bump must not wait for it.
+4. Keep the header of the patch: the pull request number, the head commit
+   it was taken from, and the drop condition.
+
+0009, 0010 and 0012 touch only `ggml/src/ggml-cuda/`. `prepare.sh` still
+applies every patch for every build, so a patch that stops applying fails
+all builds of the bump, CPU included: drop or rebase it rather than hold the
+bump.
+
+### Test cases of the Metal patches
+
+The `test-backend-ops` cases of 0070 and 0071 live in `patches/tests/`, not
+in the applied patches: `tests/test-backend-ops.cpp` changes on almost every
+llama.cpp bump, and LocalAI does not build it, so a stale test hunk would
+fail the bump for nothing. To check a patch on a Mac after a bump, apply the
+patches as `prepare.sh` does, then `patch -p1 < patches/tests/<file>.diff`,
+build `test-backend-ops` with Metal and run `-o MUL_MAT_ID` and
+`-o FLASH_ATTN_EXT`. 0071 depends on the layout of the vec reduce buffer and
+the pad buffer order: a change there builds fine but gives wrong results, so
+run these tests after every bump that touches `ggml-metal-ops.cpp`.
+
+## Rules for 0017
+
+The upstream server drafts up to a fixed `n_max` tokens per step (a
+probability floor `p_min` can stop a draft model earlier). With
+`spec_adaptive` on, the server asks `draft_policy.h` (LocalAI-owned, tested by
+`draft_policy_test.cpp`, copied to `tools/server/` by `prepare.sh`) for the
+draft length of each decoding slot at every step. The policy keeps:
+
+- per slot, the acceptance of each draft position, with exponential decay
+  (0.9 per verify step), shrunk towards a server-wide estimate (0.98), which a
+  new request starts from;
+- the wall time of a decode step (decode, drafter `process()` and sampling)
+  by the number of tokens in the batch, bucketed by the number of decoding
+  slots and the mean context length; only steps without prompt tokens count;
+- the wall time of the drafter by the longest draft, by slot bucket;
+- a calibration of the drafter's top-candidate probability against the
+  observed acceptance, when the drafter reports it.
+
+It picks the lengths that maximise `(slots + expected accepted tokens) /
+(drafter time + step time)`, jointly for all slots (greedy by marginal gain),
+and drafts nothing unless that beats plain decoding by 5%. A slot that falls
+back drafts a 4-token probe after 8, 16, ... up to 128 plain steps; a probe
+that produced no draft (an n-gram drafter found no match) is asked for again at
+the next step, since it cost nothing. After the
+drafter ran, drafts with probabilities are cut where the next token is not
+worth its verify time. The length reaches the drafters through the existing
+per-sequence limit (`common_speculative_draft_params::n_max`), which every
+drafter type honours (the generic truncation in `common_speculative_draft()`),
+so draft-simple, eagle3, MTP, DFlash, DSpark, DFlash2, LiliCorr and every
+n-gram type work with it. `spec_max_streams` (0002) caps first: while drafting
+is paused, every cap is 0 and the policy only measures plain steps.
+
+With the field off (the default in `common.h`) the server takes the upstream
+path: the only added work is two `ggml_time_us()` calls per step and one per
+draft, whose results are discarded.
+
+LocalAI sets the field after the options and the passthrough flags, when the
+drafter types are known (`serving_policy::resolve_spec_adaptive`, tested in
+`serving_policy_test.cpp`). The model option `spec_adaptive` wins, then a
+`--spec-adaptive` or `--no-spec-adaptive` passthrough flag. Without either it
+is on when the types include a draft model (draft-simple, eagle3) and off for
+the n-gram types (ngram-simple, ngram-map-k, ngram-map-k4v, ngram-mod,
+ngram-cache). MTP, DFlash, DSpark, DFlash2 and LiliCorr are not measured yet,
+so they keep it off, also when chained with a draft model. The patch is not
+involved: the field stays a plain bool.
+
+| Hook | Anchor (grep) | What it does |
+|---|---|---|
+| S1 | `spec_adaptive` in `common.h`, `--spec-adaptive` in `arg.cpp` | The field, off by default, and its flag (`LLAMA_ARG_SPEC_ADAPTIVE`). |
+| S2 | `result_p` in `speculative.h` and `speculative.cpp` | Optional output of the drafter's top-candidate probability per drafted token, filled by draft-simple, eagle3, MTP, DFlash and DSpark next to `result`. Last field of the struct, so the server's positional initialiser is unchanged. |
+| S8 | `judge acceptance on the verified part` in `speculative.cpp` | ngram-mod cuts its own draft to `n_max` before it records the draft length, only when `result_p` is set (spec_adaptive). Otherwise its acceptance check (`n_accepted / n_draft_last` below 0.25 five times) sees a 64-token draft of which only the capped part was verified, and resets its n-gram table again and again. |
+| S3 | `spec_policy.plan` in `pre_decode()` | Before the slot scan: the generating slots, their cap (`get_n_draft_max()` and `common_speculative_n_max()`, 0 while paused or replaying a draft) and context length go in, a length per slot comes out (`spec_k`). Every 4096 steps one log line says what the policy chose (`spec_policy.report`). |
+| S4 | `spec_k[slot.id]` at `n_draft_max` | The length caps `n_draft_max` for a fresh draft only; a pending (replayed) draft is left alone. 0 skips drafting for the slot. |
+| S5 | `observe_draft`, `spec_policy.trim` after `common_speculative_draft` | Drafter wall time; then the cut of fresh drafts by probability (`spec_draft` and `spec_draft_q` shortened together, before the checkpoints and `n_draft_tokens`). |
+| S6 | `spec_n_decode`, `observe_step` in `update_slots()` | Wall time of the decode loop and `post_decode()`, recorded only when the batch held decode tokens alone. |
+| S7 | `observe_accept` in `post_decode()` | Drafted and accepted counts (and the probabilities) of each verify, before the rollback branch, skipped on a replay and with synthetic acceptance. |
+
+`server-context.cpp` gets 51 lines, above the target of about 30: the plan
+(S3) and the cut (S5) each need a loop over the slots to build the policy's
+input, and keeping them in the server avoids exposing slot internals to the
+header. Everything else is one or two lines per hook.
+
+Upstream invariants it relies on. Check them after a bump:
+
+1. `common_speculative_draft()` truncates every drafter's result to
+   `dp.n_max` when it is positive (the generic path after `impl->draft()`).
+   A drafter that ignores `dp.n_max` while drafting (MTP, DFlash) still
+   drafts its full length, then gets cut: correct, but the drafter time does
+   not shrink.
+2. `pre_decode()` fills `common_speculative_get_draft_params()` with a
+   positional initialiser; S2 adds its field after `seed`.
+3. `post_decode()` verifies a draft with `common_sampler_sample_and_accept_n*`
+   and returns before `common_speculative_accept()` on a rollback with a
+   checkpoint (replay); S7 sits before that branch and skips the replay pass.
+4. A slot's `spec_draft` is non-empty at the start of `pre_decode()` only for
+   a replay; S3 and S4 leave such a slot alone.
+5. The decode loop of `update_slots()` (`decode()` then `post_decode()` per
+   `n_batch` chunk) is one step; S6 wraps it.
+
+ngram-map-k and ngram-map-k4v remember how many tokens of a value were
+accepted and draft no more than that next time, so a short cap of the policy
+(a probe) can shorten their later drafts too. Not measured.
+
+Greedy output does not depend on the draft length (verification accepts the
+target's argmax), except where a different verify batch shape rounds the
+logits differently at a near tie, as with any change of `n_max`.
+
+Measured on NVIDIA Thor (sm_110), Qwen3-8B Q4_K_M, `llama-server` from one
+binary with and without `--spec-adaptive`, 8 slots, 16384 context, 8 prompts
+of 256 tokens per round with 1, 4 or 8 in flight, temperature 0, median of 3
+rounds (total tokens per second; each round uses prompts no earlier round
+used, so n-gram tables do not learn the answers):
+
+| Drafter, prompts | 1 stream | 4 streams | 8 streams |
+|---|---|---|---|
+| Qwen3-0.6B Q8_0 draft, `n_max` 8, prose | +32.9% (42.9 vs 32.3) | +22.1% (53.9 vs 44.1) | +58.7% (138.5 vs 87.3) |
+| Qwen3-0.6B Q8_0 draft, `n_max` 8, code edits | +0.2% | -5.9% (91.7 vs 97.5) | +0.4% |
+| ngram-mod, code edits | +0.1% | -11.6% (100.7 vs 113.9) | -7.8% (102.3 vs 111.0) |
+| ngram-mod, prose | 0.0% | +0.1% | +0.3% |
+
+Measured on NVIDIA GB10, the same model, draft model and server setup
+(8 slots, total tokens per second, median of 3 rounds), adaptive against fixed:
+
+| Drafter, prompts | 1 stream | 4 streams | 8 streams |
+|---|---|---|---|
+| Qwen3-0.6B Q8_0 draft, prose | +32.6% | +63.6% | +39.9% |
+| Qwen3-0.6B Q8_0 draft, code edits | +2.6% | +9.7% | -0.8% |
+| n-gram, code edits | +1.0% | not complete | not complete |
+
+On GB10 at 8 streams on prose, no drafting at all was faster still (294.6
+tokens per second), which is what `spec_max_streams` is for. In this batched
+setup greedy output with fixed drafting already differs from greedy output
+without drafting on most prose prompts, so the output differences between the
+runs come from the numerics of the batch size, not from the policy.
+
+The policy stops a draft model that does not pay on prose and is about even
+with fixed drafting on code edits, so LocalAI turns it on by default for a
+draft model. With n-gram drafting on code edits at several streams it was
+slower than fixed drafting on Thor, so it stays off for the n-gram types.
+Without drafting at all, prose at 4 and 8 streams is faster still
+(68.6 and 249.0 tokens per second): the draft model's `process()` of every
+target batch runs whether the policy drafts or not, which only
+`spec_max_streams` (0002) or no draft model avoids. A suspect for the
+multi-stream loss is the cost of the plan itself (a greedy pass over up to
+512 draft positions per step, each with an interpolation scan of the cost
+table); profile it before turning the default on for n-gram drafting.
+
+Drop 0017 when upstream chooses the draft length from measured cost
+(ggml-org/llama.cpp#27210 adaptive MTP depth, #33352 adaptive n-gram and
+#33429 cover parts of it; probe: an adaptive or `n_max` decision in
+`common/speculative.cpp` or `tools/server/server-context.cpp`), and map
+`spec_adaptive` to the upstream switch.
 
 ## Rules for 0008
 
@@ -129,6 +345,162 @@ triggers (probe: `llguidance` next to `grammar_lazy` or `grammar_triggers` in
 emit llguidance grammars directly. If upstream changes `common_llg`, the
 tokenizer in `llguidance.cpp` or the grammar branch of `common_sampler_init`,
 re-port L2 to L5 from the anchors above.
+
+## Rules for 0070 (Metal MUL_MAT_ID with few tokens)
+
+Scope: the Metal backend only. New files
+`ggml/src/ggml-metal/kernels/localai_moe_fewrow.metal` (the kernel) and
+`ggml/src/ggml-metal/ggml-metal-localai-moe.cpp` (the dispatch), one line each
+in `ggml/src/ggml-metal/CMakeLists.txt` and `ggml-metal-device.m` to build and
+load them, a branch in `ggml-metal-ops.cpp`, and test cases in
+`tests/test-backend-ops.cpp`.
+
+Below 32 tokens, upstream runs `kernel_mul_mv_id`: one mat-vec per (token,
+slot) pair. Tokens routed to the same expert each read and dequantize that
+expert's weights. `kernel_localai_mul_mv_id_fewrow` keeps the same grid; the
+threadgroup of the first pair of an expert computes every pair routed to that
+expert (the 32 threads of a simdgroup split K, load the activation chunk of up
+to 4 pairs once and use it for 4 weight rows), and the other pairs exit.
+
+It is used only where it measured faster than upstream on an Apple M4: Q8_0
+experts, 8 to 31 tokens, F32 activations, at most 256 (token, slot) pairs.
+For Q4_0, Q4_K, Q6_K and MXFP4 experts, and below 8 tokens, the kernel was
+slower (the generic dequantization costs more than the weight reads it saves),
+so those cases run the upstream kernels. Measurements are below.
+
+`LLAMA_LOCALAI_METAL_MOE_FEWROW=0` (read once per process) turns it off; the
+op then runs exactly the upstream code. It is on by default: it passes `test-backend-ops -o MUL_MAT_ID` and was
+faster in every model run where it applies, with no regression where it does
+not.
+
+| Hook | Anchor (grep) | What it does |
+|---|---|---|
+| M1 | `ggml_metal_localai_moe_fewrow_encode` in `ggml-metal-ops.cpp` | In `ggml_metal_op_mul_mat_id`, an `else if` between the `use_mm` branch and the upstream mat-vec branch: when the helper encodes the op, the upstream branch is skipped. Plus the prototype above the function. |
+| M2 | `localai_moe_fewrow` in `ggml-metal-device.m` | One `X(...)` entry in `GGML_METAL_LIBS`, so the kernel file is compiled and its functions are indexed. |
+| M3 | `ggml-metal-localai-moe.cpp`, `localai_moe_fewrow.metal` in `ggml-metal/CMakeLists.txt` | The host file in `ggml_add_backend_library` and the kernel in `METALLIB_KERNEL_SOURCES`. |
+| M4 | `LocalAI: patches/0070` in `tests/test-backend-ops.cpp`, from `patches/tests/0070-metal-moe-fewrow-tests.diff` (not applied by `prepare.sh`) | Eval cases (Q8_0 on 4 experts, so tokens share experts, 8 to 31 tokens, broadcast and skipped slots) and perf cases (Q8_0 and Q4_K, 64 experts top-8 and 8 experts top-2, 1 to 31 tokens). |
+
+Upstream invariants it relies on. Check them after a bump:
+
+1. `ggml_metal_op_mul_mat_id` ends with `if (use_mm) {...} else {mat-vec}`
+   and the mat-vec branch is `kernel_mul_mv_id` with one threadgroup per
+   (row block, pair). M1 sits between the two branches.
+2. `ggml_metal_kargs_mul_mv_id` has `nei0`, `nei1`, `nbi1`, `ne00`, `ne01`,
+   `nb01`, `nb02`, `ne11`, `nb11`, `nb12`, `ne0`, `ne1`; the kernel reads
+   them by name.
+3. The ids are int32, `-1` marks a skipped slot, and its output row is zero.
+4. `kernels/dequantize.h` has `dequantize_q8_0(block, il, float4x4)` with
+   16 weights per `il`.
+5. The per-kind library table (`GGML_METAL_LIBS`) and the embed loop in
+   `CMakeLists.txt` load every file of `METALLIB_KERNEL_SOURCES`.
+
+Measured on an Apple M4 (10-core GPU, 16 GB), pin `779b413a67`, the same
+binary with the switch off and on, alternated, 3 runs each, medians (spread
+under 3% unless noted):
+
+| Run | off | on | on/off |
+|---|---|---|---|
+| op, Q8_0, 64 experts top-8, m 1024, k 2048: 8 / 16 / 31 tokens (us) | 1046 / 1985 / 3662 | 941 / 1411 / 2124 | 1.11 / 1.41 / 1.72 |
+| op, Q8_0, 8 experts top-2, m 4096, k 4096: 8 / 16 / 31 tokens (us) | 1409 / 2715 / 4998 | 1437 / 2201 / 4410 | 0.98 / 1.23 / 1.13 |
+| OLMoE-1B-7B Q8_0, `llama-batched-bench` decode, 8 / 16 sequences (t/s) | 133.8 / 142.5 | 201.6 / 245.8 | 1.51 / 1.73 |
+| OLMoE-1B-7B Q8_0, `llama-perplexity -c 512 --chunks 3`, `-ub 8` / `-ub 16` (s, wall) | 11.21 / 10.55 | 7.37 / 6.13 | 1.52 / 1.72 |
+| same, 1 and 4 sequences, `-ub 4`, pp512, tg128; OLMoE Q4_K_M | | | 1.00 |
+
+Perplexity is unchanged (4.7501 and 4.7503 at `-ub 8`). `llama-perplexity`
+with a small `-ub` stands in for a speculative verify window: each batch is
+8 or 16 consecutive tokens of real text. The batched-bench sequences decode
+random tokens, so their experts overlap less than in real use.
+
+Drop it when the pin contains an equivalent: watch ggml-org/llama.cpp#30047
+(few-row MMA kernels for MUL_MAT_ID) or any upstream change that shares
+expert weight reads below 32 tokens. `upstream-watch.sh` probes for
+`mul_mv_mma_id`.
+
+## Rules for 0071 (Metal decode flash attention with GQA)
+
+Scope: the Metal backend only. New files
+`ggml/src/ggml-metal/kernels/localai_fa_gqa.metal` (the kernel) and
+`ggml/src/ggml-metal/ggml-metal-localai-fa.cpp` (the choice of pipeline,
+grid and threadgroup memory), one line each in
+`ggml/src/ggml-metal/CMakeLists.txt` and `ggml-metal-device.m`, a few lines
+in the vec branch of `ggml_metal_op_flash_attn_ext` in `ggml-metal-ops.cpp`,
+and test cases in `tests/test-backend-ops.cpp`.
+
+`kernel_flash_attn_ext_vec` runs one threadgroup per query head: with GQA,
+each head of a group reads the K/V of the group again, and so does each
+block of query rows. `kernel_localai_fa_gqa` gives a threadgroup R (query row,
+head) pairs of one KV head, and each simdgroup dequantizes every K/V element
+once for the R pairs. The softmax, the split of the KV over the workgroups
+and the output layout are those of the vec kernel, so the upstream
+`kernel_flash_attn_ext_vec_reduce` still combines the workgroups.
+
+It is used only where it measured faster than upstream on an Apple M4,
+single-token decode (one query row) over a KV of 4096 cells or more, with
+no ALiBi, sparse mask or `kv_rows` list:
+
+| K/V | head size | query heads per KV head | R |
+|---|---|---|---|
+| Q8_0 | 64 | 4 or more | 4 |
+| Q8_0 | 128 | 8 or more | 2 |
+| F16 | 64 | 8 or more | 2 |
+
+Elsewhere it was slower, the speculative verify windows (2 to 8 query rows)
+and short contexts (too few threadgroups) included: with F16 K/V the GQA re-reads of upstream already come from the
+cache, and with several rows the vec kernel is limited by compute, which
+sharing the reads does not change. Those cases run the upstream kernel.
+Measurements are below.
+
+`LLAMA_LOCALAI_METAL_FA_GQA=0` (read once per process) turns it off; the op
+then runs exactly the upstream code. It is on by default: it passes `test-backend-ops -o FLASH_ATTN_EXT` and was
+faster where it applies; elsewhere the upstream kernel runs.
+
+| Hook | Anchor (grep) | What it does |
+|---|---|---|
+| F1 | `ggml_metal_localai_fa_gqa(lib, op,` in `ggml-metal-ops.cpp` | After the upstream vec pipeline is chosen: `localai_tg0`, `localai_tg1` and `localai_smem` start as the upstream grid and threadgroup memory, and the helper replaces them and the pipeline when the GQA kernel applies. Plus the prototype above `ggml_metal_op_flash_attn_ext_use_vec`. |
+| F2 | `localai_smem`, `localai_tg0` in `ggml-metal-ops.cpp` | The upstream `smem` line and the two `dispatch_threadgroups` lines of the vec branch read these variables. |
+| F3 | `localai_fa_gqa` in `ggml-metal-device.m` | One `X(...)` entry in `GGML_METAL_LIBS`. |
+| F4 | `ggml-metal-localai-fa.cpp`, `localai_fa_gqa.metal` in `ggml-metal/CMakeLists.txt` | The host file and the kernel source. |
+| F5 | `LocalAI: patches/0071` in `tests/test-backend-ops.cpp`, from `patches/tests/0071-metal-fa-gqa-rows-tests.diff` (not applied by `prepare.sh`) | Eval cases (GQA 4 and 8, head sizes 64 and 128, KV 4100, 1 to 4 rows, F16 and Q8_0, no mask, sinks, softcap, a partial last KV block) and perf cases (KV 4k to 32k, 1 to 8 rows). |
+
+Upstream invariants it relies on. Check them after a bump:
+
+1. The vec path writes, for `nwg > 1`, the partial results to `tmp` with the
+   layout `[row][DV/4][nwg]` float4 followed by `[row][nwg][S, M]`, and
+   `kernel_flash_attn_ext_vec_reduce` reads that layout. The GQA kernel
+   writes the same layout.
+2. The pad kernel (`has_kvpad`) writes K, V and the mask of the last partial
+   block of 32 to the `pad` buffer in the order K, V, mask, as the vec kernel
+   reads them.
+3. `ggml_metal_kargs_flash_attn_ext_vec` keeps its field names; K/V head
+   `h / (ne02/ne_12_2)` serves query head `h`.
+4. `nsg` and `nwg` are chosen before the pipeline, and the vec branch calls
+   `dispatch_threadgroups` with `(rows, heads, ne03*nwg)`.
+
+Measured on an Apple M4 (10-core GPU, 16 GB), pin `779b413a67`, the same
+binary with the switch off and on, alternated, 3 runs each, medians (spread
+under 3%):
+
+| Run (one query row, 8 KV heads) | off (us) | on (us) | on/off |
+|---|---|---|---|
+| op, Q8_0, head 64, GQA 4, KV 4096 / 32768 | 79.1 / 540.9 | 66.9 / 431.2 | 1.18 / 1.25 |
+| op, Q8_0, head 64, GQA 8, KV 4096 / 32768 | 162.5 / 1074.0 | 124.3 / 771.1 | 1.31 / 1.39 |
+| op, Q8_0, head 128, GQA 8, KV 4096 / 32768 | 280.8 / 1884.4 | 250.1 / 1590.6 | 1.12 / 1.18 |
+| op, F16, head 64, GQA 8, KV 4096 / 32768 | 107.2 / 812.5 | 102.6 / 687.9 | 1.04 / 1.18 |
+| op, all other measured cases (F16 head 128, GQA 4 F16, 4 rows) | | | 0.97 to 1.02 |
+
+| Model, Q8_0 KV, `llama-bench` | off (t/s) | on (t/s) | on/off |
+|---|---|---|---|
+| Llama-3.2-1B Q4_K_M (head 64, GQA 4), tg64 at depth 8192 / 32768 | 85.2 / 55.5 | 87.5 / 60.9 | 1.03 / 1.10 |
+| Qwen2.5-3B Q4_K_M (head 128, GQA 8), tg64 at depth 8192 / 32768 | 37.7 / 25.6 | 37.9 / 26.7 | 1.00 / 1.04 |
+
+The first runs, without the KV gate, gave 0.98 for tg128 of Llama-3.2-1B
+at depth 0; the gate (4096 cells or more) keeps short contexts on the
+upstream kernel. With F16 KV both models run the upstream path, at 1.00.
+
+Drop it when the pin contains an equivalent: watch ggml-org/llama.cpp#30728
+(Metal GQA vec decode) or any upstream vec kernel that reads K/V once per
+GQA group. `upstream-watch.sh` probes for `FA_VEC_GQA` or a `_gqa` vec
+pipeline.
 
 ## Rules for 0002
 
@@ -292,7 +664,7 @@ the new pin.
 | ggml-org/llama.cpp#32219 request priority (open) | `int priority` in `tools/server/server-task.h` at the pin | Drop 0003; 0004 keeps its own ordering on top | hol, collide |
 | ggml-org/llama.cpp#10718 chunked prefill (open) | `n_chunk_pp` or a new budget field in `common.h` | Delete H4, map `prefill_budget` to the upstream field | mixed, budget arms vs upstream |
 | Preemption TODO in `decode()` ("try to terminate only the largest active slot") | the TODO is gone, or a new preempt symbol | Delete H5 and H6, keep H3 if upstream has no admission, map `paged_preempt` | overcommit-preempt, parity |
-| ggml-org/llama.cpp#32520 quantized-KV `kv_rows` on CUDA (open) | `kv_rows` in `ggml/src/ggml-cuda/fattn-vec*` | No hunk change; update the docs; add a q8_0 KV arm | steady, single on GPU |
+| ggml-org/llama.cpp#32520 quantized-KV `kv_rows` on CUDA (merged) | `kv_rows` in `ggml/src/ggml-cuda/fattn-vec*` | No hunk change; update the docs; add a q8_0 KV arm | steady, single on GPU |
 | ggml-org/llama.cpp#32303 disk prompt cache (open) | `cache_disk_path` in `common/common.h` | Drop 0006; re-port 0007 onto the merged version (file names, lora handling) | reload warm, zero-retention, other user |
 | ggml-org/llama.cpp#24124 `--kv-unified-per-slot` (merged) | `kv_unified_per_slot` in `common.h` (`HAS_KV_UNIFIED_PER_SLOT`) | Nothing to do; H3 respects `n_ctx_slot()` | overcommit with a per-slot cap |
 

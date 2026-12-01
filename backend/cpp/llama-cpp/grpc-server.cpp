@@ -87,6 +87,7 @@
 #include "message_content.h"
 #include "moe_cache_option.h"
 #include "option_parse.h"
+#include "patch_switches.h"
 #include "passthrough_options.h"
 #include "cached_tokens.h"
 #include "stream_peer.h"
@@ -742,6 +743,39 @@ static std::string paged_load_error;
 static void params_parse(server_context& /*ctx_server*/, const backend::ModelOptions* request,
                                 common_params & params) {
 
+    // Switches of LocalAI's llama.cpp patches (patch_switches.h). Each patch
+    // reads its variable once, the first time its code runs. Set them first,
+    // before the options below can load a ggml backend and before LoadModel
+    // initializes the backends and runs the warmup. A variable that is already
+    // set in the environment is kept.
+    for (int i = 0; i < request->options_size(); i++) {
+        const std::string & opt = request->options(i);
+        const auto colon = opt.find(':');
+        const std::string name = opt.substr(0, colon);
+        const auto * sw = llama_grpc::find_patch_switch(name.c_str());
+        if (sw == nullptr) {
+            continue;
+        }
+        const std::string value = colon == std::string::npos ? "true" : opt.substr(colon + 1);
+        const auto on = llama_grpc::parse_switch(value);
+        if (!on) {
+            SRV_WRN("%s: ignoring invalid value '%s' (expected true or false)\n", sw->option, value.c_str());
+            continue;
+        }
+        const char * env = std::getenv(sw->env);
+        if (const auto v = llama_grpc::patch_switch_value(on, env)) {
+#ifdef _WIN32
+            // MinGW and MSVC have no setenv. _putenv_s changes the C runtime
+            // environment that getenv in the patch reads.
+            _putenv_s(sw->env, v->c_str());
+#else
+            setenv(sw->env, v->c_str(), 1);
+#endif
+        } else {
+            SRV_INF("%s: %s is set in the environment (%s), keeping it\n", sw->option, sw->env, env);
+        }
+    }
+
     // this is comparable to: https://github.com/ggerganov/llama.cpp/blob/d9b33fe95bd257b36c84ee5769cc048230067d6f/examples/server/server.cpp#L1809
 
     params.model.path = request->modelfile();
@@ -820,6 +854,10 @@ static void params_parse(server_context& /*ctx_server*/, const backend::ModelOpt
     // Prefix sharing between live slots and load-adaptive drafting (serving_policy.h).
     std::optional<bool> slot_attach;
     std::optional<int> spec_max_streams;
+    // Adaptive draft length (draft_policy.h, patches/0017). Unset means the
+    // model did not say: decided after the passthrough flags, from the
+    // drafter types (serving_policy::resolve_spec_adaptive).
+    std::optional<bool> spec_adaptive;
     // Order of waiting requests and the per-request prefill cap (serving_policy.h).
     std::optional<bool> admission_order;
     std::optional<int> prefill_cap;
@@ -1057,6 +1095,12 @@ static void params_parse(server_context& /*ctx_server*/, const backend::ModelOpt
                 spec_max_streams = *n;
             } else {
                 SRV_WRN("spec_max_streams: ignoring invalid value '%s' (expected a non-negative integer)\n", optval_str.c_str());
+            }
+        } else if (!strcmp(optname, "spec_adaptive")) {
+            if (const auto v = llama_grpc::parse_switch(optval_str)) {
+                spec_adaptive = *v;
+            } else {
+                SRV_WRN("spec_adaptive: ignoring invalid value '%s' (expected true or false)\n", optval_str.c_str());
             }
         } else if (!strcmp(optname, "paged_preempt")) {
             if (const auto v = llama_grpc::parse_switch(optval_str)) {
@@ -2280,6 +2324,48 @@ static void params_parse(server_context& /*ctx_server*/, const backend::ModelOpt
     (void) admission_order;
     (void) prefill_cap;
     (void) lazy_idle_save;
+#endif
+
+#if LOCALAI_HAS_SPEC_ADAPTIVE
+    {
+        // A --spec-adaptive / --no-spec-adaptive passthrough flag has already
+        // set the field; the model option still wins over it.
+        std::optional<bool> spec_adaptive_flag;
+        for (const auto & f : extra_flags) {
+            if (!f.empty() && (f[0] == "--spec-adaptive" || f[0] == "--no-spec-adaptive")) {
+                spec_adaptive_flag = params.spec_adaptive;
+            }
+        }
+        std::vector<serving_policy::drafter_kind> drafters;
+        for (const auto t : params.speculative.types) {
+            switch (t) {
+                case COMMON_SPECULATIVE_TYPE_NONE:
+                    break;
+                case COMMON_SPECULATIVE_TYPE_DRAFT_SIMPLE:
+                case COMMON_SPECULATIVE_TYPE_DRAFT_EAGLE3:
+                    drafters.push_back(serving_policy::drafter_kind::draft_model);
+                    break;
+                case COMMON_SPECULATIVE_TYPE_NGRAM_SIMPLE:
+                case COMMON_SPECULATIVE_TYPE_NGRAM_MAP_K:
+                case COMMON_SPECULATIVE_TYPE_NGRAM_MAP_K4V:
+                case COMMON_SPECULATIVE_TYPE_NGRAM_MOD:
+                case COMMON_SPECULATIVE_TYPE_NGRAM_CACHE:
+                    drafters.push_back(serving_policy::drafter_kind::ngram);
+                    break;
+                default:
+                    drafters.push_back(serving_policy::drafter_kind::other);
+                    break;
+            }
+        }
+        params.spec_adaptive = serving_policy::resolve_spec_adaptive(spec_adaptive, spec_adaptive_flag, drafters);
+        if (params.spec_adaptive && !spec_adaptive && !spec_adaptive_flag) {
+            SRV_INF("%s", "spec_adaptive: on by default with a draft model (set spec_adaptive:false to turn it off)\n");
+        }
+    }
+#else
+    if (spec_adaptive.value_or(false)) {
+        SRV_WRN("%s", "spec_adaptive: this llama.cpp build has no adaptive draft length, ignoring\n");
+    }
 #endif
 
 #ifndef LOCALAI_LLAMA_CPP_NO_SCORE_TASK

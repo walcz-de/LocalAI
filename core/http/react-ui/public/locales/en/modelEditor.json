@@ -56,7 +56,8 @@
             "speed": "Speed",
             "serving": "Concurrent serving",
             "speculative": "Speculative decoding",
-            "engine_advanced": "Advanced llama.cpp options"
+            "engine_advanced": "Advanced llama.cpp options",
+            "localai_patches": "LocalAI speed patches"
         },
         "fields": {
             "context_size": "Context size",
@@ -158,7 +159,10 @@
             "options_spec_lookup_cache_static": "Static n-gram cache file",
             "options_spec_lookup_cache_dynamic": "Dynamic n-gram cache file",
             "draft_model": "Draft model file",
-            "options_spec_max_streams": "Pause drafting above N streams"
+            "options_spec_max_streams": "Pause drafting above N streams",
+            "options_localai_metal_moe_fewrow": "Metal MoE expert sharing",
+            "options_localai_metal_fa_gqa": "Metal GQA decode attention",
+            "options_spec_adaptive": "Adaptive draft length"
         },
         "choices": {
             "load_mode": {
@@ -240,6 +244,10 @@
             "lowVram": {
                 "name": "Low VRAM",
                 "text": "4K context, a 4-bit KV cache and a small micro-batch."
+            },
+            "upstream": {
+                "name": "Upstream llama.cpp",
+                "text": "Every LocalAI speed patch off, to compare with or debug against upstream llama.cpp."
             }
         },
         "applied": {
@@ -323,7 +331,9 @@
             "estimateShort": "Estimate",
             "approximateShort": "Rough estimate",
             "moreShort": "+{{size}}",
-            "lessShort": "−{{size}}"
+            "lessShort": "−{{size}}",
+            "drafting": "Drafting",
+            "placement": "Placement"
         },
         "profiles": {
             "balanced": {
@@ -372,6 +382,42 @@
                 },
                 "short": "32+",
                 "line": "For batch jobs and many users. Most tokens per second in total."
+            },
+            "draftOff": {
+                "name": "Off",
+                "short": "Off",
+                "text": "No drafting: every token comes from the model alone.",
+                "bestFor": "Many parallel requests, and speed comparisons.",
+                "line": "No drafting."
+            },
+            "draftChat": {
+                "name": "Chat: draft model, adaptive",
+                "short": "Chat",
+                "text": "A small draft model proposes tokens, and the adaptive draft length picks how many at each step.",
+                "bestFor": "Chat and prose. Measured 22% to 59% faster than a fixed draft length.",
+                "line": "A draft model with the adaptive draft length, for chat and prose.",
+                "note": "Pick the draft model in the Drafting section below."
+            },
+            "draftCode": {
+                "name": "Code editing: n-gram",
+                "short": "Code",
+                "text": "N-gram drafting proposes text that is already in the context. No extra model. The adaptive draft length stays off.",
+                "bestFor": "Code edits and other output that repeats its input.",
+                "line": "N-gram drafting with a fixed draft length, for code edits."
+            },
+            "draftMtp": {
+                "name": "MTP",
+                "short": "MTP",
+                "text": "The model's multi-token prediction head drafts, with the values LocalAI uses for MTP. Only for a model with an MTP head.",
+                "bestFor": "Models with an MTP head: no second model to load.",
+                "line": "The model's own MTP head drafts."
+            },
+            "placementAuto": {
+                "name": "Auto (recommended)",
+                "short": "Auto (recommended)",
+                "text": "llama.cpp fits the model to the free memory when it loads: how many layers go to the GPU, and which MoE experts stay in system memory.",
+                "bestFor": "Most models. Override it only to place the model by hand.",
+                "line": "llama.cpp places the model to fit the free memory when it loads."
             }
         },
         "choiceHints": {
@@ -491,6 +537,11 @@
                 "split": "({{weights}} weights and {{kv}} KV cache at {{context}} tokens).",
                 "none": "No estimate for this model.",
                 "unmatched": "No estimate: expect about the file's size plus a KV cache as large as the model's context."
+            },
+            "adaptive": {
+                "label": "Adaptive draft length",
+                "default": "on with a draft model, off otherwise",
+                "hint": "Picks how many tokens each request drafts at every step, from the measured acceptance and step time, and stops drafting while it does not pay. Helps a draft model on chat and prose. Can be slower with n-gram drafting on code edits at 4 or more parallel requests."
             }
         },
         "memory": {
@@ -523,6 +574,14 @@
         "flags": {
             "show": "Show {{engine}} flags"
         },
-        "more": "More"
+        "more": "More",
+        "groupLeads": {
+            "localai_patches": "LocalAI's own changes to llama.cpp. Each one works only on the hardware it names and does nothing elsewhere. Turn one off to compare with upstream llama.cpp. A change applies the next time the model loads."
+        },
+        "fieldHints": {
+            "options_localai_metal_moe_fewrow": "MoE models with Q8_0 experts: 8 to 31 tokens routed to the same expert share one read of its weights. OLMoE decoded 1.5 to 1.7x faster at 8 to 16 sequences.",
+            "options_localai_metal_fa_gqa": "Decode attention reads each K/V element once for all query heads of a GQA group, from a KV of 4096 tokens. Up to 1.10x faster at a 32K context."
+        },
+        "hardware": "Changes only {{hardware}}. Elsewhere this setting does nothing."
     }
 }

@@ -20,7 +20,8 @@
             "speed": "Geschwindigkeit",
             "serving": "Gleichzeitige Anfragen",
             "speculative": "Spekulatives Dekodieren",
-            "engine_advanced": "Erweiterte llama.cpp-Optionen"
+            "engine_advanced": "Erweiterte llama.cpp-Optionen",
+            "localai_patches": "LocalAI-Geschwindigkeits-Patches"
         },
         "fields": {
             "context_size": "Kontextgröße",
@@ -122,7 +123,10 @@
             "options_spec_lookup_cache_static": "Statische N-Gramm-Cache-Datei",
             "options_spec_lookup_cache_dynamic": "Dynamische N-Gramm-Cache-Datei",
             "draft_model": "Datei des Entwurfsmodells",
-            "options_spec_max_streams": "Entwürfe über N Streams pausieren"
+            "options_spec_max_streams": "Entwürfe über N Streams pausieren",
+            "options_localai_metal_moe_fewrow": "Metal: MoE-Experten teilen",
+            "options_localai_metal_fa_gqa": "Metal: GQA-Decode-Attention",
+            "options_spec_adaptive": "Adaptive Entwurfslänge"
         },
         "choices": {
             "load_mode": {
@@ -204,6 +208,10 @@
             "lowVram": {
                 "name": "Wenig VRAM",
                 "text": "4K Kontext, ein 4-Bit-KV-Cache und ein kleiner Micro-Batch."
+            },
+            "upstream": {
+                "name": "Originales llama.cpp",
+                "text": "Alle LocalAI-Geschwindigkeits-Patches aus, zum Vergleichen oder Debuggen gegen das originale llama.cpp."
             }
         },
         "applied": {
@@ -287,7 +295,9 @@
             "estimateShort": "Schätzung",
             "approximateShort": "Grobe Schätzung",
             "moreShort": "+{{size}}",
-            "lessShort": "−{{size}}"
+            "lessShort": "−{{size}}",
+            "drafting": "Entwürfe",
+            "placement": "Platzierung"
         },
         "profiles": {
             "balanced": {
@@ -336,6 +346,42 @@
                 },
                 "short": "32+",
                 "line": "Für Batch-Jobs und viele Nutzer. Die meisten Tokens pro Sekunde insgesamt."
+            },
+            "draftOff": {
+                "name": "Aus",
+                "short": "Aus",
+                "text": "Keine Entwürfe: Jedes Token kommt nur vom Modell.",
+                "bestFor": "Viele parallele Anfragen und Geschwindigkeitsvergleiche.",
+                "line": "Keine Entwürfe."
+            },
+            "draftChat": {
+                "name": "Chat: Entwurfsmodell, adaptiv",
+                "short": "Chat",
+                "text": "Ein kleines Entwurfsmodell schlägt Tokens vor, und die adaptive Entwurfslänge wählt bei jedem Schritt, wie viele.",
+                "bestFor": "Chat und Fließtext. Gemessen 22 % bis 59 % schneller als eine feste Entwurfslänge.",
+                "line": "Ein Entwurfsmodell mit adaptiver Länge, für Chat und Fließtext.",
+                "note": "Wähle das Entwurfsmodell unten im Abschnitt Entwürfe."
+            },
+            "draftCode": {
+                "name": "Code-Bearbeitung: N-Gramm",
+                "short": "Code",
+                "text": "N-Gramm-Entwürfe schlagen Text vor, der schon im Kontext steht. Kein zusätzliches Modell. Die adaptive Entwurfslänge bleibt aus.",
+                "bestFor": "Code-Änderungen und andere Ausgaben, die ihre Eingabe wiederholen.",
+                "line": "N-Gramm-Entwürfe mit fester Länge, für Code-Änderungen."
+            },
+            "draftMtp": {
+                "name": "MTP",
+                "short": "MTP",
+                "text": "Der Multi-Token-Vorhersagekopf des Modells entwirft, mit den Werten, die LocalAI für MTP nutzt. Nur für ein Modell mit MTP-Kopf.",
+                "bestFor": "Modelle mit MTP-Kopf: kein zweites Modell zu laden.",
+                "line": "Der eigene MTP-Kopf des Modells entwirft."
+            },
+            "placementAuto": {
+                "name": "Auto (empfohlen)",
+                "short": "Auto (empfohlen)",
+                "text": "llama.cpp passt das Modell beim Laden an den freien Speicher an: wie viele Schichten auf die GPU kommen und welche MoE-Experten im Systemspeicher bleiben.",
+                "bestFor": "Die meisten Modelle. Ändere es nur, um das Modell von Hand zu platzieren.",
+                "line": "llama.cpp platziert das Modell beim Laden passend zum freien Speicher."
             }
         },
         "choiceHints": {
@@ -455,6 +501,11 @@
                 "split": "({{weights}} Gewichte und {{kv}} KV-Cache bei {{context}} Tokens).",
                 "none": "Keine Schätzung für dieses Modell.",
                 "unmatched": "Keine Schätzung: Rechne mit etwa der Dateigröße plus einem KV-Cache so groß wie der Kontext des Modells."
+            },
+            "adaptive": {
+                "label": "Adaptive Entwurfslänge",
+                "default": "an mit einem Entwurfsmodell, sonst aus",
+                "hint": "Wählt bei jedem Schritt, wie viele Tokens jede Anfrage entwirft, nach der gemessenen Annahmerate und Schrittzeit, und pausiert Entwürfe, solange sie sich nicht lohnen. Hilft einem Entwurfsmodell bei Chat und Fließtext. Kann mit N-Gramm-Entwürfen bei Code-Änderungen ab 4 parallelen Anfragen langsamer sein."
             }
         },
         "memory": {
@@ -487,6 +538,14 @@
         "flags": {
             "show": "{{engine}}-Flags anzeigen"
         },
-        "more": "Mehr"
+        "more": "Mehr",
+        "groupLeads": {
+            "localai_patches": "Die eigenen Änderungen von LocalAI an llama.cpp. Jede wirkt nur auf der genannten Hardware und tut anderswo nichts. Schalte eine aus, um mit dem originalen llama.cpp zu vergleichen. Eine Änderung gilt ab dem nächsten Laden des Modells."
+        },
+        "fieldHints": {
+            "options_localai_metal_moe_fewrow": "MoE-Modelle mit Q8_0-Experten: 8 bis 31 Tokens, die zum selben Experten geleitet werden, teilen sich ein Lesen seiner Gewichte. OLMoE dekodierte bei 8 bis 16 Sequenzen 1,5- bis 1,7-mal schneller.",
+            "options_localai_metal_fa_gqa": "Die Decode-Attention liest jedes K/V-Element einmal für alle Query-Heads einer GQA-Gruppe, ab einem KV von 4096 Tokens. Bis zu 1,10-mal schneller bei 32K Kontext."
+        },
+        "hardware": "Ändert nur {{hardware}}. Anderswo hat diese Einstellung keine Wirkung."
     }
 }

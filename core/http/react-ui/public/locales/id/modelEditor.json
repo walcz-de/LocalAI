@@ -56,7 +56,8 @@
             "speed": "Kecepatan",
             "serving": "Layanan serentak",
             "speculative": "Decoding spekulatif",
-            "engine_advanced": "Opsi lanjutan llama.cpp"
+            "engine_advanced": "Opsi lanjutan llama.cpp",
+            "localai_patches": "Patch kecepatan LocalAI"
         },
         "fields": {
             "context_size": "Ukuran konteks",
@@ -158,7 +159,10 @@
             "options_spec_lookup_cache_static": "File cache n-gram statis",
             "options_spec_lookup_cache_dynamic": "File cache n-gram dinamis",
             "draft_model": "Berkas model draf",
-            "options_spec_max_streams": "Jeda draf di atas N aliran"
+            "options_spec_max_streams": "Jeda draf di atas N aliran",
+            "options_localai_metal_moe_fewrow": "Berbagi expert MoE di Metal",
+            "options_localai_metal_fa_gqa": "Attention dekode GQA di Metal",
+            "options_spec_adaptive": "Panjang draf adaptif"
         },
         "choices": {
             "load_mode": {
@@ -240,6 +244,10 @@
             "lowVram": {
                 "name": "VRAM rendah",
                 "text": "Konteks 4K, cache KV 4-bit, dan micro-batch kecil."
+            },
+            "upstream": {
+                "name": "llama.cpp asli",
+                "text": "Semua patch kecepatan LocalAI dimatikan, untuk membandingkan atau men-debug terhadap llama.cpp asli."
             }
         },
         "applied": {
@@ -323,7 +331,9 @@
             "estimateShort": "Perkiraan",
             "approximateShort": "Perkiraan kasar",
             "moreShort": "+{{size}}",
-            "lessShort": "−{{size}}"
+            "lessShort": "−{{size}}",
+            "drafting": "Draf",
+            "placement": "Penempatan"
         },
         "profiles": {
             "balanced": {
@@ -372,6 +382,42 @@
                 },
                 "short": "32+",
                 "line": "Untuk pekerjaan batch dan banyak pengguna. Token per detik total paling tinggi."
+            },
+            "draftOff": {
+                "name": "Mati",
+                "short": "Mati",
+                "text": "Tanpa draf: setiap token hanya berasal dari model.",
+                "bestFor": "Banyak permintaan paralel, dan perbandingan kecepatan.",
+                "line": "Tanpa draf."
+            },
+            "draftChat": {
+                "name": "Chat: model draf, adaptif",
+                "short": "Chat",
+                "text": "Model draf kecil mengusulkan token, dan panjang draf adaptif memilih berapa banyak di setiap langkah.",
+                "bestFor": "Chat dan prosa. Terukur 22% sampai 59% lebih cepat daripada panjang draf tetap.",
+                "line": "Model draf dengan panjang draf adaptif, untuk chat dan prosa.",
+                "note": "Pilih model draf di bagian Draf di bawah."
+            },
+            "draftCode": {
+                "name": "Menyunting kode: n-gram",
+                "short": "Kode",
+                "text": "Draf n-gram mengusulkan teks yang sudah ada di konteks. Tanpa model tambahan. Panjang draf adaptif tetap mati.",
+                "bestFor": "Suntingan kode dan keluaran lain yang mengulang masukannya.",
+                "line": "Draf n-gram dengan panjang tetap, untuk suntingan kode."
+            },
+            "draftMtp": {
+                "name": "MTP",
+                "short": "MTP",
+                "text": "Head prediksi multi-token milik model membuat draf, dengan nilai yang dipakai LocalAI untuk MTP. Hanya untuk model dengan head MTP.",
+                "bestFor": "Model dengan head MTP: tanpa model kedua yang perlu dimuat.",
+                "line": "Head MTP milik model sendiri membuat draf."
+            },
+            "placementAuto": {
+                "name": "Otomatis (disarankan)",
+                "short": "Otomatis (disarankan)",
+                "text": "llama.cpp menyesuaikan model dengan memori bebas saat memuat: berapa layer ke GPU, dan expert MoE mana yang tetap di memori sistem.",
+                "bestFor": "Sebagian besar model. Ubah hanya untuk menempatkan model secara manual.",
+                "line": "llama.cpp menempatkan model sesuai memori bebas saat memuat."
             }
         },
         "choiceHints": {
@@ -491,6 +537,11 @@
                 "split": "({{weights}} bobot dan {{kv}} cache KV pada {{context}} token).",
                 "none": "Tidak ada perkiraan untuk model ini.",
                 "unmatched": "Tidak ada perkiraan: perkirakan sekitar ukuran berkas ditambah cache KV sebesar konteks model."
+            },
+            "adaptive": {
+                "label": "Panjang draf adaptif",
+                "default": "aktif dengan model draf, selain itu nonaktif",
+                "hint": "Memilih berapa token yang didraf setiap permintaan di tiap langkah, dari tingkat penerimaan dan waktu langkah yang diukur, dan menghentikan draf selama tidak menguntungkan. Membantu model draf untuk chat dan prosa. Bisa lebih lambat dengan draf n-gram pada suntingan kode dengan 4 permintaan paralel atau lebih."
             }
         },
         "memory": {
@@ -523,6 +574,14 @@
         "flags": {
             "show": "Tampilkan flag {{engine}}"
         },
-        "more": "Selengkapnya"
+        "more": "Selengkapnya",
+        "groupLeads": {
+            "localai_patches": "Perubahan LocalAI sendiri pada llama.cpp. Masing-masing hanya bekerja pada perangkat keras yang disebutkan dan tidak berpengaruh di tempat lain. Matikan salah satunya untuk membandingkan dengan llama.cpp asli. Perubahan berlaku saat model dimuat berikutnya."
+        },
+        "fieldHints": {
+            "options_localai_metal_moe_fewrow": "Model MoE dengan expert Q8_0: 8 sampai 31 token yang diarahkan ke expert yang sama berbagi satu kali baca bobotnya. OLMoE mendekode 1,5 sampai 1,7x lebih cepat pada 8 sampai 16 sekuens.",
+            "options_localai_metal_fa_gqa": "Attention dekode membaca setiap elemen K/V sekali untuk semua head query dalam satu grup GQA, mulai dari KV 4096 token. Hingga 1,10x lebih cepat pada konteks 32K."
+        },
+        "hardware": "Hanya mengubah {{hardware}}. Di tempat lain pengaturan ini tidak berpengaruh."
     }
 }

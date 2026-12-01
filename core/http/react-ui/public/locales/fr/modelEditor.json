@@ -20,7 +20,8 @@
             "speed": "Vitesse",
             "serving": "Service simultané",
             "speculative": "Décodage spéculatif",
-            "engine_advanced": "Options avancées de llama.cpp"
+            "engine_advanced": "Options avancées de llama.cpp",
+            "localai_patches": "Correctifs de vitesse de LocalAI"
         },
         "fields": {
             "context_size": "Taille du contexte",
@@ -122,7 +123,10 @@
             "options_spec_lookup_cache_static": "Fichier de cache n-gram statique",
             "options_spec_lookup_cache_dynamic": "Fichier de cache n-gram dynamique",
             "draft_model": "Fichier du modèle brouillon",
-            "options_spec_max_streams": "Suspendre le brouillon au-delà de N flux"
+            "options_spec_max_streams": "Suspendre le brouillon au-delà de N flux",
+            "options_localai_metal_moe_fewrow": "Partage des experts MoE sur Metal",
+            "options_localai_metal_fa_gqa": "Attention de décodage GQA sur Metal",
+            "options_spec_adaptive": "Longueur de brouillon adaptative"
         },
         "choices": {
             "load_mode": {
@@ -204,6 +208,10 @@
             "lowVram": {
                 "name": "Peu de VRAM",
                 "text": "Contexte de 4K, cache KV 4 bits et petit micro-lot."
+            },
+            "upstream": {
+                "name": "llama.cpp d'origine",
+                "text": "Tous les correctifs de vitesse de LocalAI désactivés, pour comparer ou déboguer face à llama.cpp d'origine."
             }
         },
         "applied": {
@@ -287,7 +295,9 @@
             "estimateShort": "Estimation",
             "approximateShort": "Estimation approximative",
             "moreShort": "+{{size}}",
-            "lessShort": "−{{size}}"
+            "lessShort": "−{{size}}",
+            "drafting": "Brouillon",
+            "placement": "Placement"
         },
         "profiles": {
             "balanced": {
@@ -336,6 +346,42 @@
                 },
                 "short": "32+",
                 "line": "Pour les traitements par lots et de nombreux utilisateurs. Le plus de jetons par seconde au total."
+            },
+            "draftOff": {
+                "name": "Désactivé",
+                "short": "Non",
+                "text": "Pas de brouillon : chaque jeton vient du modèle seul.",
+                "bestFor": "Beaucoup de requêtes en parallèle, et les comparaisons de vitesse.",
+                "line": "Pas de brouillon."
+            },
+            "draftChat": {
+                "name": "Chat : modèle brouillon, adaptatif",
+                "short": "Chat",
+                "text": "Un petit modèle brouillon propose des jetons, et la longueur adaptative choisit combien à chaque étape.",
+                "bestFor": "Chat et prose. Mesuré de 22 % à 59 % plus rapide qu'une longueur fixe.",
+                "line": "Un modèle brouillon avec la longueur adaptative, pour le chat et la prose.",
+                "note": "Choisissez le modèle brouillon dans la section Brouillon ci-dessous."
+            },
+            "draftCode": {
+                "name": "Édition de code : n-gramme",
+                "short": "Code",
+                "text": "Le brouillon n-gramme propose du texte déjà présent dans le contexte. Pas de modèle en plus. La longueur adaptative reste désactivée.",
+                "bestFor": "Modifications de code et autres sorties qui répètent leur entrée.",
+                "line": "Brouillon n-gramme à longueur fixe, pour les modifications de code."
+            },
+            "draftMtp": {
+                "name": "MTP",
+                "short": "MTP",
+                "text": "La tête de prédiction multi-jetons du modèle fait le brouillon, avec les valeurs que LocalAI utilise pour MTP. Seulement pour un modèle avec une tête MTP.",
+                "bestFor": "Modèles avec une tête MTP : pas de second modèle à charger.",
+                "line": "La tête MTP du modèle fait le brouillon."
+            },
+            "placementAuto": {
+                "name": "Auto (recommandé)",
+                "short": "Auto (recommandé)",
+                "text": "llama.cpp ajuste le modèle à la mémoire libre au chargement : combien de couches vont sur le GPU, et quels experts MoE restent en mémoire système.",
+                "bestFor": "La plupart des modèles. Changez-le seulement pour placer le modèle à la main.",
+                "line": "llama.cpp place le modèle selon la mémoire libre au chargement."
             }
         },
         "choiceHints": {
@@ -455,6 +501,11 @@
                 "split": "({{weights}} de poids et {{kv}} de cache KV à {{context}} tokens).",
                 "none": "Pas d'estimation pour ce modèle.",
                 "unmatched": "Pas d'estimation : comptez environ la taille du fichier plus un cache KV aussi grand que le contexte du modèle."
+            },
+            "adaptive": {
+                "label": "Longueur de brouillon adaptative",
+                "default": "activée avec un modèle brouillon, sinon désactivée",
+                "hint": "Choisit à chaque étape combien de jetons chaque requête propose, d'après l'acceptation et le temps d'étape mesurés, et suspend le brouillon tant qu'il ne paie pas. Aide un modèle brouillon sur le chat et la prose. Peut être plus lent avec le brouillon n-gramme sur des modifications de code à partir de 4 requêtes en parallèle."
             }
         },
         "memory": {
@@ -487,6 +538,14 @@
         "flags": {
             "show": "Afficher les options {{engine}}"
         },
-        "more": "Plus"
+        "more": "Plus",
+        "groupLeads": {
+            "localai_patches": "Les modifications de LocalAI dans llama.cpp. Chacune n'agit que sur le matériel indiqué et ne fait rien ailleurs. Désactivez-en une pour comparer avec llama.cpp d'origine. Le changement s'applique au prochain chargement du modèle."
+        },
+        "fieldHints": {
+            "options_localai_metal_moe_fewrow": "Modèles MoE avec experts Q8_0 : de 8 à 31 jetons envoyés au même expert partagent une seule lecture de ses poids. OLMoE a décodé 1,5 à 1,7 fois plus vite avec 8 à 16 séquences.",
+            "options_localai_metal_fa_gqa": "L'attention de décodage lit chaque élément K/V une fois pour toutes les têtes de requête d'un groupe GQA, à partir d'un KV de 4096 jetons. Jusqu'à 1,10 fois plus rapide avec un contexte de 32K."
+        },
+        "hardware": "Ne change que {{hardware}}. Ailleurs, ce réglage ne fait rien."
     }
 }

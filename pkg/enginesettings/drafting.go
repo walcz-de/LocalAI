@@ -10,6 +10,11 @@ import (
 // instead of the raw flags.
 const CapabilityDrafting Capability = "drafting"
 
+// ProfileSetDrafting is the Set of the drafting profiles: a drafting mode
+// with the settings that suit one kind of use, picked apart from the batch
+// and the concurrency profiles.
+const ProfileSetDrafting = "drafting"
+
 // NeedsMTPHead is the DraftMode.Needs value of a mode that runs only on a
 // model whose file has a multi-token prediction head.
 const NeedsMTPHead = "mtp_head"
@@ -30,6 +35,9 @@ type Drafting struct {
 	OffType string `json:"off_type,omitempty"`
 	// Streams is the load limit of drafting. Optional.
 	Streams *DraftStreams `json:"streams,omitempty"`
+	// AdaptiveKey is the flag key of a bool flag a client draws under every
+	// mode but Off, such as an adaptive draft length. Optional.
+	AdaptiveKey string `json:"adaptive_key,omitempty"`
 	// Modes are the choices, the first one being Off (no kind, no model).
 	Modes []DraftMode `json:"modes"`
 }
@@ -73,6 +81,11 @@ type DraftMode struct {
 func (e *Engine) validateDrafting(groups map[Group]bool, keys map[string]bool) error {
 	d := e.Drafting
 	if d == nil {
+		for _, p := range e.Presets {
+			if p.DraftMode != "" {
+				return fmt.Errorf("engine %s: preset %s picks a drafting mode but the engine has no drafting capability", e.ID, p.ID)
+			}
+		}
 		return nil
 	}
 	var errs []error
@@ -89,6 +102,11 @@ func (e *Engine) validateDrafting(groups map[Group]bool, keys map[string]bool) e
 		}
 		if f := e.optionFlag(s.Option); f != nil && !f.LocalAIOnly {
 			bad("engine %s: the drafting streams option %s is in the table but not LocalAI only", e.ID, s.Option)
+		}
+	}
+	if k := d.AdaptiveKey; k != "" {
+		if f := e.flag(k); f == nil || f.Type != TypeBool || f.Group != d.Group {
+			bad("engine %s: the drafting adaptive key %q must be a bool flag of the drafting group", e.ID, k)
 		}
 	}
 	if len(d.Modes) == 0 || len(d.Modes[0].Types) > 0 || d.Modes[0].Model {
@@ -117,6 +135,14 @@ func (e *Engine) validateDrafting(groups map[Group]bool, keys map[string]bool) e
 			if _, err := NormalizeValue(f, fmt.Sprint(v)); err != nil {
 				bad("engine %s: drafting mode %s: %s: %v", e.ID, m.ID, k, err)
 			}
+		}
+	}
+	for _, p := range e.Presets {
+		if p.DraftMode == "" {
+			continue
+		}
+		if !p.Profile || p.Set != ProfileSetDrafting || !ids[p.DraftMode] {
+			bad("engine %s: preset %s picks the drafting mode %q, so it must be a profile of the drafting set and name a mode", e.ID, p.ID, p.DraftMode)
 		}
 	}
 	return errors.Join(errs...)

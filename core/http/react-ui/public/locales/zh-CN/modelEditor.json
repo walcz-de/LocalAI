@@ -56,7 +56,8 @@
       "speed": "速度",
       "serving": "并发服务",
       "speculative": "推测解码",
-      "engine_advanced": "llama.cpp 高级选项"
+      "engine_advanced": "llama.cpp 高级选项",
+      "localai_patches": "LocalAI 加速补丁"
     },
     "fields": {
       "context_size": "上下文大小",
@@ -158,7 +159,10 @@
       "options_spec_lookup_cache_static": "静态 n-gram 缓存文件",
       "options_spec_lookup_cache_dynamic": "动态 n-gram 缓存文件",
       "draft_model": "草稿模型文件",
-      "options_spec_max_streams": "超过 N 个流时暂停草稿"
+      "options_spec_max_streams": "超过 N 个流时暂停草稿",
+      "options_localai_metal_moe_fewrow": "Metal MoE 专家共享",
+      "options_localai_metal_fa_gqa": "Metal GQA 解码注意力",
+      "options_spec_adaptive": "自适应草稿长度"
     },
     "choices": {
       "load_mode": {
@@ -240,6 +244,10 @@
       "lowVram": {
         "name": "低显存",
         "text": "4K 上下文、4 位 KV 缓存和较小的微批。"
+      },
+      "upstream": {
+        "name": "上游 llama.cpp",
+        "text": "关闭所有 LocalAI 加速补丁，用于与上游 llama.cpp 对比或调试。"
       }
     },
     "applied": {
@@ -323,7 +331,9 @@
       "estimateShort": "估算",
       "approximateShort": "粗略估算",
       "moreShort": "+{{size}}",
-      "lessShort": "−{{size}}"
+      "lessShort": "−{{size}}",
+      "drafting": "草稿",
+      "placement": "放置"
     },
     "profiles": {
       "balanced": {
@@ -372,6 +382,42 @@
         },
         "short": "32+",
         "line": "适合批处理任务和大量用户。总吞吐量最高。"
+      },
+      "draftOff": {
+        "name": "关闭",
+        "short": "关闭",
+        "text": "不使用草稿：每个 token 都只由模型生成。",
+        "bestFor": "大量并行请求，以及速度对比。",
+        "line": "不使用草稿。"
+      },
+      "draftChat": {
+        "name": "聊天：草稿模型，自适应",
+        "short": "聊天",
+        "text": "一个小草稿模型提出 token，自适应草稿长度在每一步选择提出多少个。",
+        "bestFor": "聊天和散文。实测比固定草稿长度快 22% 到 59%。",
+        "line": "使用自适应长度的草稿模型，适合聊天和散文。",
+        "note": "请在下方的草稿部分选择草稿模型。"
+      },
+      "draftCode": {
+        "name": "代码编辑：n-gram",
+        "short": "代码",
+        "text": "n-gram 草稿提出上下文中已有的文本。不需要额外模型。自适应草稿长度保持关闭。",
+        "bestFor": "代码编辑及其他重复输入内容的输出。",
+        "line": "固定长度的 n-gram 草稿，适合代码编辑。"
+      },
+      "draftMtp": {
+        "name": "MTP",
+        "short": "MTP",
+        "text": "由模型的多 token 预测头起草，使用 LocalAI 为 MTP 设定的值。仅适用于带 MTP 头的模型。",
+        "bestFor": "带 MTP 头的模型：无需加载第二个模型。",
+        "line": "由模型自身的 MTP 头起草。"
+      },
+      "placementAuto": {
+        "name": "自动（推荐）",
+        "short": "自动（推荐）",
+        "text": "llama.cpp 在加载时让模型适应空闲内存：决定多少层放到 GPU 上，以及哪些 MoE 专家留在系统内存中。",
+        "bestFor": "大多数模型。只有需要手动放置模型时才更改。",
+        "line": "llama.cpp 在加载时按空闲内存放置模型。"
       }
     },
     "choiceHints": {
@@ -491,6 +537,11 @@
         "split": "（{{weights}} 权重，以及 {{context}} 个 token 时的 {{kv}} KV 缓存）。",
         "none": "此模型没有估算。",
         "unmatched": "没有估算：大约为文件大小加上与模型上下文一样大的 KV 缓存。"
+      },
+      "adaptive": {
+        "label": "自适应草稿长度",
+        "default": "使用草稿模型时开启，否则关闭",
+        "hint": "每一步根据实测的接受率和步骤耗时，为每个请求选择草稿的 token 数，在不划算时暂停草稿。对聊天和散文使用草稿模型有帮助。在 4 个及以上并行请求的代码编辑中配合 n-gram 草稿可能更慢。"
       }
     },
     "memory": {
@@ -523,6 +574,14 @@
     "flags": {
       "show": "显示 {{engine}} 参数"
     },
-    "more": "更多"
+    "more": "更多",
+    "groupLeads": {
+      "localai_patches": "LocalAI 对 llama.cpp 的自有修改。每一项只在标明的硬件上起作用，在其他硬件上不做任何事。关闭某一项可与上游 llama.cpp 对比。更改在下次加载模型时生效。"
+    },
+    "fieldHints": {
+      "options_localai_metal_moe_fewrow": "使用 Q8_0 专家的 MoE 模型：路由到同一专家的 8 到 31 个 token 共用一次权重读取。OLMoE 在 8 到 16 条序列时解码快 1.5 到 1.7 倍。",
+      "options_localai_metal_fa_gqa": "当 KV 达到 4096 个 token 时，解码注意力为一个 GQA 组的所有查询头只读取每个 K/V 元素一次。在 32K 上下文时最多快 1.10 倍。"
+    },
+    "hardware": "只改变 {{hardware}}。在其他硬件上此设置不起作用。"
   }
 }

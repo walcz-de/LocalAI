@@ -20,7 +20,8 @@
             "speed": "Velocidad",
             "serving": "Servicio concurrente",
             "speculative": "Decodificación especulativa",
-            "engine_advanced": "Opciones avanzadas de llama.cpp"
+            "engine_advanced": "Opciones avanzadas de llama.cpp",
+            "localai_patches": "Parches de velocidad de LocalAI"
         },
         "fields": {
             "context_size": "Tamaño del contexto",
@@ -122,7 +123,10 @@
             "options_spec_lookup_cache_static": "Archivo de caché n-gram estática",
             "options_spec_lookup_cache_dynamic": "Archivo de caché n-gram dinámica",
             "draft_model": "Archivo del modelo borrador",
-            "options_spec_max_streams": "Pausar el borrador con más de N flujos"
+            "options_spec_max_streams": "Pausar el borrador con más de N flujos",
+            "options_localai_metal_moe_fewrow": "Expertos MoE compartidos en Metal",
+            "options_localai_metal_fa_gqa": "Atención de decodificación GQA en Metal",
+            "options_spec_adaptive": "Longitud de borrador adaptativa"
         },
         "choices": {
             "load_mode": {
@@ -204,6 +208,10 @@
             "lowVram": {
                 "name": "Poca VRAM",
                 "text": "Contexto de 4K, caché KV de 4 bits y un microlote pequeño."
+            },
+            "upstream": {
+                "name": "llama.cpp original",
+                "text": "Todos los parches de velocidad de LocalAI desactivados, para comparar o depurar frente a llama.cpp original."
             }
         },
         "applied": {
@@ -287,7 +295,9 @@
             "estimateShort": "Estimación",
             "approximateShort": "Estimación aproximada",
             "moreShort": "+{{size}}",
-            "lessShort": "−{{size}}"
+            "lessShort": "−{{size}}",
+            "drafting": "Borrador",
+            "placement": "Ubicación"
         },
         "profiles": {
             "balanced": {
@@ -336,6 +346,42 @@
                 },
                 "short": "32+",
                 "line": "Para trabajos por lotes y muchos usuarios. El máximo de tokens por segundo en total."
+            },
+            "draftOff": {
+                "name": "Desactivado",
+                "short": "No",
+                "text": "Sin borrador: cada token sale solo del modelo.",
+                "bestFor": "Muchas solicitudes en paralelo y comparaciones de velocidad.",
+                "line": "Sin borrador."
+            },
+            "draftChat": {
+                "name": "Chat: modelo borrador, adaptativo",
+                "short": "Chat",
+                "text": "Un modelo borrador pequeño propone tokens, y la longitud adaptativa elige cuántos en cada paso.",
+                "bestFor": "Chat y prosa. Medido entre un 22 % y un 59 % más rápido que una longitud fija.",
+                "line": "Un modelo borrador con longitud adaptativa, para chat y prosa.",
+                "note": "Elige el modelo borrador en la sección Borrador de abajo."
+            },
+            "draftCode": {
+                "name": "Edición de código: n-gram",
+                "short": "Código",
+                "text": "El borrador n-gram propone texto que ya está en el contexto. Sin modelo extra. La longitud adaptativa queda desactivada.",
+                "bestFor": "Ediciones de código y otra salida que repite su entrada.",
+                "line": "Borrador n-gram con longitud fija, para ediciones de código."
+            },
+            "draftMtp": {
+                "name": "MTP",
+                "short": "MTP",
+                "text": "La cabeza de predicción multitoken del modelo hace el borrador, con los valores que LocalAI usa para MTP. Solo para un modelo con cabeza MTP.",
+                "bestFor": "Modelos con cabeza MTP: sin un segundo modelo que cargar.",
+                "line": "La propia cabeza MTP del modelo hace el borrador."
+            },
+            "placementAuto": {
+                "name": "Auto (recomendado)",
+                "short": "Auto (recomendado)",
+                "text": "llama.cpp ajusta el modelo a la memoria libre al cargarlo: cuántas capas van a la GPU y qué expertos MoE quedan en la memoria del sistema.",
+                "bestFor": "La mayoría de los modelos. Cámbialo solo para ubicar el modelo a mano.",
+                "line": "llama.cpp ubica el modelo según la memoria libre al cargarlo."
             }
         },
         "choiceHints": {
@@ -455,6 +501,11 @@
                 "split": "({{weights}} de pesos y {{kv}} de caché KV con {{context}} tokens).",
                 "none": "No hay estimación para este modelo.",
                 "unmatched": "Sin estimación: cuenta con el tamaño del archivo más una caché KV tan grande como el contexto del modelo."
+            },
+            "adaptive": {
+                "label": "Longitud de borrador adaptativa",
+                "default": "activada con un modelo borrador, desactivada en otro caso",
+                "hint": "Elige en cada paso cuántos tokens propone cada solicitud, según la aceptación y el tiempo de paso medidos, y pausa el borrador mientras no compensa. Ayuda a un modelo borrador en chat y prosa. Puede ser más lento con borradores n-gram en ediciones de código con 4 o más solicitudes en paralelo."
             }
         },
         "memory": {
@@ -487,6 +538,14 @@
         "flags": {
             "show": "Mostrar flags de {{engine}}"
         },
-        "more": "Más"
+        "more": "Más",
+        "groupLeads": {
+            "localai_patches": "Los cambios propios de LocalAI en llama.cpp. Cada uno funciona solo en el hardware que indica y no hace nada en otro. Desactiva uno para comparar con llama.cpp original. El cambio se aplica la próxima vez que se carga el modelo."
+        },
+        "fieldHints": {
+            "options_localai_metal_moe_fewrow": "Modelos MoE con expertos Q8_0: de 8 a 31 tokens enviados al mismo experto comparten una sola lectura de sus pesos. OLMoE decodificó de 1,5 a 1,7 veces más rápido con 8 a 16 secuencias.",
+            "options_localai_metal_fa_gqa": "La atención de decodificación lee cada elemento K/V una vez para todas las cabezas de consulta de un grupo GQA, desde una KV de 4096 tokens. Hasta 1,10 veces más rápido con un contexto de 32K."
+        },
+        "hardware": "Solo cambia {{hardware}}. En otro hardware este ajuste no hace nada."
     }
 }

@@ -56,7 +56,8 @@
       "speed": "Velocidade",
       "serving": "Atendimento simultâneo",
       "speculative": "Decodificação especulativa",
-      "engine_advanced": "Opções avançadas do llama.cpp"
+      "engine_advanced": "Opções avançadas do llama.cpp",
+      "localai_patches": "Patches de velocidade do LocalAI"
     },
     "fields": {
       "context_size": "Tamanho do contexto",
@@ -158,7 +159,10 @@
       "options_spec_lookup_cache_static": "Arquivo de cache n-gram estático",
       "options_spec_lookup_cache_dynamic": "Arquivo de cache n-gram dinâmico",
       "draft_model": "Arquivo do modelo rascunho",
-      "options_spec_max_streams": "Pausar o rascunho acima de N fluxos"
+      "options_spec_max_streams": "Pausar o rascunho acima de N fluxos",
+      "options_localai_metal_moe_fewrow": "Especialistas MoE compartilhados no Metal",
+      "options_localai_metal_fa_gqa": "Atenção de decodificação GQA no Metal",
+      "options_spec_adaptive": "Tamanho de rascunho adaptativo"
     },
     "choices": {
       "load_mode": {
@@ -240,6 +244,10 @@
       "lowVram": {
         "name": "Pouca VRAM",
         "text": "Contexto de 4K, cache KV de 4 bits e microlote pequeno."
+      },
+      "upstream": {
+        "name": "llama.cpp original",
+        "text": "Todos os patches de velocidade do LocalAI desligados, para comparar ou depurar com o llama.cpp original."
       }
     },
     "applied": {
@@ -323,7 +331,9 @@
       "estimateShort": "Estimativa",
       "approximateShort": "Estimativa aproximada",
       "moreShort": "+{{size}}",
-      "lessShort": "−{{size}}"
+      "lessShort": "−{{size}}",
+      "drafting": "Rascunho",
+      "placement": "Posicionamento"
     },
     "profiles": {
       "balanced": {
@@ -372,6 +382,42 @@
         },
         "short": "32+",
         "line": "Para jobs em lote e muitos usuários. O máximo de tokens por segundo no total."
+      },
+      "draftOff": {
+        "name": "Desligado",
+        "short": "Não",
+        "text": "Sem rascunho: cada token vem só do modelo.",
+        "bestFor": "Muitas requisições em paralelo e comparações de velocidade.",
+        "line": "Sem rascunho."
+      },
+      "draftChat": {
+        "name": "Chat: modelo de rascunho, adaptativo",
+        "short": "Chat",
+        "text": "Um modelo de rascunho pequeno propõe tokens, e o tamanho adaptativo escolhe quantos a cada passo.",
+        "bestFor": "Chat e prosa. Medido de 22% a 59% mais rápido que um tamanho fixo.",
+        "line": "Um modelo de rascunho com tamanho adaptativo, para chat e prosa.",
+        "note": "Escolha o modelo de rascunho na seção Rascunho abaixo."
+      },
+      "draftCode": {
+        "name": "Edição de código: n-gram",
+        "short": "Código",
+        "text": "O rascunho n-gram propõe texto que já está no contexto. Sem modelo extra. O tamanho adaptativo fica desligado.",
+        "bestFor": "Edições de código e outra saída que repete a entrada.",
+        "line": "Rascunho n-gram com tamanho fixo, para edições de código."
+      },
+      "draftMtp": {
+        "name": "MTP",
+        "short": "MTP",
+        "text": "A cabeça de previsão de vários tokens do modelo faz o rascunho, com os valores que o LocalAI usa para MTP. Só para um modelo com cabeça MTP.",
+        "bestFor": "Modelos com cabeça MTP: nenhum segundo modelo para carregar.",
+        "line": "A própria cabeça MTP do modelo faz o rascunho."
+      },
+      "placementAuto": {
+        "name": "Auto (recomendado)",
+        "short": "Auto (recomendado)",
+        "text": "O llama.cpp ajusta o modelo à memória livre ao carregar: quantas camadas vão para a GPU e quais especialistas MoE ficam na memória do sistema.",
+        "bestFor": "A maioria dos modelos. Mude só para posicionar o modelo à mão.",
+        "line": "O llama.cpp posiciona o modelo conforme a memória livre ao carregar."
       }
     },
     "choiceHints": {
@@ -491,6 +537,11 @@
         "split": "({{weights}} de pesos e {{kv}} de cache KV com {{context}} tokens).",
         "none": "Sem estimativa para este modelo.",
         "unmatched": "Sem estimativa: conte com o tamanho do arquivo mais um cache KV do tamanho do contexto do modelo."
+      },
+      "adaptive": {
+        "label": "Tamanho de rascunho adaptativo",
+        "default": "ativado com um modelo de rascunho, desativado nos outros casos",
+        "hint": "Escolhe a cada passo quantos tokens cada requisição rascunha, pela aceitação e pelo tempo de passo medidos, e pausa o rascunho enquanto ele não compensa. Ajuda um modelo de rascunho em chat e prosa. Pode ficar mais lento com rascunho n-gram em edições de código com 4 ou mais requisições em paralelo."
       }
     },
     "memory": {
@@ -523,6 +574,14 @@
     "flags": {
       "show": "Mostrar flags do {{engine}}"
     },
-    "more": "Mais"
+    "more": "Mais",
+    "groupLeads": {
+      "localai_patches": "As mudanças próprias do LocalAI no llama.cpp. Cada uma só funciona no hardware indicado e não faz nada em outro. Desligue uma para comparar com o llama.cpp original. A mudança vale a partir do próximo carregamento do modelo."
+    },
+    "fieldHints": {
+      "options_localai_metal_moe_fewrow": "Modelos MoE com especialistas Q8_0: de 8 a 31 tokens enviados ao mesmo especialista compartilham uma única leitura dos pesos dele. O OLMoE decodificou de 1,5 a 1,7 vez mais rápido com 8 a 16 sequências.",
+      "options_localai_metal_fa_gqa": "A atenção de decodificação lê cada elemento K/V uma vez para todas as cabeças de consulta de um grupo GQA, a partir de um KV de 4096 tokens. Até 1,10 vez mais rápido com contexto de 32K."
+    },
+    "hardware": "Muda apenas {{hardware}}. Em outro hardware esta configuração não faz nada."
   }
 }

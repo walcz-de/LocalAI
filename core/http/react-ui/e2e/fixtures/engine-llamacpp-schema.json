@@ -1178,6 +1178,17 @@
       "localai_only": true
     },
     {
+      "key": "spec_adaptive",
+      "target": "option",
+      "path": "options",
+      "option": "spec_adaptive",
+      "type": "bool",
+      "default": "off",
+      "doc": "Pick each request's draft length at every step from the measured acceptance and step time, up to the most draft tokens. Drafting stops while it does not pay. Helps a draft model on chat and prose; can be slower with n-gram drafting on code edits at 4 or more parallel requests.",
+      "group": "speculative",
+      "localai_only": true
+    },
+    {
       "key": "spec_n_max",
       "target": "option",
       "path": "options",
@@ -1782,11 +1793,38 @@
       "doc": "Place the tensors that match a regular expression on a given device, as pattern=buffer. Opt-in: nothing is placed this way unless you set it. Use the placement helper to keep MoE expert tensors on the CPU.",
       "group": "placement",
       "repeatable": true
+    },
+    {
+      "key": "localai_metal_moe_fewrow",
+      "target": "option",
+      "path": "options",
+      "option": "localai_metal_moe_fewrow",
+      "type": "bool",
+      "default": "on",
+      "doc": "MoE models with Q8_0 experts: 8 to 31 tokens routed to the same expert share one read of its weights. OLMoE decoded 1.5 to 1.7x faster at 8 to 16 sequences.",
+      "group": "localai_patches",
+      "localai_only": true,
+      "env": "LLAMA_LOCALAI_METAL_MOE_FEWROW",
+      "hardware": "Apple Metal"
+    },
+    {
+      "key": "localai_metal_fa_gqa",
+      "target": "option",
+      "path": "options",
+      "option": "localai_metal_fa_gqa",
+      "type": "bool",
+      "default": "on",
+      "doc": "Decode attention reads each K/V element once for all query heads of a GQA group, from a KV of 4096 tokens. Up to 1.10x faster at a 32K context.",
+      "group": "localai_patches",
+      "localai_only": true,
+      "env": "LLAMA_LOCALAI_METAL_FA_GQA",
+      "hardware": "Apple Metal"
     }
   ],
   "groups": [
     "memory",
     "speed",
+    "localai_patches",
     "serving",
     "placement",
     "sampling",
@@ -1910,6 +1948,26 @@
     }
   ],
   "presets": [
+    {
+      "id": "placementAuto",
+      "name": "Auto (recommended)",
+      "description": "llama.cpp fits the model to the free memory when it loads: how many layers go to the GPU, and which MoE experts stay in system memory.",
+      "settings": {
+        "fit": null,
+        "gpu_layers": null,
+        "moe_cache_cpu_share": null,
+        "n_cpu_ffn": null,
+        "override_tensor": null
+      },
+      "profile": true,
+      "set": "placement",
+      "clears": [
+        "cpu_moe",
+        "n_cpu_moe",
+        "moe_cache_mib"
+      ],
+      "best_for": "Most models. Override it only to place the model by hand."
+    },
     {
       "id": "balanced",
       "name": "Balanced",
@@ -2071,6 +2129,51 @@
       }
     },
     {
+      "id": "draftOff",
+      "name": "Off",
+      "description": "No drafting: every token comes from the model alone.",
+      "settings": null,
+      "profile": true,
+      "set": "drafting",
+      "draft_mode": "off",
+      "best_for": "Many parallel requests, and speed comparisons."
+    },
+    {
+      "id": "draftChat",
+      "name": "Chat: draft model, adaptive",
+      "description": "A small draft model proposes tokens, and the adaptive draft length picks how many at each step.",
+      "settings": {
+        "spec_adaptive": true
+      },
+      "profile": true,
+      "set": "drafting",
+      "draft_mode": "model",
+      "best_for": "Chat and prose. Measured 22% to 59% faster than a fixed draft length."
+    },
+    {
+      "id": "draftCode",
+      "name": "Code editing: n-gram",
+      "description": "N-gram drafting proposes text that is already in the context. No extra model. The adaptive draft length stays off.",
+      "settings": {
+        "spec_adaptive": false,
+        "spec_type": "ngram-mod"
+      },
+      "profile": true,
+      "set": "drafting",
+      "draft_mode": "ngram",
+      "best_for": "Code edits and other output that repeats its input."
+    },
+    {
+      "id": "draftMtp",
+      "name": "MTP",
+      "description": "The model's multi-token prediction head drafts, with the values LocalAI uses for MTP. Only for a model with an MTP head.",
+      "settings": null,
+      "profile": true,
+      "set": "drafting",
+      "draft_mode": "mtp",
+      "best_for": "Models with an MTP head: no second model to load."
+    },
+    {
       "id": "bigMoe",
       "name": "Big MoE on a small GPU",
       "description": "All layers on the GPU, experts on the CPU, 8-bit KV cache.",
@@ -2109,6 +2212,15 @@
         "flash_attention": "on",
         "parallel": 1,
         "ubatch": 128
+      }
+    },
+    {
+      "id": "upstream",
+      "name": "Upstream llama.cpp",
+      "description": "Every LocalAI speed patch off, to compare with or debug against upstream llama.cpp.",
+      "settings": {
+        "localai_metal_fa_gqa": false,
+        "localai_metal_moe_fewrow": false
       }
     }
   ],
@@ -2149,6 +2261,7 @@
       "default": "4 in builds with paged serving",
       "doc": "Pause drafting while more than this many requests generate, and resume when the load drops. 0 never pauses."
     },
+    "adaptive_key": "spec_adaptive",
     "modes": [
       {
         "id": "off",

@@ -10,6 +10,8 @@ const (
 	GroupPlacement es.Group = "placement"
 	GroupSampling  es.Group = "sampling"
 	GroupTemplate  es.Group = "template"
+	// GroupPatches (patches.go) holds the runtime switches of LocalAI's
+	// llama.cpp patches.
 	// The rarely used and risky settings, drawn collapsed.
 	GroupSpeculative es.Group = "speculative"
 	GroupAdvanced    es.Group = "engine_advanced"
@@ -463,6 +465,13 @@ var flags = []es.Flag{
 		Key: "spec_max_streams", Target: es.TargetOption, Path: "options", Option: "spec_max_streams",
 		Type: es.TypeInt, Min: es.F64(0), Default: "4", Group: GroupSpeculative, LocalAIOnly: true,
 		Doc: "Drafting pauses while more than this many requests generate, and resumes when the count drops by a quarter. 0 never pauses.",
+	},
+	{
+		Key: "spec_adaptive", Target: es.TargetOption, Path: "options", Option: "spec_adaptive",
+		Type: es.TypeBool, Default: "on with a draft model, off otherwise", Group: GroupSpeculative, LocalAIOnly: true,
+		Doc: "Pick each request's draft length at every step from the measured acceptance and step time, up to the most draft tokens. Drafting stops while it does not pay. " +
+			"Helps a draft model on chat and prose; can be slower with n-gram drafting on code edits at 4 or more parallel requests. " +
+			"When not set, it is on for a draft model (draft-simple, draft-eagle3) and off for n-gram, MTP, DFlash and DSpark drafting.",
 	},
 	{
 		Key: "spec_n_max", Target: es.TargetOption, Path: "options", Option: "spec_n_max",

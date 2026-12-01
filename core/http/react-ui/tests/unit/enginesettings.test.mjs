@@ -5,7 +5,7 @@ import {
   readEntry, readCombined, writeCombined, placementRequest, placementModes, choiceFromPlacement, patternOf,
   validateOverride, ownedOptionNames, rawOptions, replaceRawOptions, validateRawOption,
   rawOptionFor, applyPreset, applyParsed, describeChanges, undoChanges, diffPaths, unflatten,
-  optionNames, hasCapability, readProfile, withProfile, resolveProfile, CUSTOM_PROFILE, CONCURRENCY_SET,
+  optionNames, hasCapability, readProfile, withProfile, resolveProfile, CUSTOM_PROFILE, CONCURRENCY_SET, PLACEMENT_SET,
 } from '../../src/utils/engineSettings.js'
 import { isAllLayers } from '../../src/utils/placement.js'
 // The answers of the real handlers (pkg/enginesettings), saved for the specs.
@@ -63,15 +63,16 @@ test('engine settings: the list form and messy entries still read', () => {
 
 test('engine settings: blocks follow the schema groups; composite settings are left out', () => {
   const blocks = groupItems(schema)
-  assert.deepEqual(blocks.map(g => g.id), ['memory', 'speed', 'serving', 'placement', 'sampling', 'template', 'speculative', 'engine_advanced'])
+  assert.deepEqual(blocks.map(g => g.id), ['memory', 'speed', 'localai_patches', 'serving', 'placement', 'sampling', 'template', 'speculative', 'engine_advanced'])
   // The rarely used and risky settings are drawn closed.
   assert.deepEqual(blocks.filter(g => g.collapsed).map(g => g.id), ['engine_advanced'])
   // The speculative group is the Drafting section, drawn open.
   assert.equal(blocks.find(g => g.id === 'speculative').drafting, true)
   const advanced = blocks.find(g => g.id === 'engine_advanced').items.map(i => i.id)
   for (const id of ['options.context_shift', 'options.kv_unified', 'options.cont_batching', 'options.backend_sampling_min_slots']) assert.ok(advanced.includes(id), id)
-  assert.equal(blocks[3].placement, true)
-  assert.deepEqual(blocks[2].items.map(i => i.id), [
+  const block = (id) => blocks.find(g => g.id === id)
+  assert.equal(block('placement').placement, true)
+  assert.deepEqual(block('serving').items.map(i => i.id), [
     'options.parallel', 'options.paged_kv', 'options.paged_preempt', 'options.prefill_budget', 'options.prefill_long', 'options.kv_pool_tokens',
     'options.kv_output_reserve', 'options.slot_attach', 'options.admission_order', 'options.prefill_cap', 'options.lazy_idle_save', 'options.cache_idle_slots', 'options.n_cache_reuse', 'options.slot_prompt_similarity', 'options.kv_unified_per_slot',
   ])
@@ -89,6 +90,26 @@ test('engine settings: blocks follow the schema groups; composite settings are l
   assert.ok(!memory.includes('options.direct_io'))
   assert.deepEqual(blocks[0].combined.map(c => c.id), ['load_mode'])
   assert.ok(!blocks.flatMap(g => g.items).some(i => i.id === 'options.-ot'))
+})
+
+test('engine settings: the patch switches carry their variable and hardware, in a group of their own', () => {
+  const patches = groupItems(schema).find(g => g.id === 'localai_patches')
+  assert.deepEqual(patches.items.map(i => i.id), ['options.localai_metal_moe_fewrow', 'options.localai_metal_fa_gqa'])
+  const fewrow = byId['options.localai_metal_moe_fewrow']
+  assert.equal(fewrow.type, 'bool')
+  assert.equal(fewrow.default, 'on')
+  assert.equal(fewrow.env, 'LLAMA_LOCALAI_METAL_MOE_FEWROW')
+  assert.equal(fewrow.hardware, 'Apple Metal')
+  assert.equal(fewrow.localAIOnly, true)
+  // Unset is the patch default; a choice writes the option.
+  const values = { options: ['keep:1'] }
+  writeItem(values, fewrow, false)
+  assert.deepEqual(values.options, ['keep:1', 'localai_metal_moe_fewrow:false'])
+  writeItem(values, fewrow, undefined)
+  assert.deepEqual(values.options, ['keep:1'])
+  // A setting without them has neither.
+  assert.equal(byId.context_size.env, undefined)
+  assert.equal(byId.context_size.hardware, undefined)
 })
 
 test('engine settings: options are read and written by name, keeping other entries', () => {
@@ -269,7 +290,8 @@ test('engine settings: the quick setup profiles are apart from the presets', () 
   assert.equal(schema.memory.fallback, 'discrete')
   assert.equal(schema.memory.fitFraction, 0.9)
   assert.deepEqual(schema.memory.kinds.map(k => k.kind), ['unified', 'discrete', 'system'])
-  assert.deepEqual(schema.presets.map(p => p.id), ['bigMoe', 'maxContext', 'lowVram'])
+  assert.deepEqual(schema.presets.map(p => p.id), ['bigMoe', 'maxContext', 'lowVram', 'upstream'])
+  assert.deepEqual(schema.draftProfiles.map(p => [p.id, p.draftMode]), [['draftOff', 'off'], ['draftChat', 'model'], ['draftCode', 'ngram'], ['draftMtp', 'mtp']])
   assert.ok(schema.profiles.every(p => p.profile && p.placement === undefined))
   assert.deepEqual(schema.estimate, {
     batch: 'parameters.batch', ubatch: 'options.ubatch', cache_type_k: 'cache_type_k', cache_type_v: 'cache_type_v',
@@ -378,6 +400,32 @@ test('engine settings: concurrency profiles are a set of their own, with values 
   assert.equal(withProfile(schema, { flash_attention: 'off', options: ['parallel:8', 'paged_kv:true', 'paged_preempt:true'] }, tier('concurrencyDefault', 'discrete')).flash_attention, 'off')
   // A slot count off every tier is custom.
   assert.equal(readProfile(schema, { options: ['parallel:4', 'paged_kv:true'] }, { ...set, kind: 'discrete' }), CUSTOM_PROFILE)
+})
+
+test('engine settings: placement is Auto until a field, a tensor placement or an expert entry places the model', () => {
+  assert.deepEqual(schema.placementProfiles.map(p => p.id), ['placementAuto'])
+  const auto = schema.placementProfiles[0]
+  assert.deepEqual(auto.clears, ['cpu_moe', 'n_cpu_moe', 'moe_cache_mib'])
+  const held = (values) => readProfile(schema, values, { set: PLACEMENT_SET })
+  assert.equal(held({}), 'placementAuto')
+  assert.equal(held({ context_size: 8192, options: ['ubatch:64'] }), 'placementAuto')
+  assert.equal(held({ gpu_layers: 99 }), CUSTOM_PROFILE)
+  assert.equal(held({ options: ['-ot:exps=CPU'] }), CUSTOM_PROFILE)
+  assert.equal(held({ options: ['n_cpu_moe:10'] }), CUSTOM_PROFILE)
+  assert.equal(held({ options: ['fit:off'] }), CUSTOM_PROFILE)
+  // Auto removes every one of them and keeps the rest.
+  const placed = {
+    gpu_layers: 999, context_size: 8192,
+    options: ['keep:1', '-ot:exps=CPU', 'override_tensor:token_embd=CPU', 'cpu_moe:true', 'moe_cache_mib:2048', 'n_cpu_ffn:2', 'fit:off'],
+  }
+  const after = withProfile(schema, placed, resolveProfile(auto, 'discrete'))
+  assert.equal(after.gpu_layers, undefined)
+  assert.equal(after.context_size, 8192)
+  assert.deepEqual(after.options, ['keep:1'])
+  assert.equal(held(after), 'placementAuto')
+  // The manual presets stay, and read back as Custom.
+  const big = withProfile(schema, {}, schema.presets.find(p => p.id === 'bigMoe'))
+  assert.equal(held(big), CUSTOM_PROFILE)
 })
 
 test('engine settings: the Inkling command fills every field', () => {
