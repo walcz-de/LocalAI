@@ -110,6 +110,23 @@ var _ = Describe("the manifest", func() {
 			Expect(d.Description).To(ContainSubstring("text written by others"), d.Name)
 		}
 	})
+
+	// The connections page offers "new connection" only for a kind whose
+	// add-on declares a page; without one it links back to the add-on list.
+	It("gives every connector kind a page of its own UI, so a connection can be made in the web UI", func() {
+		b, err := os.ReadFile("../../manifest.json")
+		Expect(err).NotTo(HaveOccurred())
+		m, err := contract.ParseManifest(b)
+		Expect(err).NotTo(HaveOccurred())
+		Expect(m.Capabilities.Connector).NotTo(BeNil())
+		Expect(m.Capabilities.Connector.Kinds).NotTo(BeEmpty())
+		Expect(m.Capabilities.UI).NotTo(BeNil(), "the manifest declares no UI, so no kind can have a page")
+		for _, k := range m.Capabilities.Connector.Kinds {
+			Expect(k.Page).NotTo(BeEmpty(), "kind %s has no page", k.ID)
+			Expect(m.Capabilities.UI.Pages).To(ContainElement(k.Page), "kind %s names page %q, which the UI does not declare", k.ID, k.Page)
+		}
+		Expect(m.Version).To(Equal(strings.TrimPrefix(napi.Product, "LocalAI-nfon-addon/")), "the User-Agent names the version of the manifest")
+	})
 })
 
 var _ = Describe("the read tools", func() {

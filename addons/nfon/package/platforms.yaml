@@ -10,6 +10,8 @@ schema: 1
 addon: nfon
 executable: nfon
 manifest: addons/nfon/manifest.json
+# The directory whose content is laid at the package root (ui/nfon.js ...).
+ui: addons/nfon/ui/dist
 # The skills laid at the package root as skills/ (skills/nfon/SKILL.md).
 skills: addons/nfon/skills
 platforms:

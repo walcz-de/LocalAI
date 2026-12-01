@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "id": "nfon",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "executable": "nfon",
   "os": "linux",
   "arch": "amd64",
@@ -97,9 +97,47 @@
           "senderHint": "Not used: this connection does not listen for messages",
           "delivery": "pull",
           "toolOnly": true,
+          "page": "nfon",
           "setup": "Key as KeyID:Secret, then list your K-Account, for example KABCD."
         }
       ]
+    },
+    "ui": {
+      "entry": "ui/nfon.js",
+      "css": [
+        "ui/nfon.css"
+      ],
+      "sdk": {
+        "min": 2,
+        "max": 2
+      },
+      "pages": [
+        "nfon"
+      ],
+      "mainPage": "nfon",
+      "icon": "ui/icon.png",
+      "title": {
+        "en": "NFON",
+        "it": "NFON",
+        "de": "NFON",
+        "es": "NFON",
+        "fr": "NFON",
+        "pt-BR": "NFON",
+        "zh-CN": "NFON",
+        "ko": "NFON",
+        "id": "NFON"
+      },
+      "description": {
+        "en": "Let your agents read the Nia FrontDesk assistants of your NFON cloud PBX: what they know and how they greet callers. Read only.",
+        "it": "Lascia che i tuoi agenti leggano gli assistenti Nia FrontDesk del tuo centralino cloud NFON: cosa sanno e come salutano chi chiama. Solo lettura.",
+        "de": "Lassen Sie Ihre Agenten die Nia-FrontDesk-Assistenten Ihrer NFON-Cloud-Telefonanlage lesen: was sie wissen und wie sie Anrufer begrüßen. Nur lesend.",
+        "es": "Permite que tus agentes lean los asistentes Nia FrontDesk de tu centralita en la nube de NFON: lo que saben y cómo saludan a quien llama. Solo lectura.",
+        "fr": "Laissez vos agents lire les assistants Nia FrontDesk de votre standard cloud NFON : ce qu'ils savent et comment ils accueillent les appelants. Lecture seule.",
+        "pt-BR": "Deixe seus agentes lerem os assistentes Nia FrontDesk do seu PABX em nuvem da NFON: o que eles sabem e como cumprimentam quem liga. Somente leitura.",
+        "zh-CN": "让你的智能体读取你的 NFON 云电话交换机中的 Nia FrontDesk 助手：它们知道什么，以及如何问候来电者。只读。",
+        "ko": "에이전트가 NFON 클라우드 PBX의 Nia FrontDesk 어시스턴트를 읽게 합니다: 무엇을 알고 있고 발신자를 어떻게 맞이하는지. 읽기 전용입니다.",
+        "id": "Izinkan agen Anda membaca asisten Nia FrontDesk dari PBX cloud NFON Anda: apa yang mereka ketahui dan bagaimana mereka menyapa penelepon. Hanya baca."
+      }
     }
   }
 }

@@ -1,0 +1,5 @@
+/* Styles of the NFON add-on page. Tokens only. */
+.nf-help { display: flex; flex-direction: column; gap: var(--dk-space-2); }
+.nf-help .cn-help { max-width: 640px; }
+.nf-help details[open] { padding: var(--dk-space-3); border: 1px solid var(--color-border-subtle); border-radius: var(--r-md); }
+.nf-help ol { margin: var(--dk-space-2) 0; padding-left: var(--dk-space-5, 1.25rem); }
