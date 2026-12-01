@@ -88,6 +88,7 @@
 #include "moe_cache_option.h"
 #include "option_parse.h"
 #include "passthrough_options.h"
+#include "cached_tokens.h"
 #include "stream_peer.h"
 #include "realtime_session.h"
 #include "tts_request_options.h"
@@ -236,6 +237,29 @@ static constexpr bool built_with_llguidance = true;
 #else
 static constexpr bool built_with_llguidance = false;
 #endif
+
+// When the Jinja template pipeline is active and the Go layer forwarded the
+// serialized response_format metadata (because Grammar was derived from
+// response_format), delegate response_format to oaicompat_chat_params_parse
+// instead of enforcing the raw JSON grammar from token 0, so thinking-enabled
+// models can close reasoning before JSON constraints engage.
+static bool apply_template_response_format(
+        const google::protobuf::Map<std::string, std::string> & metadata,
+        bool use_jinja,
+        json & data) {
+    const auto it = metadata.find(llama_grpc::response_format_metadata_key);
+    if (it == metadata.end() || !llama_grpc::use_template_response_format(use_jinja, it->second)) {
+        return false;
+    }
+    try {
+        data["response_format"] = json::parse(it->second);
+        data.erase("grammar");
+        return true;
+    } catch (const std::exception & e) {
+        SRV_WRN("failed to parse response_format metadata: %s\n", e.what());
+        return false;
+    }
+}
 
 // Completion requests that run now. backend_sampling:auto counts them as the
 // active slots, since a request holds a slot while it generates.
@@ -2200,9 +2224,10 @@ static void params_parse(server_context& /*ctx_server*/, const backend::ModelOpt
     }
 #endif
 
-    // Paged serving and the prefill budget are on unless the model turns them
-    // off. Decided here, after the passthrough flags, on the final kv_unified,
-    // context_shift and cont_batching.
+    // Paged serving is on unless the model turns it off, and the prefill
+    // budget follows it unless the model sets prefill_budget. Decided here,
+    // after the passthrough flags, on the final kv_unified, context_shift and
+    // cont_batching.
     paged_load_error.clear();
 #if LOCALAI_HAS_SERVING_POLICY
     {
@@ -2213,8 +2238,10 @@ static void params_parse(server_context& /*ctx_server*/, const backend::ModelOpt
         }
         params.paged_serving     = paged.on;
         params.paged_preempt     = paged.on && paged_preempt.value_or(true);
-        params.prefill_budget    = prefill_budget.value_or(serving_policy::default_prefill_budget);
+        params.prefill_budget    = serving_policy::resolve_prefill_budget(prefill_budget, paged.on);
         params.prefill_long      = prefill_long.value_or(serving_policy::default_prefill_long);
+        SRV_INF("paged serving: %s, prefill budget=%d (-1 = adaptive, 0 = off), prefill_long=%d\n",
+                paged.on ? "on" : "off", params.prefill_budget, params.prefill_long);
         params.kv_output_reserve = kv_output_reserve;
         params.paged_attach      = paged.on && slot_attach.value_or(true);
 #if LOCALAI_HAS_ADMISSION_ORDER
@@ -3513,6 +3540,9 @@ public:
                 bool has_grammar_from_go = data.contains("grammar") &&
                     data["grammar"].is_string() &&
                     !data["grammar"].get<std::string>().empty();
+                if (apply_template_response_format(request->metadata(), ctx_server.impl->chat_params.use_jinja, data)) {
+                    has_grammar_from_go = false;
+                }
 
                 SRV_INF("[TOOLS DEBUG] PredictStream: has_grammar_from_go=%d, data.contains(\"tools\")=%d, data.contains(\"grammar\")=%d\n",
                         has_grammar_from_go ? 1 : 0,
@@ -3897,6 +3927,7 @@ public:
                 reply.set_tokens(res_json.value("tokens_predicted", 0));
                 reply.set_prompt_tokens(res_json.value("tokens_evaluated", 0));
             }
+            reply.set_cached_tokens(llama_grpc::cached_tokens_from_result_json(res_json));
 
             // Timings: present as top-level "timings" in both formats
             if (res_json.contains("timings")) {
@@ -4122,6 +4153,9 @@ public:
                 bool has_grammar_from_go = data.contains("grammar") &&
                     data["grammar"].is_string() &&
                     !data["grammar"].get<std::string>().empty();
+                if (apply_template_response_format(request->metadata(), ctx_server.impl->chat_params.use_jinja, data)) {
+                    has_grammar_from_go = false;
+                }
 
                 SRV_INF("[TOOLS DEBUG] Predict: has_grammar_from_go=%d, data.contains(\"tools\")=%d, data.contains(\"grammar\")=%d\n",
                         has_grammar_from_go ? 1 : 0,
@@ -4510,6 +4544,7 @@ public:
                 reply->set_message(completion_text);
                 reply->set_tokens(tokens_predicted);
                 reply->set_prompt_tokens(tokens_evaluated);
+                reply->set_cached_tokens(llama_grpc::cached_tokens_from_result_json(result_json));
 
                 // Timings: present in both formats as a top-level "timings" object
                 if (result_json.contains("timings")) {

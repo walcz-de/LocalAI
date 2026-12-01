@@ -353,6 +353,10 @@ func RegisterAuthRoutes(e *echo.Echo, app *application.Application) {
 	appConfig := app.ApplicationConfig()
 	db := app.AuthDB()
 
+	if db != nil && appConfig.Auth.SMTP.Enabled() && authEmailBaseURL(appConfig) == "" {
+		xlog.Warn("SMTP is configured but the external base URL is not set: password reset and invite emails are disabled. Set --external-base-url (LOCALAI_BASE_URL) to enable them")
+	}
+
 	// GET /api/auth/status - public, returns auth state
 	e.GET("/api/auth/status", func(c echo.Context) error {
 		authEnabled := db != nil
@@ -389,6 +393,7 @@ func RegisterAuthRoutes(e *echo.Echo, app *application.Application) {
 			"providers":            providers,
 			"hasUsers":             hasUsers,
 			"registrationMode":     registrationMode,
+			"smtpEnabled":          authEmailEnabled(appConfig),
 		}
 
 		// Include current user if authenticated
@@ -575,12 +580,16 @@ func RegisterAuthRoutes(e *echo.Echo, app *application.Application) {
 				return nil
 			}
 
-			role := auth.AssignRole(tx, body.Email, appConfig.Auth.AdminEmail)
+			// Local registration proves control of a password, not of the email
+			// address. Only verified OAuth/OIDC claims may use AdminEmail for role
+			// assignment; otherwise anyone could register the configured address
+			// and become an administrator.
+			role := auth.AssignRole(tx, body.Email, "")
 
 			// Determine status based on registration mode and invite code
 			status = auth.StatusActive
 
-			if auth.NeedsInviteOrApproval(tx, body.Email, appConfig.Auth.AdminEmail, appConfig.Auth.RegistrationMode) {
+			if auth.NeedsInviteOrApproval(tx, body.Email, "", appConfig.Auth.RegistrationMode) {
 				if appConfig.Auth.RegistrationMode == "invite" && body.InviteCode == "" {
 					return fmt.Errorf("invite_required")
 				}
@@ -691,9 +700,6 @@ func RegisterAuthRoutes(e *echo.Echo, app *application.Application) {
 		if user.Status == auth.StatusPending {
 			return c.JSON(http.StatusForbidden, map[string]string{"error": "account pending admin approval"})
 		}
-
-		// Maybe promote on login
-		auth.MaybePromote(db, &user, appConfig.Auth.AdminEmail)
 
 		sessionID, err := auth.CreateSession(db, user.ID, appConfig.Auth.APIKeyHMACSecret)
 		if err != nil {
@@ -1351,18 +1357,19 @@ func RegisterAuthRoutes(e *echo.Echo, app *application.Application) {
 		if admin == nil {
 			return c.JSON(http.StatusUnauthorized, map[string]string{"error": "not authenticated"})
 		}
-		// An invite records its creator, and the static API key has no account
-		// row to record: the insert would fail on the creator foreign key.
-		if admin.ID == "legacy-api-key" {
-			return c.JSON(http.StatusForbidden, map[string]string{"error": "a named account is required to create invites; sign in with a user account instead of the static API key"})
-		}
-
 		var body struct {
-			ExpiresInHours int `json:"expiresInHours"`
+			ExpiresInHours int    `json:"expiresInHours"`
+			Email          string `json:"email"`
 		}
 		_ = c.Bind(&body)
 		if body.ExpiresInHours <= 0 {
 			body.ExpiresInHours = 168 // 7 days default
+		}
+		recipient := strings.ToLower(strings.TrimSpace(body.Email))
+		if recipient != "" {
+			if _, err := mail.ParseAddress(recipient); err != nil {
+				return c.JSON(http.StatusBadRequest, map[string]string{"error": "invalid email address"})
+			}
 		}
 
 		codeBytes := make([]byte, 32)
@@ -1376,12 +1383,26 @@ func RegisterAuthRoutes(e *echo.Echo, app *application.Application) {
 			ID:         uuid.New().String(),
 			Code:       codeHash,
 			CodePrefix: plaintext[:8],
-			CreatedBy:  admin.ID,
 			ExpiresAt:  time.Now().Add(time.Duration(body.ExpiresInHours) * time.Hour),
+		}
+		// The static API key user has no users row; naming it would violate
+		// the creator foreign key, so its invites carry no creator.
+		if admin.ID != "legacy-api-key" {
+			invite.CreatedBy = &admin.ID
 		}
 		if err := db.Create(invite).Error; err != nil {
 			xlog.Error("failed to create invite", "creator", admin.ID, "error", err)
 			return c.JSON(http.StatusInternalServerError, map[string]string{"error": "failed to create invite"})
+		}
+
+		emailSent := false
+		if recipient != "" && authEmailEnabled(appConfig) {
+			inviteURL := authEmailBaseURL(appConfig) + "/invite/" + plaintext
+			if err := auth.NewSMTPMailer(appConfig.Auth.SMTP).SendInviteEmail(recipient, inviteURL, invite.ExpiresAt); err != nil {
+				xlog.Warn("failed to send invite email", "invite", invite.ID, "error", err)
+			} else {
+				emailSent = true
+			}
 		}
 
 		return c.JSON(http.StatusCreated, map[string]any{
@@ -1389,6 +1410,7 @@ func RegisterAuthRoutes(e *echo.Echo, app *application.Application) {
 			"code":      plaintext,
 			"expiresAt": invite.ExpiresAt,
 			"createdAt": invite.CreatedAt,
+			"emailSent": emailSent,
 		})
 	}, adminMw)
 
@@ -1407,10 +1429,13 @@ func RegisterAuthRoutes(e *echo.Echo, app *application.Application) {
 				"expiresAt":  inv.ExpiresAt,
 				"createdAt":  inv.CreatedAt,
 				"usedAt":     inv.UsedAt,
-				"createdBy": map[string]any{
+				"createdBy":  nil,
+			}
+			if inv.Creator != nil {
+				entry["createdBy"] = map[string]any{
 					"id":   inv.Creator.ID,
 					"name": inv.Creator.Name,
-				},
+				}
 			}
 			if inv.UsedBy != nil && inv.Consumer != nil {
 				entry["usedBy"] = map[string]any{
@@ -1441,6 +1466,11 @@ func RegisterAuthRoutes(e *echo.Echo, app *application.Application) {
 		db.Delete(&invite)
 		return c.JSON(http.StatusOK, map[string]string{"message": "invite revoked"})
 	}, adminMw)
+
+	// Password reset and the SMTP test. See auth_email.go.
+	e.POST("/api/auth/forgot-password", ForgotPasswordHandler(db, appConfig), authRateLimitMw)
+	e.POST("/api/auth/reset-password", ResetPasswordHandler(db, appConfig), authRateLimitMw)
+	e.POST("/api/auth/admin/smtp/test", AdminSMTPTestHandler(appConfig), adminMw)
 
 	// Note: GET /api/auth/invite/:code/check endpoint removed (#5) —
 	// invite codes are validated only during registration.

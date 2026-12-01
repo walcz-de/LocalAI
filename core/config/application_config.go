@@ -615,12 +615,6 @@ type ApplicationConfig struct {
 	// /api/settings as chats_suggestions (stored as the negation).
 	DisableChatSuggestions bool
 
-	// ChatsDateNote starts the note of every chat turn with today's date
-	// ("Today is Monday, 2 November 2026 (Europe/Berlin)."), so the model does
-	// not answer with the date of its training data. Off by default.
-	// Runtime-toggleable via /api/settings as chats_date_note.
-	ChatsDateNote bool
-
 	// LegacyNavigation shows the previous sidebar. See WithLegacyNavigation.
 	LegacyNavigation bool
 
@@ -655,12 +649,26 @@ type AuthConfig struct {
 	OIDCIssuer          string // OIDC issuer URL for auto-discovery (e.g. https://accounts.google.com)
 	OIDCClientID        string
 	OIDCClientSecret    string
-	AdminEmail          string // auto-promote to admin on login
+	AdminEmail          string // auto-promote a verified OAuth/OIDC email on login
 	LegacyOwnerEmail    string // account that keeps the root storage area created while auth was off
 	RegistrationMode    string // "open", "approval" (default when empty), "invite"
 	DisableLocalAuth    bool   // disable local email/password registration and login
 	APIKeyHMACSecret    string // HMAC secret for API key hashing; auto-generated if empty
 	DefaultAPIKeyExpiry string // default expiry duration for API keys (e.g. "90d"); empty = no expiry
+	SMTP                SMTPConfig
+}
+
+type SMTPConfig struct {
+	Host     string
+	Port     int
+	User     string
+	Password string
+	From     string
+	TLS      string
+}
+
+func (c SMTPConfig) Enabled() bool {
+	return strings.TrimSpace(c.Host) != "" && strings.TrimSpace(c.From) != ""
 }
 
 // CollectionsConfig holds the configuration of the collections service.
@@ -1659,13 +1667,6 @@ func WithChatsAutoResume(on bool) AppOption {
 }
 
 // WithChatsHostExec sets who gets the chats' built-in bash: off, ask or on.
-// WithChatsDateNote tells the model today's date in every chat turn.
-func WithChatsDateNote(on bool) AppOption {
-	return func(o *ApplicationConfig) {
-		o.ChatsDateNote = on
-	}
-}
-
 func WithChatsHostExec(mode string) AppOption {
 	return func(o *ApplicationConfig) {
 		o.SetChatsHostExec(mode)
@@ -2082,3 +2083,12 @@ func WithDefaultLanguage(lang string) AppOption {
 		o.Branding.DefaultLanguage = lang
 	}
 }
+
+func WithSMTPHost(v string) AppOption { return func(o *ApplicationConfig) { o.Auth.SMTP.Host = v } }
+func WithSMTPPort(v int) AppOption    { return func(o *ApplicationConfig) { o.Auth.SMTP.Port = v } }
+func WithSMTPUser(v string) AppOption { return func(o *ApplicationConfig) { o.Auth.SMTP.User = v } }
+func WithSMTPPassword(v string) AppOption {
+	return func(o *ApplicationConfig) { o.Auth.SMTP.Password = v }
+}
+func WithSMTPFrom(v string) AppOption { return func(o *ApplicationConfig) { o.Auth.SMTP.From = v } }
+func WithSMTPTLS(v string) AppOption  { return func(o *ApplicationConfig) { o.Auth.SMTP.TLS = v } }

@@ -18,6 +18,7 @@ import (
 	"github.com/mudler/LocalAI/core/schema"
 	"github.com/mudler/LocalAI/core/services/failover"
 	"github.com/mudler/LocalAI/core/services/galleryop"
+	"github.com/mudler/LocalAI/core/telemetry"
 	"github.com/mudler/LocalAI/core/templates"
 	"github.com/mudler/LocalAI/pkg/diagnostics"
 	"github.com/mudler/LocalAI/pkg/distributedhdr"
@@ -242,9 +243,6 @@ func (re *RequestExtractor) setModelAndConfig(initializer func() schema.LocalAIR
 
 			if err != nil {
 				xlog.Warn("Model Configuration File not found", "model", modelName, "error", err)
-			} else if cfg.Model == "" && modelName != "" {
-				xlog.Debug("config does not include model, using input", "input.ModelName", modelName)
-				cfg.Model = modelName
 			}
 
 			// If a model name was specified, verify it actually exists before proceeding.
@@ -305,6 +303,25 @@ func (re *RequestExtractor) setModelAndConfig(initializer func() schema.LocalAIR
 				cfg = resolved
 			} else {
 				stopFailoverRecording(c)
+			}
+
+			// A config without parameters.model is identified by the name of
+			// the config that serves the request. Take it after alias and
+			// failover resolution: the target and every alias or chain that
+			// points to it share one backend process (keyed by ModelID), and
+			// cfg.Model is the ModelIdentity that process checks on every
+			// call (pkg/grpc/server.go checkModelIdentity). The requested
+			// name would give each of them a different identity, and the
+			// first one loaded would reject the others.
+			if cfg != nil && cfg.Model == "" {
+				served := cfg.Name
+				if served == "" {
+					served = modelName
+				}
+				if served != "" {
+					xlog.Debug("config does not include model, using the served config name", "model", served)
+					cfg.Model = served
+				}
 			}
 
 			// Check if the model is disabled
@@ -374,6 +391,7 @@ func (re *RequestExtractor) SetOpenAIRequest(c echo.Context) (err error) {
 	// The model call runs on a context of its own: keep the incognito level.
 	ctxWithCorrelationID = privacy.WithLevel(ctxWithCorrelationID, privacy.FromContext(reqCtx))
 	ctxWithCorrelationID = diagnostics.Inherit(ctxWithCorrelationID, reqCtx)
+	ctxWithCorrelationID = telemetry.Inherit(ctxWithCorrelationID, reqCtx)
 
 	cls, err := requestPriority(c, reqCtx, re.applicationConfig, input.ServiceTier)
 	if err != nil {
@@ -919,6 +937,7 @@ func (re *RequestExtractor) SetOpenResponsesRequest(c echo.Context) (err error) 
 	// The model call runs on a context of its own: keep the incognito level.
 	ctxWithCorrelationID = privacy.WithLevel(ctxWithCorrelationID, privacy.FromContext(reqCtx))
 	ctxWithCorrelationID = diagnostics.Inherit(ctxWithCorrelationID, reqCtx)
+	ctxWithCorrelationID = telemetry.Inherit(ctxWithCorrelationID, reqCtx)
 
 	cls, err := requestPriority(c, reqCtx, re.applicationConfig, input.ServiceTier)
 	if err != nil {

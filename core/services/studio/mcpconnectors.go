@@ -273,7 +273,6 @@ func (s *Service) connectorTools(ctx context.Context, a workspace.Actor, rec ses
 				}
 				continue
 			}
-			// A connector for agents only never reaches a chat with no agent.
 			if sc == nil && !c.AgentsOnly {
 				refs = append(refs, c.ID)
 			}

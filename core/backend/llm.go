@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 	"unicode/utf8"
 
@@ -15,6 +16,7 @@ import (
 	"github.com/mudler/LocalAI/core/config"
 	"github.com/mudler/LocalAI/core/schema"
 	"github.com/mudler/LocalAI/core/services/galleryop"
+	"github.com/mudler/LocalAI/core/telemetry"
 	"github.com/mudler/LocalAI/core/templates"
 	"github.com/mudler/LocalAI/core/trace"
 
@@ -36,9 +38,29 @@ type LLMResponse struct {
 type TokenUsage struct {
 	Prompt                 int
 	Completion             int
+	CachedTokens           int // prompt tokens served from the backend KV/prompt cache
 	TimingPromptProcessing float64
 	TimingTokenGeneration  float64
 	ChatDeltas             []*proto.ChatDelta // per-chunk deltas from C++ autoparser (only set during streaming)
+}
+
+// ApplyReply copies token counts, timings and cached prompt tokens from a
+// backend Reply. Streaming always overwrites prompt/completion; callers that
+// already counted tokens (the non-streaming Predict path) pass
+// overwriteCounts=false so a prior tokenize result is kept.
+func (u *TokenUsage) ApplyReply(reply *proto.Reply, overwriteCounts bool) {
+	if reply == nil {
+		return
+	}
+	if overwriteCounts || u.Prompt == 0 {
+		u.Prompt = int(reply.GetPromptTokens())
+	}
+	if overwriteCounts || u.Completion == 0 {
+		u.Completion = int(reply.GetTokens())
+	}
+	u.TimingTokenGeneration = reply.GetTimingTokenGeneration()
+	u.TimingPromptProcessing = reply.GetTimingPromptProcessing()
+	u.CachedTokens = int(reply.GetCachedTokens())
 }
 
 func needsThinkingProbe(c *config.ModelConfig) bool {
@@ -143,6 +165,21 @@ var ModelInferenceFunc = ModelInference
 
 func ModelInference(ctx context.Context, s string, messages schema.Messages, images, videos, audios []string, loader *model.ModelLoader, c *config.ModelConfig, cl *config.ModelConfigLoader, o *config.ApplicationConfig, tokenCallback func(string, TokenUsage) bool, tools string, toolChoice string, logprobs *int, topLogprobs *int, logitBias map[string]float64, metadata map[string]string) (func() (LLMResponse, error), error) {
 	modelFile := c.Model
+
+	// Timestamp the first streamed token so the trace can report time to
+	// first token. Only worth doing when spans are actually exported; the
+	// callback runs per token, and a no-op wrapper there would be pure
+	// overhead on every streaming request.
+	var firstTokenAt atomic.Int64
+	if tokenCallback != nil && telemetry.Enabled() {
+		userTokenCallback := tokenCallback
+		tokenCallback = func(token string, usage TokenUsage) bool {
+			if firstTokenAt.Load() == 0 {
+				firstTokenAt.Store(time.Now().UnixNano())
+			}
+			return userTokenCallback(token, usage)
+		}
+	}
 
 	// Check if the modelFile exists, if it doesn't try to load it from the gallery
 	if o.AutoloadGalleries { // experimental
@@ -307,10 +344,7 @@ func ModelInference(ctx context.Context, s string, messages schema.Messages, ima
 			err := inferenceModel.PredictStream(ctx, opts, func(reply *proto.Reply) {
 				msg := reply.Message
 
-				tokenUsage.Prompt = int(reply.PromptTokens)
-				tokenUsage.Completion = int(reply.Tokens)
-				tokenUsage.TimingTokenGeneration = reply.TimingTokenGeneration
-				tokenUsage.TimingPromptProcessing = reply.TimingPromptProcessing
+				tokenUsage.ApplyReply(reply, true)
 
 				// Collect chat deltas from C++ autoparser
 				if len(reply.ChatDeltas) > 0 {
@@ -356,15 +390,7 @@ func ModelInference(ctx context.Context, s string, messages schema.Messages, ima
 			if err != nil {
 				return LLMResponse{}, err
 			}
-			if tokenUsage.Prompt == 0 {
-				tokenUsage.Prompt = int(reply.PromptTokens)
-			}
-			if tokenUsage.Completion == 0 {
-				tokenUsage.Completion = int(reply.Tokens)
-			}
-
-			tokenUsage.TimingTokenGeneration = reply.TimingTokenGeneration
-			tokenUsage.TimingPromptProcessing = reply.TimingPromptProcessing
+			tokenUsage.ApplyReply(reply, false)
 
 			response := string(reply.Message)
 			if c.TemplateConfig.ReplyPrefix != "" {
@@ -499,6 +525,21 @@ func ModelInference(ctx context.Context, s string, messages schema.Messages, ima
 			return resp, err
 		}
 	}
+	// Instrument the backend call before the queueing wrapper is applied, so
+	// the span measures the model call itself and not the wait for a global
+	// backend slot.
+	if telemetry.Enabled() {
+		// One span per call of the returned function: retries and n>1 sample
+		// the backend more than once, and each attempt is its own model call.
+		// A call with no messages is a prompt-only utility call (moderation,
+		// compression, title generation), not a chat turn.
+		operation := "chat"
+		if len(messages) == 0 {
+			operation = "text_completion"
+		}
+		fn = instrumentInferenceAttempts(ctx, c, tokenCallback != nil, operation, &firstTokenAt, fn)
+	}
+
 	originalFn := fn
 	fn = func() (LLMResponse, error) {
 		release, err := AcquireGlobalBackendSlot()

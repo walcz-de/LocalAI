@@ -16,7 +16,7 @@
 // transcript and in the live turn, so its frame is not reloaded when the turn
 // ends and the transcript takes the call over.
 
-import { conversationItems, toolKey, liveSteps } from './chatLive.js'
+import { conversationItems, NO_LIVE, toolKey, liveSteps } from './chatLive.js'
 import { messageParts } from './chatAttachments.js'
 import { fileSize } from './fileInfo.js'
 import { PROPOSAL_CARD, CHANGE_CARD } from './chatProposal.js'
@@ -26,8 +26,10 @@ const isActivity = (role) => role === 'reasoning' || role === 'tool'
 
 // Rows of the transcript and of the live turn's apps. The live reasoning, the
 // running tool calls and the live text are not rows: the page shows them in the
-// one streaming turn at the end (see streamingParts).
-export function threadRows(messages, live) {
+// one streaming turn at the end (see streamingParts). opts.streaming says that
+// a turn is on screen live, for a caller that passes the transcript alone
+// (NO_LIVE) so that its rows do not change with every streamed piece.
+export function threadRows(messages, live, opts = {}) {
   const rows = []
   let buf = []
   const items = conversationItems(messages || [], live)
@@ -38,7 +40,7 @@ export function threadRows(messages, live) {
   // answer: its fold would hide all that the model wrote, so its messages stay
   // messages. The last turn's answer can still be on its way in the live turn.
   const note = new Set()
-  const streaming = Boolean(live && (live.text || live.reasoning || live.tools?.length || live.beats?.length))
+  const streaming = opts.streaming ?? liveBusy(live)
   let calls = false
   let answered = streaming
   for (let i = items.length - 1; i >= 0; i--) {
@@ -112,6 +114,19 @@ export function threadRows(messages, live) {
   }
   flush('end')
   return rows
+}
+
+// Whether the live turn has anything on screen yet.
+export function liveBusy(live) {
+  return Boolean(live && (live.text || live.reasoning || live.tools?.length || live.beats?.length))
+}
+
+// The app rows the live turn adds (same shape `threadRows` pushes for `item.type === 'app'`).
+// Reuses `conversationItems` so the existing selection rules stay in one place.
+export function liveAppRows(messages, live) {
+  return conversationItems(messages || [], live || NO_LIVE)
+    .filter((item) => item.type === 'app')
+    .map((item) => ({ kind: 'app', key: item.key, live: true, tool: item.tool }))
 }
 
 const PROPOSAL_KINDS = new Set([PROPOSAL_CARD, CHANGE_CARD, CHANGE_PROPOSAL_CARD])

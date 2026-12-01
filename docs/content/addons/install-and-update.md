@@ -48,6 +48,16 @@ at a time. You can queue several add-ons at once:
    verifying, downloading, checking, committing), a progress bar with the bytes
    downloaded, and **Cancel** while the install can still stop.
 
+When UI grants are locked, review still works for library installs. You can
+queue an add-on that needs no host access or whose required operations are
+already allowed. The review cannot grant missing operations, even with blanket
+approval on. Optional operations without a grant stay off. A refused install
+says that it was not queued and whether sign-in being off or the administrator
+locked the changes. The server checks
+the verified package against policy; if a required operation is denied, the
+refusal names it when the server supplies its name. This exception for library
+installs does not apply to unsigned files.
+
 The queue does not turn an add-on on. When its install ends, the add-on shows in
 **My add-ons** as off: turn it on there. The notification center tells you when
 an install ends, fails, or needs you.
@@ -131,6 +141,27 @@ Every add-on has an icon. The page picks it in this order:
    first-party add-ons it knows, and the first letter of the name for any other.
 
 The page never loads an icon from another host.
+
+#### The glyph
+
+The chat composer draws an add-on button like the host's own buttons: a
+one-colour glyph in the text colour, not the coloured tile. Set `ui.glyph` in
+the manifest (feature level 14) to a PNG or WebP of the mark alone, white on a
+transparent canvas. Only the alpha channel counts. Without a glyph the button
+shows the first letter of the title in an outline. The gallery, settings and
+the other pages keep the tile.
+
+First-party add-ons commit the glyph as `ui/glyph.png` next to `ui/icon.png`,
+and the builders copy it into the package. Make it from the icon with:
+
+```sh
+node addons/internal/uibuild/glyph.mjs addons <id>
+```
+
+It keeps the white mark of the tile, with smooth edges, and makes the tile
+transparent. A test fails when a committed glyph is not the one the script
+makes from the committed icon, so run the script again after you change an
+icon.
 
 The first-party add-ons for services (Slack, Telegram, Discord, GitHub, Gmail,
 Google Drive, Home Assistant and Jellyfin) use the logo mark of the service on their tile, taken

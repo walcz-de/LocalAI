@@ -1,4 +1,4 @@
-import { useContext, useEffect, useRef, useState } from 'react'
+import { useContext, useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { renderMarkdown, highlightAll } from '../../utils/markdown'
 import { toolLine, toolOutput } from '../../utils/chatThread'
@@ -10,6 +10,8 @@ import ChangeProposalCard from './ChangeProposalCard'
 import { toolLabel, formatDuration, runTimes } from '../../utils/toolLabels'
 import Icon from '../Icon'
 import { openChatFile } from './chatActions'
+// eslint-disable-next-line no-unused-vars
+import StreamingMarkdown from './StreamingMarkdown'
 // eslint-disable-next-line no-unused-vars
 import ChangeNote from './ChangeNote'
 // eslint-disable-next-line no-unused-vars
@@ -234,18 +236,26 @@ function Step({ state, duration, children, detail, defaultOpen = false, testId, 
 // eslint-disable-next-line no-unused-vars
 function Reasoning({ text, live }) {
   const ref = useRef(null)
+  // The thinking stream grows a piece at a time: parsing the whole text on
+  // every flush is the cost this avoids. While live the segmenter keeps the
+  // work proportional to the trailing block; the full parse and the highlight
+  // happen once, when it settles.
+  const html = useMemo(() => (live ? '' : renderMarkdown(text || '')), [text, live])
   useEffect(() => {
     if (!ref.current) return
     if (live) ref.current.scrollTop = ref.current.scrollHeight
     else highlightAll(ref.current)
   }, [text, live])
-  return (
-    <div
-      ref={ref}
-      className={`cx-think${live ? ' cx-think--live' : ''}`}
-      dangerouslySetInnerHTML={{ __html: renderMarkdown(text || '') }}
-    />
-  )
+  if (live) {
+    return (
+      <div ref={ref} className="cx-think cx-think--live">
+        <StreamingMarkdown text={text || ''} />
+      </div>
+    )
+  }
+  // Settled text keeps today's path exactly: the html on the fold itself, so
+  // the fold's direct-child spacing still applies to its blocks.
+  return <div ref={ref} className="cx-think" dangerouslySetInnerHTML={{ __html: html }} />
 }
 
 // A reasoning line of the transcript or of the live turn. Folded, it is one
@@ -411,6 +421,7 @@ function ToolStep({ text, duration, card }) {
 // A stored turn starts folded. Add-on changes, refusals and trigger proposals
 // are listed under the fold, so their buttons and reasons stay in sight.
 export function ActivityGroup({ items, id, proposalTick = 0, withProposals = true, failedHint = 0 }) {
+  const { chatId } = useContext(EgressCardsContext)
   const [expanded, setExpanded] = useState(false)
   const { t, i18n } = useTranslation('chat')
   const { t: tc } = useTranslation('chats')
@@ -460,7 +471,7 @@ export function ActivityGroup({ items, id, proposalTick = 0, withProposals = tru
       >
         {list}
       </FoldFrame>
-      {changes.map((item) => <ChangeNote key={`c-${item.seq}`} text={item.text} t={tc} />)}
+      {changes.map((item) => <ChangeNote chatId={chatId} key={`c-${item.seq}`} text={item.text} t={tc} />)}
       <NetworkCards items={items} />
       {withProposals && <ActivityProposals items={items} proposalTick={proposalTick} />}
     </>
@@ -504,7 +515,7 @@ export function AppRow({ chatId, row, onSend }) {
   return (
     <div className="cx-row" data-testid="chat-app-row">
       <div className="cx-who cx-who--tool" title={name}><Icon name="puzzle" /><span className="cx-step__line"><ToolText label={label} /></span></div>
-      {!row.live && <ChangeNote text={row.m.text} t={tc} />}
+      {!row.live && <ChangeNote chatId={chatId} text={row.m.text} t={tc} />}
       {app ? <ChatAppFrame chatId={chatId} app={app} onSend={onSend} t={tc} /> : null}
       {!app && loading ? <div className="ch-app" data-testid="chat-app"><div className="ch-app__state">{tc('app.loading')}</div></div> : null}
       {!app && !loading && fallback !== undefined ? (

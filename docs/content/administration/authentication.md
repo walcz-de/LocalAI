@@ -55,10 +55,11 @@ LocalAI also permits the requests needed for health checks, credential acquisiti
 - Health checks: `GET /healthz` and `GET /readyz`.
 - Authentication status and token login: `GET /api/auth/status` and `POST /api/auth/token-login`.
 - Local registration and login: `POST /api/auth/register` and `POST /api/auth/login`.
+- Password reset: `POST /api/auth/forgot-password` and `POST /api/auth/reset-password`.
 - GitHub OAuth: `GET /api/auth/github/login` and `GET /api/auth/github/callback`.
 - OIDC: `GET /api/auth/oidc/login` and `GET /api/auth/oidc/callback`.
 - CORS preflight requests: `OPTIONS` on every path. A cross-origin preflight cannot carry credentials by HTTP spec, so these requests are never gated on auth; the CORS middleware answers them, which grants no API access.
-- SPA shell routes: `GET /`, `HEAD /`, and `GET` requests at `/app`, `/browse`, `/login`, and `/invite/*`. Subpaths under `/app/` and `/browse/` are also available through `GET`.
+- SPA shell routes: `GET /`, `HEAD /`, and `GET` requests at `/app`, `/browse`, `/login`, `/reset-password`, and `/invite/*`. Subpaths under `/app/` and `/browse/` are also available through `GET`.
 - SPA assets: `GET /favicon.svg` and `GET` requests under `/assets/`, `/locales/`, and `/static/`.
 - Branding reads: `GET /api/branding` and `GET` requests under `/branding/asset/`. Branding mutations still require admin credentials.
 
@@ -142,7 +143,8 @@ What happens to each part when you switch authentication on:
   bot answers "not available" and is switched off.
 - **Collections** made without a user belong to the root storage area. With
   authentication on, each user has their own collections (see
-  [Collections]({{% relref "/features/files-and-documents/collections" %}})).
+  [Collections]({{% relref "/features/files-and-documents/collections" %}})); only the legacy owner
+  (see below) keeps the root ones.
 - **Old agents, tasks, skills, Telegram connectors and saved chats** of the
   previous agent pool are converted at start and given to the account that owned
   them (see [Chats migration]({{% relref "/features/chats-migration" %}})). With
@@ -155,6 +157,41 @@ What happens to each part when you switch authentication on:
 LocalAI does not migrate, delete or pause anything when you enable
 authentication. Nothing moves the anonymous data to an account.
 {{% /callout %}}
+
+To keep the root storage area without moving it, name the account that owns it
+with `LOCALAI_AUTH_LEGACY_OWNER`. Requests authenticated as that account
+(session or one of its API keys) use the root storage area instead of a
+per-user one, so the collections made while auth was off stay visible and
+usable, and switching auth off again returns to the same data. The fine-tuning
+and quantization job endpoints answer that account as they answer without
+auth, with the jobs of every user. Every other account keeps its own storage
+area. The account is matched by e-mail, case-insensitively, and must hold the
+**admin** role: LocalAI grants that role only to the first account, to a
+verified OAuth/OIDC e-mail that matches `LOCALAI_ADMIN_EMAIL`, or through an
+administrator, so an identity that merely reports the owner's address without
+verification keeps its own area. Register the owner account first, or sign in
+with a verified OAuth/OIDC identity, before anyone else can register. Legacy API keys (`LOCALAI_API_KEY`) are not the owner, and an
+owner account that loses the admin role loses the root area with it.
+
+The owner's chats use the root area too: their collection tools
+(`list_collections`, `search_collection`) and the texts proposed for Knowledge
+work on the root collections. While the owner works in the root area, collections that
+other accounts share with the owner are not reachable. The old agent-pool items
+of no user are converted to the owner's account (see the list above). The
+chats' own data of the anonymous owner (chats, saved agents, triggers,
+connector bindings, notifications and files made with the chats while auth was
+off) is not part of the root storage area and is not covered: export and import
+it as described below.
+
+```bash
+LOCALAI_AUTH=true \
+LOCALAI_ADMIN_EMAIL=owner@example.com \
+LOCALAI_AUTH_LEGACY_OWNER=owner@example.com \
+LOCALAI_REGISTRATION_MODE=invite \
+local-ai run
+```
+
+Without `LOCALAI_AUTH_LEGACY_OWNER`, or for any other account, the steps below apply.
 
 Before switching an existing instance:
 
@@ -173,9 +210,10 @@ Before switching an existing instance:
 8. Open the conversion report and check each item, and verify credentials and required data, before resuming triggers and bots.
 
 The first registered user becomes admin and bypasses approval or invite requirements.
-Setting `LOCALAI_ADMIN_EMAIL` promotes that email address, but does **not** reserve
-the first-admin role for it. Keep registration inaccessible to other users until
-bootstrap is complete.
+Setting `LOCALAI_ADMIN_EMAIL` promotes a matching verified OAuth/OIDC identity, but
+does **not** reserve the first-admin role for it. Local password registration cannot
+prove ownership of an email address and therefore never receives this automatic
+promotion. Keep registration inaccessible to other users until bootstrap is complete.
 
 An export holds the transcript and the settings of a chat, and the definition of an
 agent. It does not hold files, trigger state, bot tokens or the long-term state of
@@ -201,9 +239,16 @@ trigger and the binding stay, and work again when the feature is given back.
 | `LOCALAI_OIDC_CLIENT_ID` | | OIDC Client ID (auto-enables auth when set) |
 | `LOCALAI_OIDC_CLIENT_SECRET` | | OIDC Client Secret |
 | `LOCALAI_BASE_URL` | | Base URL for OAuth callbacks (e.g. `http://localhost:8080`) |
-| `LOCALAI_ADMIN_EMAIL` | | Email address to auto-promote to admin role on login |
+| `LOCALAI_ADMIN_EMAIL` | | Verified OAuth/OIDC email address to auto-promote; does not reserve bootstrap admin (the first account is admin) |
+| `LOCALAI_AUTH_LEGACY_OWNER` | | Email address of the account that keeps the root storage area (data created while auth was off) |
 | `LOCALAI_REGISTRATION_MODE` | `approval` | Registration mode: `open`, `approval`, or `invite` |
 | `LOCALAI_DISABLE_LOCAL_AUTH` | `false` | Disable local email/password registration and login (for OAuth/OIDC-only deployments) |
+| `LOCALAI_SMTP_HOST` | | Outbound SMTP server hostname for password reset and invite emails. See [Password reset and invite emails](#password-reset-and-invite-emails) |
+| `LOCALAI_SMTP_PORT` | `587` | Outbound SMTP server port |
+| `LOCALAI_SMTP_USER` | | Outbound SMTP username (optional) |
+| `LOCALAI_SMTP_PASSWORD` | | Outbound SMTP password (optional) |
+| `LOCALAI_SMTP_FROM` | | Sender address, e.g. `LocalAI <noreply@example.com>` |
+| `LOCALAI_SMTP_TLS` | `starttls` | Outbound SMTP TLS mode: `starttls`, `tls` (implicit TLS, usually port 465), or `none` |
 
 > **Note: network-backed storage.** File-based SQLite relies on POSIX file locking, which is unreliable over network filesystems (SMB/CIFS/NFS, e.g. Azure Files / Azure Container Apps shared volumes). On such storage the auth DB can fail to migrate with `database is locked`. Use PostgreSQL (`LOCALAI_AUTH_DATABASE_URL=postgres://...`) when the data directory lives on shared or network storage, or place `database.db` on a local volume.
 
@@ -254,7 +299,7 @@ There are two roles:
 - **Admin**: Full access to all endpoints, including model management, backend configuration, system settings, traces, the saved agents, triggers and connectors of every user (read-only, with switch-off and delete), and user management.
 - **User**: Access to inference endpoints only - chat completions, embeddings, image/video/audio generation, TTS, MCP chat, and their own usage statistics.
 
-The **first user** to sign in is automatically assigned the admin role. Additional users can be promoted to admin via the admin user management API or by setting `LOCALAI_ADMIN_EMAIL` to their email address.
+The **first user** to sign in is automatically assigned the admin role. Additional users can be promoted through the admin user management API. A verified OAuth/OIDC identity can also be promoted by setting `LOCALAI_ADMIN_EMAIL` to its email address; local password accounts are not eligible because their email ownership is not verified.
 
 ### Feature defaults
 
@@ -343,9 +388,11 @@ curl -X DELETE http://localhost:8080/api/auth/admin/invites/<invite-id> \
   -H "Authorization: Bearer <admin-key>"
 ```
 
-An invite records the account that created it, so creating one needs an admin account's session or API key. A legacy `LOCALAI_API_KEY` has no account and gets `403`; it can still list and revoke invites.
+An invite records the account that created it. A legacy `LOCALAI_API_KEY` has no account, so the invites it creates have no creator (see below).
 
 Share the invite URL (`/invite/<code>`) with the user. The link is shown once, when you create it: the invite list keeps only the first characters of the code, so a link you did not copy can only be revoked and made again. When the user opens it, the registration form is pre-filled with the invite code. LocalAI validates the code only when the user submits registration. Invite codes are single-use - once consumed, they cannot be reused. Expired or used invites are rejected.
+
+The `<admin-key>` can be an admin user's API key or a legacy API key (`LOCALAI_API_KEY`). A legacy API key belongs to no user account, so the invites it creates are listed with `createdBy: null`.
 
 For GitHub OAuth, the invite code is passed as a query parameter to the login URL (`/api/auth/github/login?invite_code=<code>`) and stored in a cookie during the OAuth flow.
 
@@ -494,6 +541,8 @@ In the web UI, the **API keys** tab of the Account page and **Administration →
 | `POST` | `/api/auth/token-login` | Exchange a user or legacy API key for a browser session | No |
 | `POST` | `/api/auth/register` | Register with email and password | No |
 | `POST` | `/api/auth/login` | Log in with email and password | No |
+| `POST` | `/api/auth/forgot-password` | Email a password reset link to a local account | No |
+| `POST` | `/api/auth/reset-password` | Set a new password with the token from the reset link | No |
 | `GET` | `/api/auth/github/login` | Start GitHub OAuth | No |
 | `GET` | `/api/auth/github/callback` | GitHub OAuth callback (internal) | No |
 | `GET` | `/api/auth/oidc/login` | Start OIDC login | No |
@@ -516,6 +565,7 @@ In the web UI, the **API keys** tab of the Account page and **Administration →
 | `POST` | `/api/auth/admin/invites` | Create invite link | Admin |
 | `GET` | `/api/auth/admin/invites` | List all invites | Admin |
 | `DELETE` | `/api/auth/admin/invites/:id` | Revoke unused invite | Admin |
+| `POST` | `/api/auth/admin/smtp/test` | Send a test email (`{"to": "..."}`, default: your own email) | Admin |
 
 ## Usage Tracking
 
@@ -674,3 +724,40 @@ go build ./cmd/local-ai
 
 The `auth` build tag is only left on some tests. The pure-Go driver reads and
 writes the file format of SQLite, so an existing `database.db` opens as it is.
+
+## Password reset and invite emails
+
+LocalAI can send email through an SMTP server for two things: password reset links for local accounts, and invite links. Set the SMTP server and the external base URL of the instance:
+
+```bash
+LOCALAI_AUTH=true \
+LOCALAI_BASE_URL=https://localai.example.com \
+LOCALAI_SMTP_HOST=smtp.example.com \
+LOCALAI_SMTP_PORT=587 \
+LOCALAI_SMTP_USER=localai@example.com \
+LOCALAI_SMTP_PASSWORD=<password> \
+LOCALAI_SMTP_FROM="LocalAI <noreply@example.com>" \
+local-ai run
+```
+
+| Environment Variable | CLI Flag | Default | Description |
+|---|---|---|---|
+| `LOCALAI_SMTP_HOST` | `--smtp-host` | | SMTP server hostname |
+| `LOCALAI_SMTP_PORT` | `--smtp-port` | `587` | SMTP server port |
+| `LOCALAI_SMTP_USER` | `--smtp-user` | | SMTP username. Leave it empty for a server without authentication |
+| `LOCALAI_SMTP_PASSWORD` | `--smtp-password` | | SMTP password |
+| `LOCALAI_SMTP_FROM` | `--smtp-from` | | Sender address |
+| `LOCALAI_SMTP_TLS` | `--smtp-tls` | `starttls` | `starttls`, `tls` (implicit TLS, usually port 465), or `none` |
+| `LOCALAI_BASE_URL` | `--external-base-url` | | External base URL. The links in the emails start with it |
+
+The links in the emails are built only from `LOCALAI_BASE_URL`, never from the `Host` or `X-Forwarded-*` headers of the request: these headers come from the client, and a link built from them could send a reset token to another host. When SMTP is set but `LOCALAI_BASE_URL` is not, LocalAI logs a warning at startup and sends no emails.
+
+When email is available, `GET /api/auth/status` returns `"smtpEnabled": true` and the sign-in page shows a **Forgot password?** link on the password step.
+
+**Password reset.** `POST /api/auth/forgot-password` with `{"email": "..."}` sends a link to `/reset-password?token=...` to the active local account with that email. The link is valid for one hour and works once. A new request makes the earlier links of the account invalid. The answer is the same, and comes back as fast, whether or not the account exists: LocalAI sends the email in the background, so a failed delivery shows only in the server log. `POST /api/auth/reset-password` with `{"token": "...", "password": "..."}` sets the new password and signs the account out of all its sessions. Accounts that sign in with GitHub or OIDC cannot reset a password here.
+
+**Invites.** Add `"email"` to the body of `POST /api/auth/admin/invites` to send the invite link to that address. The answer has `"emailSent": true` when the email went out. The invite is created even when the email fails, and the answer still holds the code.
+
+**Test.** `POST /api/auth/admin/smtp/test` sends a test email to the `to` address in the body, or to your own email. It answers `502` with the SMTP error when the delivery fails.
+
+The server log does not contain the recipient addresses.

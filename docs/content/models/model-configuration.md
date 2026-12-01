@@ -859,8 +859,8 @@ These llama.cpp options are passed through the `options:` array.
 | `kv_unified_per_slot` | int | 0 (unset) | Context limit per parallel slot (upstream `--kv-unified-per-slot`). Without `context_size`, the shared KV cache is sized to `parallel` times this value. |
 | `paged_kv` / `paged_serving` | bool | `true` | Paged serving: admission control and preemption over the shared KV pool, see [Paged serving]({{%relref "/models/capabilities/text/text-generation#paged-serving" %}}). Sets `parallel` to 8 when it is not set. Turns itself off for `kv_unified:false`, `context_shift` or `cont_batching:false`; an explicit `paged_kv:true` with one of those fails the load. |
 | `kv_pool_tokens` | int | `context_size` | Total KV pool in tokens for paged serving. Sets the context size. |
-| `prefill_budget` / `max_prefill_tokens` | int or `auto` | `256` | Prompt tokens read per step while other requests generate. `auto` adapts it to the number of decoding streams; `0` turns it off. Works without paged serving. |
-| `prefill_long` | int | `1024` | The prefill budget applies only to prompts longer than this; `0` applies it to every prompt. |
+| `prefill_budget` / `max_prefill_tokens` | int or `auto` | `auto` with paged serving, `0` without | Prompt tokens read per step while other requests generate. `auto` adapts it to the number of decoding streams; `0` turns it off. An explicit value works without paged serving too. |
+| `prefill_long` | int | `1024` | The prefill budget applies only to prompts longer than this; `0` applies it to every prompt. No effect while the budget is off. |
 | `kv_output_reserve` | int | `256` | With paged serving: free cells a request needs beyond its prompt to start, capped at its max tokens. |
 | `paged_preempt` | bool | `true` | With paged serving: preempt and later resume a request when the pool runs out. Keep it on: with `false`, an overflow fails every in-flight stream with HTTP 500. |
 | `yarn_orig_ctx` | int | 0 (model value) | Original context size of the model for YaRN scaling (upstream `--yarn-orig-ctx`). |
@@ -936,6 +936,29 @@ Of the fields below, only `prompt_cache_all` is used by the `llama-cpp` gRPC ser
 | Field | Type | Description |
 |-------|------|-------------|
 | `system_prompt` | string | Default system prompt for the model |
+
+A system prompt is static text, so a model has no way to know the current date and answers
+from its training cutoff. LocalAI expands these placeholders on every request (chat, completion and edit endpoints), using the
+server's local time zone (set `TZ` in the container):
+
+| Placeholder | Example |
+|-------------|---------|
+| `{{CURRENT_DATE}}` | `2026-10-31` |
+| `{{CURRENT_TIME}}` | `19:05:07` |
+| `{{CURRENT_DATETIME}}` | `2026-10-31 19:05:07` |
+| `{{CURRENT_WEEKDAY}}` | `Saturday` |
+| `{{CURRENT_TIMEZONE}}` | `Europe/Berlin` |
+
+```yaml
+system_prompt: |
+  Today is {{CURRENT_WEEKDAY}}, {{CURRENT_DATE}}.
+```
+
+The names match Open WebUI's prompt variables. They are expanded in `system_prompt` and in
+`profile.system_prompt` of an alias; text without placeholders is passed through unchanged.
+
+`{{CURRENT_TIME}}` and `{{CURRENT_DATETIME}}` change the prompt on every request, so the backend
+cannot reuse its prompt cache for that prefix. Use `{{CURRENT_DATE}}` when the day is enough.
 
 ## vLLM-Specific Configuration
 

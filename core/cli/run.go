@@ -212,7 +212,6 @@ type RunCMD struct {
 	TriggerRunKeep           int           `env:"LOCALAI_TRIGGER_RUN_KEEP" default:"200" help:"Finished runs kept for each trigger, beyond those of the last two days (-1 keeps all)" group:"chats"`
 	TriggerRunRetention      int           `name:"trigger-run-retention-days" env:"LOCALAI_TRIGGER_RUN_RETENTION_DAYS" default:"30" help:"Days to keep finished trigger runs (-1 keeps them forever)" group:"chats"`
 	MCPCIJobTimeout          time.Duration `name:"mcp-ci-job-timeout" env:"LOCALAI_MCP_CI_JOB_TIMEOUT" default:"10m" help:"Longest an agent job may run" group:"chats"`
-	ChatsDateNote            bool          `env:"LOCALAI_CHATS_DATE_NOTE" default:"false" help:"Tell the model today's date at the start of every chat turn (runtime setting chats_date_note)" group:"chats"`
 
 	// Collections (the knowledge base)
 	DisableCollections         bool   `env:"LOCALAI_DISABLE_COLLECTIONS" default:"false" help:"Disable the collections service (the knowledge base API under /api/collections)" group:"collections"`
@@ -240,12 +239,18 @@ type RunCMD struct {
 	OIDCClientSecret     string `env:"LOCALAI_OIDC_CLIENT_SECRET" help:"OIDC Client Secret" group:"auth"`
 	DefaultLanguage      string `env:"LOCALAI_DEFAULT_LANGUAGE" help:"Default UI language code (e.g. en, it, es, de, zh-CN, id, ko, pt-BR, fr, bn) when no user preference is set" group:"api"`
 	ExternalBaseURL      string `env:"LOCALAI_BASE_URL" help:"External base URL of this instance (e.g. https://localhost:8080). Used for OAuth callbacks and self-referential links (generated images/videos, job status). When unset, derived from X-Forwarded-Proto/Host or Forwarded headers." group:"api"`
-	AuthAdminEmail       string `env:"LOCALAI_ADMIN_EMAIL" help:"Email address to auto-promote to admin role" group:"auth"`
-	AuthLegacyOwnerEmail string `env:"LOCALAI_AUTH_LEGACY_OWNER" help:"Email address of the account that keeps the agents, collections, skills and jobs created while auth was off (root storage area)" group:"auth"`
+	AuthAdminEmail       string `env:"LOCALAI_ADMIN_EMAIL" help:"Verified OAuth/OIDC email address to auto-promote; does not reserve bootstrap admin (the first account is admin)" group:"auth"`
+	AuthLegacyOwnerEmail string `env:"LOCALAI_AUTH_LEGACY_OWNER" help:"Email address of the account that keeps the data created while auth was off (root storage area)" group:"auth"`
 	AuthRegistrationMode string `env:"LOCALAI_REGISTRATION_MODE" default:"open" help:"Registration mode: 'open' (default), 'approval', or 'invite' (invite code required)" group:"auth"`
 	DisableLocalAuth     bool   `env:"LOCALAI_DISABLE_LOCAL_AUTH" default:"false" help:"Disable local email/password registration and login (use with OAuth/OIDC-only setups)" group:"auth"`
 	AuthAPIKeyHMACSecret string `env:"LOCALAI_AUTH_HMAC_SECRET" help:"HMAC secret for API key hashing (auto-generated if empty)" group:"auth"`
 	DefaultAPIKeyExpiry  string `env:"LOCALAI_DEFAULT_API_KEY_EXPIRY" help:"Default expiry for API keys (e.g. 90d, 1y; empty = no expiry)" group:"auth"`
+	SMTPHost             string `env:"LOCALAI_SMTP_HOST" help:"Outbound SMTP server hostname for password reset and invite emails (needs --external-base-url)" group:"auth"`
+	SMTPPort             int    `env:"LOCALAI_SMTP_PORT" default:"587" help:"Outbound SMTP server port" group:"auth"`
+	SMTPUser             string `env:"LOCALAI_SMTP_USER" help:"Outbound SMTP username" group:"auth"`
+	SMTPPassword         string `env:"LOCALAI_SMTP_PASSWORD" help:"Outbound SMTP password" group:"auth"`
+	SMTPFrom             string `env:"LOCALAI_SMTP_FROM" help:"Sender email address for outbound auth emails" group:"auth"`
+	SMTPTLS              string `env:"LOCALAI_SMTP_TLS" default:"starttls" help:"Outbound SMTP TLS mode: starttls, tls, or none" group:"auth"`
 
 	// Distributed / Horizontal Scaling
 	Distributed                  bool   `env:"LOCALAI_DISTRIBUTED" default:"false" help:"Enable distributed mode (requires PostgreSQL; NATS is optional)" group:"distributed"`
@@ -259,6 +264,7 @@ type RunCMD struct {
 	StorageRegion                string `env:"LOCALAI_STORAGE_REGION" default:"us-east-1" help:"S3 region" group:"distributed"`
 	StorageAccessKey             string `env:"LOCALAI_STORAGE_ACCESS_KEY" help:"S3 access key ID" group:"distributed"`
 	StorageSecretKey             string `env:"LOCALAI_STORAGE_SECRET_KEY" help:"S3 secret access key" group:"distributed"`
+	StorageAcceptBlobBackend     string `env:"LOCALAI_STORAGE_ACCEPT_BLOB_BACKEND" enum:",filesystem,objectstore" default:"" help:"Accept a planned switch of the Files blob storage to this backend (filesystem or objectstore). The database records the backend the Files were set up with and refuses a node that uses the other one. Set this on one node for one start after you moved the blobs, then remove it" group:"distributed"`
 	RegistrationToken            string `env:"LOCALAI_REGISTRATION_TOKEN" help:"Token that backend nodes must provide to register (empty = no auth required)" group:"distributed"`
 	RegistrationRequireAuth      bool   `env:"LOCALAI_REGISTRATION_REQUIRE_AUTH" default:"false" help:"Fail startup when distributed mode is enabled but LOCALAI_REGISTRATION_TOKEN is empty (node endpoints and worker file-transfer server would otherwise be unauthenticated)" group:"distributed"`
 	DistributedRequireAuth       bool   `env:"LOCALAI_DISTRIBUTED_REQUIRE_AUTH" default:"false" help:"Umbrella switch: require BOTH NATS JWT credentials and a registration token when distributed mode is enabled (implies --nats-require-auth and --registration-require-auth)" group:"distributed"`
@@ -595,6 +601,9 @@ func (r *RunCMD) Run(ctx *cliContext.Context) (result error) {
 	if r.StorageSecretKey != "" {
 		opts = append(opts, config.WithStorageSecretKey(r.StorageSecretKey))
 	}
+	if r.StorageAcceptBlobBackend != "" {
+		opts = append(opts, config.WithStorageAcceptBlobBackend(r.StorageAcceptBlobBackend))
+	}
 	if r.BackendInstallTimeout != "" {
 		d, err := parseDistributedDuration("LOCALAI_NATS_BACKEND_INSTALL_TIMEOUT", r.BackendInstallTimeout)
 		if err != nil {
@@ -800,9 +809,6 @@ func (r *RunCMD) Run(ctx *cliContext.Context) (result error) {
 	if r.SkipBindingCapsMigration {
 		opts = append(opts, config.SkipBindingCapsMigration)
 	}
-	if r.ChatsDateNote {
-		opts = append(opts, config.WithChatsDateNote(true))
-	}
 	opts = append(opts, config.WithAgentJobRetentionDays(r.AgentJobRetentionDays), config.WithMCPCIJobTimeout(r.MCPCIJobTimeout))
 	opts = append(opts, config.WithTriggerRunRetention(r.TriggerRunKeep, r.TriggerRunRetention))
 	opts = append(opts, config.WithUpgradeRunRetention(r.UpgradeRunKeep, r.UpgradeRunRetention))
@@ -941,6 +947,24 @@ func (r *RunCMD) Run(ctx *cliContext.Context) (result error) {
 	}
 	if r.ExternalBaseURL != "" {
 		opts = append(opts, config.WithExternalBaseURL(r.ExternalBaseURL))
+	}
+	if r.SMTPHost != "" {
+		opts = append(opts, config.WithSMTPHost(r.SMTPHost))
+	}
+	if r.SMTPPort > 0 {
+		opts = append(opts, config.WithSMTPPort(r.SMTPPort))
+	}
+	if r.SMTPUser != "" {
+		opts = append(opts, config.WithSMTPUser(r.SMTPUser))
+	}
+	if r.SMTPPassword != "" {
+		opts = append(opts, config.WithSMTPPassword(r.SMTPPassword))
+	}
+	if r.SMTPFrom != "" {
+		opts = append(opts, config.WithSMTPFrom(r.SMTPFrom))
+	}
+	if r.SMTPTLS != "" {
+		opts = append(opts, config.WithSMTPTLS(r.SMTPTLS))
 	}
 
 	if idleWatchDog || busyWatchDog {

@@ -60,6 +60,11 @@ verified package, relayed from the owner, with `X-Content-Type-Options: nosniff`
 the manifest names. A stale generation, an unknown or hidden app and an app without a
 verified icon give the same 403.
 
+`glyph` is `/api/addons/apps/{id}/glyph?generation=N` when the manifest declares
+`ui.glyph` and the receipt verified it. The route has the rules and headers of the
+icon route. The UI uses the glyph as a CSS mask in the text colour in the chat
+composer buttons, and the outlined first letter of the title when there is none.
+
 ### Start and stop
 
 `POST /api/addons/apps/{id}/start` and `.../stop` take
@@ -461,7 +466,8 @@ These controls do not change native add-on settings declared in `settings.sectio
 
 The apps list carries the controls in `ui.controls`, with only those the add-on is
 entitled to now. A control whose grant was removed is dropped from the list, without an
-error. Declaring a control grants nothing: the host operation, the limit and the audit
+error. `ui.requestedControls` lists the manifest declarations separately, so the UI can
+explain a restriction without offering an editor. Declaring a control grants nothing: the host operation, the limit and the audit
 work the same with or without it. A manifest without `ui.controls` is valid, and an add-on
 with a control has a **Settings** tab even when it declares no `settings.sections`.
 

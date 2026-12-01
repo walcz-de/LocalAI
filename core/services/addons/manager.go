@@ -192,9 +192,10 @@ type Manager struct {
 	floor     atomic.Pointer[hostops.Authority]
 	// grants records the grants made in the UI; pending holds, per add-on, the
 	// operations an install or upgrade in flight is about to be granted.
-	grantsMu sync.Mutex
-	grants   GrantStore
-	pending  map[string][]string
+	grantsLocked atomic.Bool // set once at owner startup; never cleared
+	grantsMu     sync.Mutex
+	grants       GrantStore
+	pending      map[string][]string
 	// completed holds the operations that completed; see OperationCompleted.
 	completed map[string]bool
 	// identities maps an installed add-on to its trusted identity; see
@@ -455,7 +456,7 @@ func (m *Manager) submit(ctx context.Context, actor contract.Actor, cmd Lifecycl
 	// It installs only with the approval the administrator gave in the dialog
 	// of their own browser session; the plain typed install, which an API key
 	// or a tool can make, never takes a file.
-	if cmd.SourceID == zipformat.SourceID && (cmd.Action == "install" || cmd.Action == "upgrade") && (cmd.Approval == nil || owner) {
+	if cmd.SourceID == zipformat.SourceID && (cmd.Action == "install" || cmd.Action == "upgrade") && (cmd.Approval == nil || owner || m.grantsLocked.Load()) {
 		return OperationStatus{}, ErrForbidden
 	}
 	if old, ok := m.journal.Operations[cmd.OperationID]; ok {
@@ -1557,6 +1558,21 @@ func (m *Manager) AppAsset(ctx context.Context, actor contract.Actor, id, digest
 // is the installed one and the package has a verified icon. Every other case
 // is the same denial, so the answer reveals nothing about hidden addons.
 func (m *Manager) AppIcon(ctx context.Context, actor contract.Actor, id string, generation uint64) (packages.PackageReceipt, error) {
+	return m.appImage(ctx, actor, id, generation, func(r packages.PackageReceipt) bool {
+		return r.Icon != nil && r.Manifest.Capabilities.UI.Icon == r.Icon.Path
+	})
+}
+
+// AppGlyph is AppIcon for the verified glyph of the package.
+func (m *Manager) AppGlyph(ctx context.Context, actor contract.Actor, id string, generation uint64) (packages.PackageReceipt, error) {
+	return m.appImage(ctx, actor, id, generation, func(r packages.PackageReceipt) bool {
+		return r.Glyph != nil && r.Manifest.Capabilities.UI.Glyph == r.Glyph.Path
+	})
+}
+
+// appImage returns the receipt when the actor may see the app at that
+// generation and verified(receipt) holds for a receipt with a UI.
+func (m *Manager) appImage(ctx context.Context, actor contract.Actor, id string, generation uint64, verified func(packages.PackageReceipt) bool) (packages.PackageReceipt, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if e := m.check(ctx); e != nil {
@@ -1573,7 +1589,7 @@ func (m *Manager) AppIcon(ctx context.Context, actor contract.Actor, id string, 
 		return packages.PackageReceipt{}, ErrForbidden
 	}
 	receipt, ok := currentReceipt(st)
-	if !ok || receipt.Icon == nil || receipt.Manifest.Capabilities.UI == nil || receipt.Manifest.Capabilities.UI.Icon != receipt.Icon.Path {
+	if !ok || receipt.Manifest.Capabilities.UI == nil || !verified(receipt) {
 		return packages.PackageReceipt{}, ErrForbidden
 	}
 	return receipt, nil

@@ -67,7 +67,6 @@ Application shutdown has no context parameter; work that ignores cancellation ca
 | `--upload-path` | `TMPDIR/localai-UID/upload` | Path to store uploads from files API. Defaults under the OS temp dir (`$TMPDIR`, falling back to `/tmp`), scoped to the current user's UID. | `$LOCALAI_UPLOAD_PATH`, `$UPLOAD_PATH` |
 | `--localai-config-dir` | `BASEPATH/configuration` | Directory for dynamic loading of certain configuration files (currently runtime_settings.json, api_keys.json, and external_backends.json). See [Runtime Settings]({{%relref "/administration/runtime-settings" %}}) for web-based configuration. | `$LOCALAI_CONFIG_DIR` |
 | `--localai-config-dir-poll-interval` | | Time duration to poll the LocalAI Config Dir if your system has broken fsnotify events (example: `1m`) | `$LOCALAI_CONFIG_DIR_POLL_INTERVAL` |
-
 | `--models-config-file` | | YAML file containing a list of model backend configs (alias: `--config-file`) | `$LOCALAI_MODELS_CONFIG_FILE`, `$CONFIG_FILE` |
 | `--addon-host-ops` | `fine-tuning=finetune.,quantization=quantize.,sandbox=workspace.,sandbox=egress.,office=workspace.,web=workspace.,telegram=connector.` | Add-ons that may call host operations, as a comma list of `addon-id=operation-prefix`. An add-on that is not listed gets no host operation channel; an empty value lists none. See [Host operations]({{% relref "/addons/contract-reference" %}}) | `$LOCALAI_ADDON_HOST_OPS` |
 | `--addons-role` | `combined` | How this process takes part in the add-on owner: `combined` (the node is its own owner), `owner` or `frontend`. See [Turning the owner on or off]({{% relref "/addons/contract-reference/owner#turning-the-owner-on-or-off" %}}) | `$LOCALAI_ADDONS_ROLE` |
@@ -237,10 +236,16 @@ The collections service is the knowledge base that the chats search. The old
 | `--oidc-client-id` | | OIDC Client ID (auto-enables auth when set) | `$LOCALAI_OIDC_CLIENT_ID` |
 | `--oidc-client-secret` | | OIDC Client Secret | `$LOCALAI_OIDC_CLIENT_SECRET` |
 | `--external-base-url` | | Base URL for OAuth callbacks (e.g. `http://localhost:8080`) | `$LOCALAI_BASE_URL` |
-| `--auth-admin-email` | | Email address to auto-promote to admin role on login | `$LOCALAI_ADMIN_EMAIL` |
-| `--auth-legacy-owner-email` | | Email address of the account that keeps the agents, collections, skills and jobs created while auth was off (root storage area) | `$LOCALAI_AUTH_LEGACY_OWNER` |
+| `--auth-admin-email` | | Verified OAuth/OIDC email address to auto-promote; does not reserve bootstrap admin (the first account is admin) | `$LOCALAI_ADMIN_EMAIL` |
+| `--auth-legacy-owner-email` | | Email address of the account that keeps the data created while auth was off (root storage area) | `$LOCALAI_AUTH_LEGACY_OWNER` |
 | `--auth-registration-mode` | `open` | Registration mode: `open`, `approval`, or `invite` | `$LOCALAI_REGISTRATION_MODE` |
 | `--disable-local-auth` | `false` | Disable local email/password registration and login (for OAuth/OIDC-only setups) | `$LOCALAI_DISABLE_LOCAL_AUTH` |
+| `--smtp-host` | | Outbound SMTP server hostname for password reset and invite emails (needs `--external-base-url`) | `$LOCALAI_SMTP_HOST` |
+| `--smtp-port` | `587` | Outbound SMTP server port | `$LOCALAI_SMTP_PORT` |
+| `--smtp-user` | | Outbound SMTP username | `$LOCALAI_SMTP_USER` |
+| `--smtp-password` | | Outbound SMTP password | `$LOCALAI_SMTP_PASSWORD` |
+| `--smtp-from` | | Sender email address for outbound auth emails | `$LOCALAI_SMTP_FROM` |
+| `--smtp-tls` | `starttls` | Outbound SMTP TLS mode (`starttls`, `tls`, or `none`) | `$LOCALAI_SMTP_TLS` |
 
 See [Authentication & Authorization]({{%relref "/administration/authentication" %}}) for full documentation.
 
@@ -298,6 +303,7 @@ forwarded verbatim:
 ```bash
 local-ai chat plugin install https://github.com/user/plugin
 local-ai chat skill list
+local-ai chat login openai
 local-ai chat mcp add my-server -- npx -y @modelcontextprotocol/server-filesystem /tmp
 local-ai chat --config-dir /srv/agent plugin list   # flags first
 ```

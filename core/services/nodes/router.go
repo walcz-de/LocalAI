@@ -1331,19 +1331,24 @@ func restrictCandidates(candidates, allowed []string) []string {
 
 // narrowByGroupAntiAffinity removes candidate nodes that already host a model
 // declared as concurrent-conflicting with modelID via concurrency_groups
-// (#9659). This is a soft filter: when *every* candidate would be excluded,
-// the original set is returned and the per-node watchdog evicts on arrival.
+// (#9659). When *every* candidate would be excluded, it plans the eviction
+// of the least recently used idle conflicting replica among them, as
+// single-node mode evicts a conflict before loading, and narrows the set to
+// that replica's node. makeRoom evicts it once the load is claimed. With
+// model swap off on every candidate it fails with ErrModelSwapDisabled. When
+// no conflict can be evicted (busy or pinned), the original set is returned
+// and nothing is planned.
 //
 // candidates may be nil ("any healthy node" — registry helpers treat nil as
 // no filter). nil is returned unchanged: hard-narrowing the implicit "all
 // nodes" set would silently exclude every node we know nothing about.
-func (r *SmartRouter) narrowByGroupAntiAffinity(ctx context.Context, modelID string, candidates []string) ([]string, error) {
+func (r *SmartRouter) narrowByGroupAntiAffinity(ctx context.Context, modelID string, candidates []string) ([]string, *NodeModel, error) {
 	if r.conflictResolver == nil || candidates == nil {
-		return candidates, nil
+		return candidates, nil, nil
 	}
 	conflicts := r.conflictResolver.GetModelsConflictingWith(modelID)
 	if len(conflicts) == 0 {
-		return candidates, nil
+		return candidates, nil, nil
 	}
 
 	excluded := make(map[string]struct{})
@@ -1360,7 +1365,7 @@ func (r *SmartRouter) narrowByGroupAntiAffinity(ctx context.Context, modelID str
 		}
 	}
 	if len(excluded) == 0 {
-		return candidates, nil
+		return candidates, nil, nil
 	}
 
 	narrowed := candidates[:0:0]
@@ -1371,16 +1376,24 @@ func (r *SmartRouter) narrowByGroupAntiAffinity(ctx context.Context, modelID str
 		narrowed = append(narrowed, id)
 	}
 	if len(narrowed) == 0 {
-		// Soft fallback: every candidate has a conflict. Return the original
-		// set and let the per-node watchdog evict on arrival rather than
-		// failing the request.
-		xlog.Debug("Group anti-affinity: all candidates conflict, falling back to original set",
-			"model", modelID, "conflicts", conflicts)
-		return candidates, nil
+		// Every candidate has a conflict. No watchdog enforces the group on
+		// a worker, so plan to evict one here. With model swap off the load
+		// is refused, as in single-node mode. If none can be evicted (busy
+		// or pinned), keep the original set rather than failing the request.
+		conflict, node, err := r.planLRUEvictionOf(ctx, candidates, conflicts)
+		if errors.Is(err, ErrModelSwapDisabled) {
+			return nil, nil, swapDisabledError(modelID, "every node hosts a model of its concurrency group")
+		}
+		if err != nil {
+			xlog.Debug("Group anti-affinity: all candidates conflict and none can be evicted, falling back to original set",
+				"model", modelID, "conflicts", conflicts, "error", err)
+			return candidates, nil, nil
+		}
+		return []string{node.ID}, conflict, nil
 	}
 	xlog.Debug("Group anti-affinity narrowed candidates",
 		"model", modelID, "before", len(candidates), "after", len(narrowed))
-	return narrowed, nil
+	return narrowed, nil, nil
 }
 
 // nodeMatchesScheduling checks if a node satisfies the scheduling constraints for a model.
@@ -1450,6 +1463,10 @@ type roomPlan struct {
 	// slotPending means the node had no free replica slot for the model, so
 	// the slot is chosen after the eviction.
 	slotPending bool
+	// group is the idle replica on the node of a model that shares a
+	// concurrency group with the one being placed. It is evicted whether or
+	// not memory is short, as single-node mode evicts a group conflict.
+	group *NodeModel
 }
 
 // scheduleNewModel places a new replica (placeNewReplica) and installs its
@@ -1498,6 +1515,12 @@ func (r *SmartRouter) placeNewReplica(ctx context.Context, modelID string, model
 			estimatedVRAM = r.estimateModelVRAM(ctx, modelOpts)
 		}
 	}
+	// An estimate read from a local weight file is advisory: it picks a node
+	// with that much free memory when there is one, but it does not refuse
+	// the load or evict for memory. The GGUF estimate is too high for some
+	// models (hybrid and shared-KV layouts, embeddings kept on the host), and
+	// a strict fit would refuse loads that fit.
+	advisoryEstimate := estimatedVRAM > 0 && hasLocalModelFile(modelOpts)
 
 	// Check for scheduling constraints (node selector). If a selector is set,
 	// we restrict the candidate pool to matching nodes; otherwise nil means
@@ -1524,10 +1547,10 @@ func (r *SmartRouter) placeNewReplica(ctx context.Context, modelID string, model
 	}
 
 	// Apply concurrency-group anti-affinity (#9659): prefer nodes that don't
-	// already host a model declared exclusive with this one. Soft filter — if
-	// every candidate has a conflict, the original set is returned and the
-	// per-node watchdog evicts on arrival.
-	candidateNodeIDs, err = r.narrowByGroupAntiAffinity(ctx, modelID, candidateNodeIDs)
+	// already host a model declared exclusive with this one. If every
+	// candidate has a conflict, the eviction of one is planned and the
+	// candidates narrow to its node (see narrowByGroupAntiAffinity).
+	candidateNodeIDs, groupEvict, err := r.narrowByGroupAntiAffinity(ctx, modelID, candidateNodeIDs)
 	if err != nil {
 		return nil, err
 	}
@@ -1606,7 +1629,10 @@ func (r *SmartRouter) placeNewReplica(ctx context.Context, modelID string, model
 				selectErr = selErr
 				return nil
 			}
-			plan, perr := r.planMemoryFit(ctx, estimatedVRAM, candidateNodeIDs)
+			if advisoryEstimate {
+				return r.selectByLoad(ctx, candidateNodeIDs, &selectErr)
+			}
+			plan, perr := r.planMemoryFit(ctx, estimatedVRAM, candidateNodeIDs, groupEvict)
 			if perr != nil {
 				xlog.Warn("Could not plan an eviction to make room for a model", "model", modelID, "error", perr)
 			} else if plan != nil {
@@ -1628,23 +1654,7 @@ func (r *SmartRouter) placeNewReplica(ctx context.Context, modelID string, model
 			candidateNodeIDs = unknown
 		}
 
-		if candidate == nil {
-			if candidateNodeIDs != nil {
-				candidate, selErr = r.registry.FindIdleNodeFromSet(ctx, candidateNodeIDs)
-				if selErr != nil {
-					candidate, selErr = r.registry.FindLeastLoadedNodeFromSet(ctx, candidateNodeIDs)
-				}
-			} else {
-				candidate, selErr = r.registry.FindIdleNode(ctx)
-				if selErr != nil {
-					candidate, selErr = r.registry.FindLeastLoadedNode(ctx)
-				}
-			}
-			if candidate == nil {
-				selectErr = selErr
-			}
-		}
-		return candidate
+		return r.selectByLoad(ctx, candidateNodeIDs, &selectErr)
 	}
 
 	// A node whose only route is a data-limited public relay is a last resort
@@ -1683,7 +1693,7 @@ func (r *SmartRouter) placeNewReplica(ctx context.Context, modelID string, model
 		return nil, insufficientMemoryError(modelID, estimatedVRAM)
 	}
 
-	room := roomPlan{memory: memoryEvict}
+	room := roomPlan{memory: memoryEvict, group: groupEvict}
 
 	// 4. Preemptive eviction: if no suitable node found, plan to evict the LRU
 	// model with zero in-flight, and place the replica on its node. A model
@@ -1698,7 +1708,7 @@ func (r *SmartRouter) placeNewReplica(ctx context.Context, modelID string, model
 			return nil, fmt.Errorf("no healthy nodes available and eviction failed: %w", errors.Join(evictErr, ErrNoAvailableNodes))
 		}
 		node = lruNode
-		room = roomPlan{lru: lru}
+		room = roomPlan{lru: lru, group: groupEvict}
 	}
 
 	// Allocate the replica slot before sending backend.install so the worker
@@ -1741,6 +1751,11 @@ func (r *SmartRouter) placeNewReplica(ctx context.Context, modelID string, model
 		node = lruNode
 		room.lru = lru
 		room.slotPending = true
+	}
+
+	// The group eviction holds only for the node it was planned on.
+	if room.group != nil && room.group.NodeID != node.ID {
+		room.group = nil
 	}
 
 	return &replicaPlacement{node: node, replicaIdx: replicaIdx, estimatedVRAM: estimatedVRAM, sched: sched, room: room}, nil
@@ -1871,6 +1886,39 @@ func (r *SmartRouter) narrowByDiskHeadroom(ctx context.Context, modelID string, 
 	return diskCandidates, nil
 }
 
+// selectByLoad picks an idle node, else the least loaded one, from
+// candidateNodeIDs (any node when nil). When it finds none it stores the
+// lookup error in selectErr.
+func (r *SmartRouter) selectByLoad(ctx context.Context, candidateNodeIDs []string, selectErr *error) *BackendNode {
+	var candidate *BackendNode
+	var selErr error
+	if candidateNodeIDs != nil {
+		candidate, selErr = r.registry.FindIdleNodeFromSet(ctx, candidateNodeIDs)
+		if selErr != nil {
+			candidate, selErr = r.registry.FindLeastLoadedNodeFromSet(ctx, candidateNodeIDs)
+		}
+	} else {
+		candidate, selErr = r.registry.FindIdleNode(ctx)
+		if selErr != nil {
+			candidate, selErr = r.registry.FindLeastLoadedNode(ctx)
+		}
+	}
+	if candidate == nil {
+		*selectErr = selErr
+	}
+	return candidate
+}
+
+// hasLocalModelFile reports whether the model file of opts exists on this
+// frontend, so the size estimate is read from it.
+func hasLocalModelFile(opts *pb.ModelOptions) bool {
+	if opts == nil || opts.ModelFile == "" {
+		return false
+	}
+	_, err := os.Stat(opts.ModelFile)
+	return err == nil
+}
+
 // estimateModelVRAM estimates the VRAM required for a model using the unified estimator.
 func (r *SmartRouter) estimateModelVRAM(ctx context.Context, opts *pb.ModelOptions) uint64 {
 	estCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
@@ -1881,26 +1929,7 @@ func (r *SmartRouter) estimateModelVRAM(ctx context.Context, opts *pb.ModelOptio
 		ctxSize = 8192
 	}
 
-	input := vram.ModelEstimateInput{
-		Options: vram.EstimateOptions{
-			GPULayers: int(opts.NGPULayers),
-		},
-	}
-
-	// Try model file as a local file for GGUF metadata estimation
-	if opts.ModelFile != "" {
-		if _, err := os.Stat(opts.ModelFile); err == nil {
-			input.Files = append(input.Files, vram.FileInput{URI: opts.ModelFile, Size: 0})
-		}
-	}
-
-	// Try HF repo from model name (e.g. "org/model")
-	if opts.Model != "" {
-		if repoID, ok := vram.ExtractHFRepoID(opts.Model); ok {
-			input.HFRepo = repoID
-		}
-	}
-
+	input := estimateInput(opts)
 	if len(input.Files) == 0 && input.HFRepo == "" && input.Size == "" {
 		return 0
 	}
@@ -1910,6 +1939,34 @@ func (r *SmartRouter) estimateModelVRAM(ctx context.Context, opts *pb.ModelOptio
 		return 0
 	}
 	return result.VRAMForContext(ctxSize)
+}
+
+// estimateInput is the estimator input for the options of a model load.
+func estimateInput(opts *pb.ModelOptions) vram.ModelEstimateInput {
+	input := vram.ModelEstimateInput{
+		Options: vram.EstimateOptions{
+			GPULayers: int(opts.NGPULayers),
+			// The cache types change the KV cache size: without them the
+			// estimate assumes f16 and is too high for a quantized cache.
+			CacheTypeK: opts.CacheTypeKey,
+			CacheTypeV: opts.CacheTypeValue,
+		},
+	}
+
+	// Try model file as a local file for GGUF metadata estimation. The
+	// estimator reads local files only through a file:// URI; a bare path is
+	// an unsupported scheme and the estimate silently comes out as 0.
+	if hasLocalModelFile(opts) {
+		input.Files = append(input.Files, vram.FileInput{URI: "file://" + opts.ModelFile, Size: 0})
+	}
+
+	// Try HF repo from model name (e.g. "org/model")
+	if opts.Model != "" {
+		if repoID, ok := vram.ExtractHFRepoID(opts.Model); ok {
+			input.HFRepo = repoID
+		}
+	}
+	return input
 }
 
 // installBackendOnNode sends a NATS backend.install request-reply to the node
@@ -2825,6 +2882,12 @@ func (r *SmartRouter) evictLRUAndFreeNodeFrom(ctx context.Context, candidateNode
 // when none does. makeRoom evicts it later, after
 // the load is claimed, and checks again that it is still evictable.
 func (r *SmartRouter) planLRUEviction(ctx context.Context, candidateNodeIDs []string) (*NodeModel, *BackendNode, error) {
+	return r.planLRUEvictionOf(ctx, candidateNodeIDs, nil)
+}
+
+// planLRUEvictionOf is planLRUEviction limited to replicas of the models
+// named in models (any model when empty), for a concurrency-group conflict.
+func (r *SmartRouter) planLRUEvictionOf(ctx context.Context, candidateNodeIDs, models []string) (*NodeModel, *BackendNode, error) {
 	if r.db == nil {
 		return nil, nil, ErrEvictionBusy // no DB means no row-level locking for safe eviction
 	}
@@ -2835,9 +2898,11 @@ func (r *SmartRouter) planLRUEviction(ctx context.Context, candidateNodeIDs []st
 	maxEvictionRetries, evictionRetryInterval := r.placementRetries(ctx)
 	for attempt := range maxEvictionRetries {
 		var lru NodeModel
-		err := r.evictableReplicas(r.db.WithContext(ctx).Model(&NodeModel{}), candidateNodeIDs).
-			Order(r.evictionOrder()).
-			First(&lru).Error
+		q := r.evictableReplicas(r.db.WithContext(ctx).Model(&NodeModel{}), candidateNodeIDs)
+		if len(models) > 0 {
+			q = q.Where("node_models.model_name IN ?", models)
+		}
+		err := q.Order(r.evictionOrder()).First(&lru).Error
 		if err == nil {
 			node, nodeErr := r.registry.Get(ctx, lru.NodeID)
 			if nodeErr != nil {

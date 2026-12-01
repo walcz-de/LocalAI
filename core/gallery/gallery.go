@@ -13,8 +13,8 @@ import (
 	"github.com/lithammer/fuzzysearch/fuzzy"
 	"github.com/mudler/LocalAI/core/config"
 	"github.com/mudler/LocalAI/pkg/downloader"
+	"github.com/mudler/LocalAI/pkg/httpclient"
 	"github.com/mudler/LocalAI/pkg/system"
-	"github.com/mudler/LocalAI/pkg/utils"
 	"github.com/mudler/LocalAI/pkg/vram"
 	"github.com/mudler/LocalAI/pkg/xsync"
 	"github.com/mudler/xlog"
@@ -32,11 +32,33 @@ import (
 // they are left untouched.
 // See https://github.com/mudler/LocalAI/issues/10665
 func validateGalleryConfigURL(rawURL string) error {
-	lower := strings.ToLower(strings.TrimSpace(rawURL))
-	if strings.HasPrefix(lower, "http://") || strings.HasPrefix(lower, "https://") {
-		return utils.ValidateExternalURL(rawURL)
+	if isPlainHTTPURL(rawURL) {
+		// The read goes through the environment proxy when one applies, and
+		// then a name that only the proxy can resolve is fine.
+		return httpclient.ValidateExternalURLWithProxy(rawURL)
 	}
 	return nil
+}
+
+// readGalleryConfig reads a gallery config url after validateGalleryConfigURL
+// passed it. A plain http(s) url goes through the external-only client, which
+// checks every redirect hop and the dialled address too: checking only the
+// first URL lets a public host redirect the read to a loopback, private or
+// metadata address. Other schemes keep the shared download client, because
+// they resolve to fixed services or to a mirror the operator configured (for
+// example HF_ENDPOINT on the local network).
+func readGalleryConfig(ctx context.Context, url, basePath string, f func(url string, d []byte) error) error {
+	uri := downloader.URI(url)
+	root := galleryConfigReadRoot(url, basePath)
+	if isPlainHTTPURL(url) {
+		return uri.ReadExternalWithCallback(ctx, root, f)
+	}
+	return uri.ReadWithAuthorizationAndCallback(ctx, root, "", f)
+}
+
+func isPlainHTTPURL(rawURL string) bool {
+	lower := strings.ToLower(strings.TrimSpace(rawURL))
+	return strings.HasPrefix(lower, "http://") || strings.HasPrefix(lower, "https://")
 }
 
 func GetGalleryConfigFromURL[T any](url string, basePath string) (T, error) {
@@ -45,8 +67,7 @@ func GetGalleryConfigFromURL[T any](url string, basePath string) (T, error) {
 		xlog.Error("refusing to fetch gallery config", "error", err, "url", url)
 		return config, err
 	}
-	uri := downloader.URI(url)
-	err := uri.ReadWithCallback(galleryConfigReadRoot(url, basePath), func(url string, d []byte) error {
+	err := readGalleryConfig(context.Background(), url, basePath, func(url string, d []byte) error {
 		return yaml.Unmarshal(d, &config)
 	})
 	if err != nil {
@@ -62,8 +83,7 @@ func GetGalleryConfigFromURLWithContext[T any](ctx context.Context, url string, 
 		xlog.Error("refusing to fetch gallery config", "error", err, "url", url)
 		return config, err
 	}
-	uri := downloader.URI(url)
-	err := uri.ReadWithAuthorizationAndCallback(ctx, galleryConfigReadRoot(url, basePath), "", func(url string, d []byte) error {
+	err := readGalleryConfig(ctx, url, basePath, func(url string, d []byte) error {
 		return yaml.Unmarshal(d, &config)
 	})
 	if err != nil {

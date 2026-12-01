@@ -56,6 +56,17 @@ func hasSystemMessage(messages []schema.Message) bool {
 	return false
 }
 
+// withConfiguredSystemPrompt prepends the model's system_prompt (date and time
+// placeholders expanded for now) when the model uses the tokenizer template and
+// the request brought no system turn of its own.
+func withConfiguredSystemPrompt(messages []schema.Message, config *config.ModelConfig, now time.Time) []schema.Message {
+	if !config.TemplateConfig.UseTokenizerTemplate || config.SystemPrompt == "" || hasSystemMessage(messages) {
+		return messages
+	}
+	prompt := config.RenderedSystemPrompt(now)
+	return append([]schema.Message{{Role: "system", Content: prompt, StringContent: prompt}}, messages...)
+}
+
 // stripEmptySystemMessages drops system-role messages whose content is empty
 // or whitespace-only. An explicit blank system turn would otherwise satisfy
 // tokenizer chat templates' `messages[0].role == "system"` check and suppress
@@ -330,10 +341,7 @@ func ChatEndpoint(cl *config.ModelConfigLoader, ml *model.ModelLoader, evaluator
 		// Tokenizer-template models pass messages through to the backend as-is,
 		// so apply the configured system_prompt when the request did not supply
 		// one. Go-template models already receive SystemPrompt via PromptTemplateData.
-		if config.TemplateConfig.UseTokenizerTemplate && config.SystemPrompt != "" && !hasSystemMessage(input.Messages) {
-			prompt := config.SystemPrompt
-			input.Messages = append([]schema.Message{{Role: "system", Content: prompt, StringContent: prompt}}, input.Messages...)
-		}
+		input.Messages = withConfiguredSystemPrompt(input.Messages, config, time.Now())
 
 		// Cloud-proxy bail. Bypasses the local pipeline (templating,
 		// MCP injection, gRPC backend) and forwards via the cloud-
@@ -509,6 +517,7 @@ func ChatEndpoint(cl *config.ModelConfigLoader, ml *model.ModelLoader, evaluator
 		}
 
 		// If we are using a response format, we need to generate a grammar for it
+		responseFormatGrammar := false
 		if config.ResponseFormatMap != nil {
 			d := schema.ChatCompletionResponseFormat{}
 			dat, err := json.Marshal(config.ResponseFormatMap)
@@ -523,6 +532,7 @@ func ChatEndpoint(cl *config.ModelConfigLoader, ml *model.ModelLoader, evaluator
 			switch d.Type {
 			case "json_object":
 				input.Grammar = functions.JSONBNF
+				responseFormatGrammar = true
 			case "json_schema":
 				d := schema.JsonSchemaRequest{}
 				dat, err := json.Marshal(config.ResponseFormatMap)
@@ -535,10 +545,12 @@ func ChatEndpoint(cl *config.ModelConfigLoader, ml *model.ModelLoader, evaluator
 				}
 				fs := &functions.JSONFunctionStructure{
 					AnyOf: []functions.Item{d.JsonSchema.Schema},
+					Defs:  d.JsonSchema.Schema.Defs,
 				}
 				g, err := config.SchemaGrammar(*fs)
 				if err == nil {
 					input.Grammar = g
+					responseFormatGrammar = true
 				} else {
 					xlog.Error("Failed generating grammar", "error", err)
 				}
@@ -546,6 +558,10 @@ func ChatEndpoint(cl *config.ModelConfigLoader, ml *model.ModelLoader, evaluator
 		}
 
 		config.Grammar = input.Grammar
+		// llama.cpp rejects response_format together with tools, so only hand
+		// response_format to the backend when the request sends no tools. With
+		// tools the Go grammar stays in place, as before.
+		config.ResponseFormatGrammar = responseFormatGrammar && len(input.Tools) == 0
 
 		if shouldUseFn {
 			xlog.Debug("Response needs to process functions")
@@ -553,7 +569,7 @@ func ChatEndpoint(cl *config.ModelConfigLoader, ml *model.ModelLoader, evaluator
 
 		switch {
 		// Generates grammar with internal's LocalAI engine
-		case (!config.FunctionsConfig.GrammarConfig.NoGrammar || strictMode) && shouldUseFn:
+		case !config.FunctionsConfig.GrammarConfig.NoGrammar && shouldUseFn:
 			noActionGrammar := functions.Function{
 				Name:        noActionName,
 				Description: noActionDescription,
@@ -590,6 +606,7 @@ func ChatEndpoint(cl *config.ModelConfigLoader, ml *model.ModelLoader, evaluator
 			g, err := config.SchemaGrammar(jsStruct)
 			if err == nil {
 				config.Grammar = g
+				config.ResponseFormatGrammar = false
 			} else {
 				xlog.Error("Failed generating grammar", "error", err)
 			}
@@ -600,6 +617,7 @@ func ChatEndpoint(cl *config.ModelConfigLoader, ml *model.ModelLoader, evaluator
 			g, err := config.SchemaGrammar(*input.JSONFunctionGrammarObject)
 			if err == nil {
 				config.Grammar = g
+				config.ResponseFormatGrammar = false
 			} else {
 				xlog.Error("Failed generating grammar", "error", err)
 			}
@@ -671,7 +689,11 @@ func ChatEndpoint(cl *config.ModelConfigLoader, ml *model.ModelLoader, evaluator
 						u, err := processStream(predInput, input, config, cl, startupOptions, ml, responses, id, created)
 						ended <- streamWorkerResult{usage: u, err: err}
 					} else {
-						u, err := processStreamWithTools(noActionName, predInput, input, config, cl, startupOptions, ml, responses, id, created, &textContentToReturn)
+						// Only LocalAI's own strict grammar can put the arguments
+						// before the function name. With no_grammar the backend
+						// parses tool calls itself, so content can stream as usual.
+						strictGrammar := strictMode && !config.FunctionsConfig.GrammarConfig.NoGrammar
+						u, err := processStreamWithTools(noActionName, strictGrammar, predInput, input, config, cl, startupOptions, ml, responses, id, created, &textContentToReturn, serverSideTool(mcpExecutor))
 						ended <- streamWorkerResult{usage: u, err: err}
 					}
 				}()
@@ -1043,7 +1065,7 @@ func ChatEndpoint(cl *config.ModelConfigLoader, ml *model.ModelLoader, evaluator
 				var cbRawResult, cbReasoning string
 
 				tokenCallback := func(s string, c *[]schema.Choice) {
-					reasoning, s := reason.ExtractReasoningWithConfig(s, thinkingStartToken, config.ReasoningConfig)
+					reasoning, s := reason.ExtractReasoningComplete(s, thinkingStartToken, config.ReasoningConfig)
 
 					if !shouldUseFn {
 						stopReason := FinishReasonStop
@@ -1105,38 +1127,12 @@ func ChatEndpoint(cl *config.ModelConfigLoader, ml *model.ModelLoader, evaluator
 
 				// Tool parsing is deferred here (only when shouldUseFn) so chat deltas are available
 				if shouldUseFn {
-					var funcResults []functions.FuncCallResults
-
-					// Try pre-parsed tool calls from C++ autoparser first
-					if deltaToolCalls := functions.ToolCallsFromChatDeltas(chatDeltas); len(deltaToolCalls) > 0 {
-						xlog.Debug("[ChatDeltas] non-SSE: using C++ autoparser tool calls, skipping Go-side parsing", "count", len(deltaToolCalls))
-						funcResults = deltaToolCalls
-						textContentToReturn = functions.ContentFromChatDeltas(chatDeltas)
-						cbReasoning = functions.ReasoningFromChatDeltas(chatDeltas)
-					} else if deltaContent := functions.ContentFromChatDeltas(chatDeltas); len(chatDeltas) > 0 && deltaContent != "" {
-						// ChatDeltas have content but no tool calls — model answered without using tools.
-						// This happens with thinking models (e.g. Gemma 4) where the Go-side reasoning
-						// extraction misclassifies clean content as reasoning, leaving cbRawResult empty.
-						xlog.Debug("[ChatDeltas] non-SSE: using C++ autoparser content (no tool calls)", "content_len", len(deltaContent))
-						textContentToReturn = deltaContent
-						cbReasoning = functions.ReasoningFromChatDeltas(chatDeltas)
-					} else {
-						// Fallback: parse tool calls from raw text
-						xlog.Debug("[ChatDeltas] non-SSE: no chat deltas, falling back to Go-side text parsing")
-						textContentToReturn = functions.ParseTextContent(cbRawResult, config.FunctionsConfig)
-						cbRawResult = functions.CleanupLLMResult(cbRawResult, config.FunctionsConfig)
-						funcResults = functions.ParseFunctionCall(cbRawResult, config.FunctionsConfig)
-					}
-
-					// Content-based tool call fallback: if no tool calls were found,
-					// try parsing the raw result — ParseFunctionCall handles detection internally.
-					if len(funcResults) == 0 {
-						contentFuncResults := functions.ParseFunctionCall(cbRawResult, config.FunctionsConfig)
-						if len(contentFuncResults) > 0 {
-							funcResults = contentFuncResults
-							textContentToReturn = functions.StripToolCallMarkup(cbRawResult)
-						}
-					}
+					resolved := resolveNonStreamToolCalls(chatDeltas, cbRawResult, cbReasoning, config,
+						functions.DeclaredFunctions(input.Functions, input.Tools), noActionName, serverSideTool(mcpExecutor))
+					funcResults := resolved.calls
+					textContentToReturn = resolved.content
+					cbReasoning = resolved.reasoning
+					cbRawResult = resolved.raw
 
 					noActionsToRun := len(funcResults) > 0 && funcResults[0].Name == noActionName || len(funcResults) == 0
 
@@ -1344,15 +1340,7 @@ func ChatEndpoint(cl *config.ModelConfigLoader, ml *model.ModelLoader, evaluator
 				evidence.apply(result)
 
 				// No MCP tools to execute (or no MCP tools configured), return response
-				usage := schema.OpenAIUsage{
-					PromptTokens:     tokenUsage.Prompt,
-					CompletionTokens: tokenUsage.Completion,
-					TotalTokens:      tokenUsage.Prompt + tokenUsage.Completion,
-				}
-				if extraUsage {
-					usage.TimingTokenGeneration = tokenUsage.TimingTokenGeneration
-					usage.TimingPromptProcessing = tokenUsage.TimingPromptProcessing
-				}
+				usage := streamUsageFromTokenUsage(tokenUsage, extraUsage)
 				usage.CompressionMeta = middleware.CompressionMetadata(c)
 
 				resp := &schema.OpenAIResponse{

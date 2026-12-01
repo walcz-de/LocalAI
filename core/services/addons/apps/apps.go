@@ -162,7 +162,12 @@ type App struct {
 	LocalizedSetup string            `json:"localizedSetup,omitempty" example:"un token di accesso"`
 	// Icon is a same-origin URL of the verified immutable icon of this
 	// generation. It is absent when the manifest declares none.
-	Icon    string `json:"icon,omitempty" example:"/api/addons/apps/notes/icon?generation=3"`
+	Icon string `json:"icon,omitempty" example:"/api/addons/apps/notes/icon?generation=3"`
+	// Glyph is a same-origin URL of the verified glyph of this generation:
+	// the mark of the icon alone, one colour on a transparent canvas, for
+	// places where the UI draws it in the text colour. It is absent when the
+	// manifest declares none.
+	Glyph   string `json:"glyph,omitempty" example:"/api/addons/apps/notes/glyph?generation=3"`
 	Version string `json:"version" example:"1.2.3"`
 	// InstalledAt is when the add-on was first installed, RFC 3339 in UTC. It
 	// is absent for an add-on installed before the host kept the time. The
@@ -314,6 +319,8 @@ type UIView struct {
 	HomeCommands []HomeCommandView `json:"homeCommands,omitempty"`
 	// ModelActions contains only declared destinations for this installed UI.
 	ModelActions []contract.ModelAction `json:"modelActions,omitempty"`
+	// RequestedControls are declarations only, never permission to draw an editor.
+	RequestedControls []string `json:"requestedControls,omitempty"`
 	// Controls are the host controls the host draws for the addon: the ones
 	// its manifest declares that its grants and tools entitle it to now. The
 	// host draws them with its own components; the addon supplies nothing.
@@ -451,6 +458,9 @@ func build(s Snapshot, admin bool) App {
 		if s.Receipt.Icon != nil && s.Receipt.Icon.Path == u.Icon && u.Icon != "" {
 			a.Icon = "/api/addons/apps/" + url.PathEscape(id) + "/icon?generation=" + strconv.FormatUint(s.Generation, 10)
 		}
+		if s.Receipt.Glyph != nil && s.Receipt.Glyph.Path == u.Glyph && u.Glyph != "" {
+			a.Glyph = "/api/addons/apps/" + url.PathEscape(id) + "/glyph?generation=" + strconv.FormatUint(s.Generation, 10)
+		}
 		// The receipt came from the owner's journal, but the route is
 		// re-checked here: an Open action for a page the addon does not
 		// declare is never produced.
@@ -460,6 +470,7 @@ func build(s Snapshot, admin bool) App {
 		if s.Enabled && !s.Unavailable {
 			a.UI = uiView(id, s.Receipt.Digest, u)
 			if a.UI != nil {
+				a.UI.RequestedControls = slices.Clone(u.Controls)
 				a.UI.Controls = contract.EntitledControls(m, s.HostOps)
 				a.Network = networkView(a.Title, m.Capabilities.Network, a.UI.Controls)
 			}

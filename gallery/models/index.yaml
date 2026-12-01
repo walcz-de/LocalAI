@@ -1,8 +1,9 @@
-# Model library: the models of the model gallery in the library entry shape. The
-# gallery, gallery/index.yaml, stays the source of truth. This file is rendered
-# with scripts/models/cmd/modelcatalog; render it again after the gallery
-# changes and never edit it by hand. CI fails when it is stale. A build from
-# master reads it as the default model source; a tagged build reads the gallery
+# Model library: the models of the model gallery in the library entry shape.
+# This file is the source of truth: edit the models here. gallery/index.yaml is
+# a generated copy of it that stays only for releases before the cutover; after
+# a change here, write it again with scripts/models/cmd/modelcatalog and never
+# edit it by hand. CI fails when the copy is stale. A build from master reads
+# this file as the default model source; a tagged build reads the gallery copy
 # until the release cutover.
 - kind: model
   id: qwen3.8-flash-next-ista-q2_0
@@ -6073,6 +6074,7 @@
         - use_jinja:true
       parameters:
         model: Qwen3.5-0.8B-Artemis-Q5_K_M.gguf
+      reasoning_effort: none
       template:
         use_tokenizer_template: true
     variants:
@@ -6117,6 +6119,7 @@
         - use_jinja:true
       parameters:
         model: Qwen3.5-0.8B-Artemis-Q4_K_M.gguf
+      reasoning_effort: none
       template:
         use_tokenizer_template: true
 - kind: model
@@ -6168,6 +6171,7 @@
         - use_jinja:true
       parameters:
         model: llama-cpp/models/Qwen3.5-2B-Artemis-GGUF/Qwen3.5-2B-Artemis-Q5_K_M.gguf
+      reasoning_effort: none
       template:
         use_tokenizer_template: true
     variants:
@@ -6221,6 +6225,7 @@
         - use_jinja:true
       parameters:
         model: llama-cpp/models/Qwen3.5-2B-Artemis-GGUF/Qwen3.5-2B-Artemis-Q4_K_M.gguf
+      reasoning_effort: none
       template:
         use_tokenizer_template: true
 - kind: model
@@ -6271,6 +6276,7 @@
         - use_jinja:true
       parameters:
         model: llama-cpp/models/Qwen3.5-4B-Artemis-GGUF/Qwen3.5-4B-Artemis-Q4_K_M.gguf
+      reasoning_effort: none
       template:
         use_tokenizer_template: true
     variants:
@@ -6324,6 +6330,7 @@
         - use_jinja:true
       parameters:
         model: llama-cpp/models/Qwen3.5-4B-Artemis-GGUF/Qwen3.5-4B-Artemis-Q5_K_M.gguf
+      reasoning_effort: none
       template:
         use_tokenizer_template: true
 - kind: model
@@ -6374,6 +6381,7 @@
         - use_jinja:true
       parameters:
         model: llama-cpp/models/Qwen3.5-4B-Artemis-GGUF/Qwen3.5-4B-Artemis-Q5_K_S.gguf
+      reasoning_effort: none
       template:
         use_tokenizer_template: true
 - kind: model
@@ -6424,6 +6432,7 @@
         - use_jinja:true
       parameters:
         model: llama-cpp/models/Qwen3.5-9B-Artemis-GGUF/Qwen3.5-9B-Artemis-Q4_K_M.gguf
+      reasoning_effort: none
       template:
         use_tokenizer_template: true
     variants:
@@ -6477,6 +6486,7 @@
         - use_jinja:true
       parameters:
         model: llama-cpp/models/Qwen3.5-9B-Artemis-GGUF/Qwen3.5-9B-Artemis-Q5_K_S.gguf
+      reasoning_effort: none
       template:
         use_tokenizer_template: true
 - kind: model
@@ -6527,6 +6537,495 @@
         - use_jinja:true
       parameters:
         model: llama-cpp/models/Qwen3.5-9B-Artemis-GGUF/Qwen3.5-9B-Artemis-IQ4_XS.gguf
+      reasoning_effort: none
+      template:
+        use_tokenizer_template: true
+- kind: model
+  id: nemotron-3.5-bolt-e4b-artemis-q3-k-xl
+  name: nemotron-3.5-bolt-e4b-artemis-q3-k-xl
+  version: 0.0.0-gallery.13fc226e71f1
+  description: |
+    TurinTech Artemis Q3_K_XL quantization of NVIDIA Nemotron 3.5 Bolt E4B, a
+    Gemma 4 E4B fine-tune for conversational assistants, instruction following and
+    multi-turn tool use. Reads images through the bundled Q8_0 projector. Embedded
+    chat template, 8192-token context and thinking off, the setup the card measures.
+  license: openmdw-1.1
+  urls:
+    - https://huggingface.co/nvidia/NVIDIA-Nemotron-3.5-Bolt-E4B-BF16
+    - https://huggingface.co/turintech/Nemotron-3.5-Bolt-E4B-Artemis-GGUF
+  tags:
+    - llm
+    - gguf
+    - cpu
+    - gpu
+    - gemma4
+    - nemotron
+    - multimodal
+    - vision
+  icon: https://huggingface.co/turintech/Nemotron-3.5-Bolt-E4B-Artemis-GGUF/resolve/62be2f13bff261734c5530947e116e738a7c1937/assets/turintech-logo-v2.png
+  channel: gallery
+  policy:
+    requireSignature: false
+  schemaVersion: 1
+  model:
+    url: github:mudler/LocalAI/gallery/virtual.yaml@master
+    files:
+      - filename: llama-cpp/models/Nemotron-3.5-Bolt-E4B-Artemis-GGUF/Nemotron-3.5-Bolt-E4B-Artemis-Q3_K_XL.gguf
+        sha256: 2f6b97cae43c795d95b2047f1963f536cba332bf17a3ff384c994206aa0b4bd7
+        uri: https://huggingface.co/turintech/Nemotron-3.5-Bolt-E4B-Artemis-GGUF/resolve/main/Nemotron-3.5-Bolt-E4B-Artemis-Q3_K_XL.gguf
+      - filename: llama-cpp/mmproj/Nemotron-3.5-Bolt-E4B-Artemis-GGUF/mmproj-Q8_0.gguf
+        sha256: 75138529ded13b6b3ff0844005f99aecc6f37342a12f97903abae1fa9d98b45b
+        uri: https://huggingface.co/turintech/Nemotron-3.5-Bolt-E4B-Artemis-GGUF/resolve/main/mmproj-Q8_0.gguf
+    overrides:
+      backend: llama-cpp
+      context_size: 8192
+      function:
+        automatic_tool_parsing_fallback: true
+        grammar:
+          disable: true
+      known_usecases:
+        - chat
+        - vision
+      mmproj: llama-cpp/mmproj/Nemotron-3.5-Bolt-E4B-Artemis-GGUF/mmproj-Q8_0.gguf
+      options:
+        - use_jinja:true
+      parameters:
+        model: llama-cpp/models/Nemotron-3.5-Bolt-E4B-Artemis-GGUF/Nemotron-3.5-Bolt-E4B-Artemis-Q3_K_XL.gguf
+      reasoning_effort: none
+      template:
+        use_tokenizer_template: true
+    variants:
+      - model: nemotron-3.5-bolt-e4b-artemis-iq1-m
+      - model: nemotron-3.5-bolt-e4b-artemis-iq2-xxs
+      - model: nemotron-3.5-bolt-e4b-artemis-iq2-m
+      - model: nemotron-3.5-bolt-e4b-artemis-iq3-xxs
+      - model: nemotron-3.5-bolt-e4b-artemis-q4-k-xl
+      - model: nemotron-3.5-bolt-e4b-artemis-q5-k-xl
+      - model: nemotron-3.5-bolt-e4b-artemis-q6-k-xl
+      - model: nemotron-3.5-bolt-e4b-artemis-q8-k-xl
+- kind: model
+  id: nemotron-3.5-bolt-e4b-artemis-iq1-m
+  name: nemotron-3.5-bolt-e4b-artemis-iq1-m
+  version: 0.0.0-gallery.4274345bfee7
+  description: |
+    TurinTech Artemis IQ1_M quantization of NVIDIA Nemotron 3.5 Bolt E4B, a
+    Gemma 4 E4B fine-tune for conversational assistants, instruction following and
+    multi-turn tool use. Text only, with no vision projector. Embedded chat
+    template, 8192-token context and thinking off, the setup the card measures.
+  license: openmdw-1.1
+  urls:
+    - https://huggingface.co/nvidia/NVIDIA-Nemotron-3.5-Bolt-E4B-BF16
+    - https://huggingface.co/turintech/Nemotron-3.5-Bolt-E4B-Artemis-GGUF
+  tags:
+    - llm
+    - gguf
+    - cpu
+    - gpu
+    - gemma4
+    - nemotron
+  icon: https://huggingface.co/turintech/Nemotron-3.5-Bolt-E4B-Artemis-GGUF/resolve/62be2f13bff261734c5530947e116e738a7c1937/assets/turintech-logo-v2.png
+  channel: gallery
+  policy:
+    requireSignature: false
+  schemaVersion: 1
+  model:
+    url: github:mudler/LocalAI/gallery/virtual.yaml@master
+    files:
+      - filename: llama-cpp/models/Nemotron-3.5-Bolt-E4B-Artemis-GGUF/Nemotron-3.5-Bolt-E4B-Artemis-IQ1_M.gguf
+        sha256: 28927e836abbd46efc8815e93f680da4a7194600bf2c5087532a38a65c3a60fd
+        uri: https://huggingface.co/turintech/Nemotron-3.5-Bolt-E4B-Artemis-GGUF/resolve/main/Nemotron-3.5-Bolt-E4B-Artemis-IQ1_M.gguf
+    overrides:
+      backend: llama-cpp
+      context_size: 8192
+      function:
+        automatic_tool_parsing_fallback: true
+        grammar:
+          disable: true
+      known_usecases:
+        - chat
+      options:
+        - use_jinja:true
+      parameters:
+        model: llama-cpp/models/Nemotron-3.5-Bolt-E4B-Artemis-GGUF/Nemotron-3.5-Bolt-E4B-Artemis-IQ1_M.gguf
+      reasoning_effort: none
+      template:
+        use_tokenizer_template: true
+- kind: model
+  id: nemotron-3.5-bolt-e4b-artemis-iq2-xxs
+  name: nemotron-3.5-bolt-e4b-artemis-iq2-xxs
+  version: 0.0.0-gallery.d8925ca18f97
+  description: |
+    TurinTech Artemis IQ2_XXS quantization of NVIDIA Nemotron 3.5 Bolt E4B, a
+    Gemma 4 E4B fine-tune for conversational assistants, instruction following and
+    multi-turn tool use. Reads images through the bundled Q8_0 projector. Embedded
+    chat template, 8192-token context and thinking off, the setup the card measures.
+  license: openmdw-1.1
+  urls:
+    - https://huggingface.co/nvidia/NVIDIA-Nemotron-3.5-Bolt-E4B-BF16
+    - https://huggingface.co/turintech/Nemotron-3.5-Bolt-E4B-Artemis-GGUF
+  tags:
+    - llm
+    - gguf
+    - cpu
+    - gpu
+    - gemma4
+    - nemotron
+    - multimodal
+    - vision
+  icon: https://huggingface.co/turintech/Nemotron-3.5-Bolt-E4B-Artemis-GGUF/resolve/62be2f13bff261734c5530947e116e738a7c1937/assets/turintech-logo-v2.png
+  channel: gallery
+  policy:
+    requireSignature: false
+  schemaVersion: 1
+  model:
+    url: github:mudler/LocalAI/gallery/virtual.yaml@master
+    files:
+      - filename: llama-cpp/models/Nemotron-3.5-Bolt-E4B-Artemis-GGUF/Nemotron-3.5-Bolt-E4B-Artemis-IQ2_XXS.gguf
+        sha256: be19850c42ade881e1899a561ca26de80dbe46bc44962652adab8b8c66ff3109
+        uri: https://huggingface.co/turintech/Nemotron-3.5-Bolt-E4B-Artemis-GGUF/resolve/main/Nemotron-3.5-Bolt-E4B-Artemis-IQ2_XXS.gguf
+      - filename: llama-cpp/mmproj/Nemotron-3.5-Bolt-E4B-Artemis-GGUF/mmproj-Q8_0.gguf
+        sha256: 75138529ded13b6b3ff0844005f99aecc6f37342a12f97903abae1fa9d98b45b
+        uri: https://huggingface.co/turintech/Nemotron-3.5-Bolt-E4B-Artemis-GGUF/resolve/main/mmproj-Q8_0.gguf
+    overrides:
+      backend: llama-cpp
+      context_size: 8192
+      function:
+        automatic_tool_parsing_fallback: true
+        grammar:
+          disable: true
+      known_usecases:
+        - chat
+        - vision
+      mmproj: llama-cpp/mmproj/Nemotron-3.5-Bolt-E4B-Artemis-GGUF/mmproj-Q8_0.gguf
+      options:
+        - use_jinja:true
+      parameters:
+        model: llama-cpp/models/Nemotron-3.5-Bolt-E4B-Artemis-GGUF/Nemotron-3.5-Bolt-E4B-Artemis-IQ2_XXS.gguf
+      reasoning_effort: none
+      template:
+        use_tokenizer_template: true
+- kind: model
+  id: nemotron-3.5-bolt-e4b-artemis-iq2-m
+  name: nemotron-3.5-bolt-e4b-artemis-iq2-m
+  version: 0.0.0-gallery.d75240eeeeb5
+  description: |
+    TurinTech Artemis IQ2_M quantization of NVIDIA Nemotron 3.5 Bolt E4B, a
+    Gemma 4 E4B fine-tune for conversational assistants, instruction following and
+    multi-turn tool use. Reads images through the bundled Q8_0 projector. Embedded
+    chat template, 8192-token context and thinking off, the setup the card measures.
+  license: openmdw-1.1
+  urls:
+    - https://huggingface.co/nvidia/NVIDIA-Nemotron-3.5-Bolt-E4B-BF16
+    - https://huggingface.co/turintech/Nemotron-3.5-Bolt-E4B-Artemis-GGUF
+  tags:
+    - llm
+    - gguf
+    - cpu
+    - gpu
+    - gemma4
+    - nemotron
+    - multimodal
+    - vision
+  icon: https://huggingface.co/turintech/Nemotron-3.5-Bolt-E4B-Artemis-GGUF/resolve/62be2f13bff261734c5530947e116e738a7c1937/assets/turintech-logo-v2.png
+  channel: gallery
+  policy:
+    requireSignature: false
+  schemaVersion: 1
+  model:
+    url: github:mudler/LocalAI/gallery/virtual.yaml@master
+    files:
+      - filename: llama-cpp/models/Nemotron-3.5-Bolt-E4B-Artemis-GGUF/Nemotron-3.5-Bolt-E4B-Artemis-IQ2_M.gguf
+        sha256: 6afb7f5a2b1c9f00a9c04de930ccebfbcfb6458fdea989741696ab5474bd8a3c
+        uri: https://huggingface.co/turintech/Nemotron-3.5-Bolt-E4B-Artemis-GGUF/resolve/main/Nemotron-3.5-Bolt-E4B-Artemis-IQ2_M.gguf
+      - filename: llama-cpp/mmproj/Nemotron-3.5-Bolt-E4B-Artemis-GGUF/mmproj-Q8_0.gguf
+        sha256: 75138529ded13b6b3ff0844005f99aecc6f37342a12f97903abae1fa9d98b45b
+        uri: https://huggingface.co/turintech/Nemotron-3.5-Bolt-E4B-Artemis-GGUF/resolve/main/mmproj-Q8_0.gguf
+    overrides:
+      backend: llama-cpp
+      context_size: 8192
+      function:
+        automatic_tool_parsing_fallback: true
+        grammar:
+          disable: true
+      known_usecases:
+        - chat
+        - vision
+      mmproj: llama-cpp/mmproj/Nemotron-3.5-Bolt-E4B-Artemis-GGUF/mmproj-Q8_0.gguf
+      options:
+        - use_jinja:true
+      parameters:
+        model: llama-cpp/models/Nemotron-3.5-Bolt-E4B-Artemis-GGUF/Nemotron-3.5-Bolt-E4B-Artemis-IQ2_M.gguf
+      reasoning_effort: none
+      template:
+        use_tokenizer_template: true
+- kind: model
+  id: nemotron-3.5-bolt-e4b-artemis-iq3-xxs
+  name: nemotron-3.5-bolt-e4b-artemis-iq3-xxs
+  version: 0.0.0-gallery.587a8f8c0ea0
+  description: |
+    TurinTech Artemis IQ3_XXS quantization of NVIDIA Nemotron 3.5 Bolt E4B, a
+    Gemma 4 E4B fine-tune for conversational assistants, instruction following and
+    multi-turn tool use. Reads images through the bundled Q8_0 projector. Embedded
+    chat template, 8192-token context and thinking off, the setup the card measures.
+  license: openmdw-1.1
+  urls:
+    - https://huggingface.co/nvidia/NVIDIA-Nemotron-3.5-Bolt-E4B-BF16
+    - https://huggingface.co/turintech/Nemotron-3.5-Bolt-E4B-Artemis-GGUF
+  tags:
+    - llm
+    - gguf
+    - cpu
+    - gpu
+    - gemma4
+    - nemotron
+    - multimodal
+    - vision
+  icon: https://huggingface.co/turintech/Nemotron-3.5-Bolt-E4B-Artemis-GGUF/resolve/62be2f13bff261734c5530947e116e738a7c1937/assets/turintech-logo-v2.png
+  channel: gallery
+  policy:
+    requireSignature: false
+  schemaVersion: 1
+  model:
+    url: github:mudler/LocalAI/gallery/virtual.yaml@master
+    files:
+      - filename: llama-cpp/models/Nemotron-3.5-Bolt-E4B-Artemis-GGUF/Nemotron-3.5-Bolt-E4B-Artemis-IQ3_XXS.gguf
+        sha256: a92891d51c8c3c0118abb950f4bc5baa8950b6de0bb363561508dea1d3127851
+        uri: https://huggingface.co/turintech/Nemotron-3.5-Bolt-E4B-Artemis-GGUF/resolve/main/Nemotron-3.5-Bolt-E4B-Artemis-IQ3_XXS.gguf
+      - filename: llama-cpp/mmproj/Nemotron-3.5-Bolt-E4B-Artemis-GGUF/mmproj-Q8_0.gguf
+        sha256: 75138529ded13b6b3ff0844005f99aecc6f37342a12f97903abae1fa9d98b45b
+        uri: https://huggingface.co/turintech/Nemotron-3.5-Bolt-E4B-Artemis-GGUF/resolve/main/mmproj-Q8_0.gguf
+    overrides:
+      backend: llama-cpp
+      context_size: 8192
+      function:
+        automatic_tool_parsing_fallback: true
+        grammar:
+          disable: true
+      known_usecases:
+        - chat
+        - vision
+      mmproj: llama-cpp/mmproj/Nemotron-3.5-Bolt-E4B-Artemis-GGUF/mmproj-Q8_0.gguf
+      options:
+        - use_jinja:true
+      parameters:
+        model: llama-cpp/models/Nemotron-3.5-Bolt-E4B-Artemis-GGUF/Nemotron-3.5-Bolt-E4B-Artemis-IQ3_XXS.gguf
+      reasoning_effort: none
+      template:
+        use_tokenizer_template: true
+- kind: model
+  id: nemotron-3.5-bolt-e4b-artemis-q4-k-xl
+  name: nemotron-3.5-bolt-e4b-artemis-q4-k-xl
+  version: 0.0.0-gallery.c30c9d7868ec
+  description: |
+    TurinTech Artemis Q4_K_XL quantization of NVIDIA Nemotron 3.5 Bolt E4B, a
+    Gemma 4 E4B fine-tune for conversational assistants, instruction following and
+    multi-turn tool use. Reads images through the bundled Q8_0 projector. Embedded
+    chat template, 8192-token context and thinking off, the setup the card measures.
+  license: openmdw-1.1
+  urls:
+    - https://huggingface.co/nvidia/NVIDIA-Nemotron-3.5-Bolt-E4B-BF16
+    - https://huggingface.co/turintech/Nemotron-3.5-Bolt-E4B-Artemis-GGUF
+  tags:
+    - llm
+    - gguf
+    - cpu
+    - gpu
+    - gemma4
+    - nemotron
+    - multimodal
+    - vision
+  icon: https://huggingface.co/turintech/Nemotron-3.5-Bolt-E4B-Artemis-GGUF/resolve/62be2f13bff261734c5530947e116e738a7c1937/assets/turintech-logo-v2.png
+  channel: gallery
+  policy:
+    requireSignature: false
+  schemaVersion: 1
+  model:
+    url: github:mudler/LocalAI/gallery/virtual.yaml@master
+    files:
+      - filename: llama-cpp/models/Nemotron-3.5-Bolt-E4B-Artemis-GGUF/Nemotron-3.5-Bolt-E4B-Artemis-Q4_K_XL.gguf
+        sha256: 55ab544324a4958a18e66cf6f7414adfceeab22bddbd07ac48d7c7229d813313
+        uri: https://huggingface.co/turintech/Nemotron-3.5-Bolt-E4B-Artemis-GGUF/resolve/main/Nemotron-3.5-Bolt-E4B-Artemis-Q4_K_XL.gguf
+      - filename: llama-cpp/mmproj/Nemotron-3.5-Bolt-E4B-Artemis-GGUF/mmproj-Q8_0.gguf
+        sha256: 75138529ded13b6b3ff0844005f99aecc6f37342a12f97903abae1fa9d98b45b
+        uri: https://huggingface.co/turintech/Nemotron-3.5-Bolt-E4B-Artemis-GGUF/resolve/main/mmproj-Q8_0.gguf
+    overrides:
+      backend: llama-cpp
+      context_size: 8192
+      function:
+        automatic_tool_parsing_fallback: true
+        grammar:
+          disable: true
+      known_usecases:
+        - chat
+        - vision
+      mmproj: llama-cpp/mmproj/Nemotron-3.5-Bolt-E4B-Artemis-GGUF/mmproj-Q8_0.gguf
+      options:
+        - use_jinja:true
+      parameters:
+        model: llama-cpp/models/Nemotron-3.5-Bolt-E4B-Artemis-GGUF/Nemotron-3.5-Bolt-E4B-Artemis-Q4_K_XL.gguf
+      reasoning_effort: none
+      template:
+        use_tokenizer_template: true
+- kind: model
+  id: nemotron-3.5-bolt-e4b-artemis-q5-k-xl
+  name: nemotron-3.5-bolt-e4b-artemis-q5-k-xl
+  version: 0.0.0-gallery.c33033a0a6b4
+  description: |
+    TurinTech Artemis Q5_K_XL quantization of NVIDIA Nemotron 3.5 Bolt E4B, a
+    Gemma 4 E4B fine-tune for conversational assistants, instruction following and
+    multi-turn tool use. Reads images through the bundled Q8_0 projector. Embedded
+    chat template, 8192-token context and thinking off, the setup the card measures.
+  license: openmdw-1.1
+  urls:
+    - https://huggingface.co/nvidia/NVIDIA-Nemotron-3.5-Bolt-E4B-BF16
+    - https://huggingface.co/turintech/Nemotron-3.5-Bolt-E4B-Artemis-GGUF
+  tags:
+    - llm
+    - gguf
+    - cpu
+    - gpu
+    - gemma4
+    - nemotron
+    - multimodal
+    - vision
+  icon: https://huggingface.co/turintech/Nemotron-3.5-Bolt-E4B-Artemis-GGUF/resolve/62be2f13bff261734c5530947e116e738a7c1937/assets/turintech-logo-v2.png
+  channel: gallery
+  policy:
+    requireSignature: false
+  schemaVersion: 1
+  model:
+    url: github:mudler/LocalAI/gallery/virtual.yaml@master
+    files:
+      - filename: llama-cpp/models/Nemotron-3.5-Bolt-E4B-Artemis-GGUF/Nemotron-3.5-Bolt-E4B-Artemis-Q5_K_XL.gguf
+        sha256: 4001b00f642eb6e44e565d04290990129e55a86b8093d7a953dfb8fa4ea419e5
+        uri: https://huggingface.co/turintech/Nemotron-3.5-Bolt-E4B-Artemis-GGUF/resolve/main/Nemotron-3.5-Bolt-E4B-Artemis-Q5_K_XL.gguf
+      - filename: llama-cpp/mmproj/Nemotron-3.5-Bolt-E4B-Artemis-GGUF/mmproj-Q8_0.gguf
+        sha256: 75138529ded13b6b3ff0844005f99aecc6f37342a12f97903abae1fa9d98b45b
+        uri: https://huggingface.co/turintech/Nemotron-3.5-Bolt-E4B-Artemis-GGUF/resolve/main/mmproj-Q8_0.gguf
+    overrides:
+      backend: llama-cpp
+      context_size: 8192
+      function:
+        automatic_tool_parsing_fallback: true
+        grammar:
+          disable: true
+      known_usecases:
+        - chat
+        - vision
+      mmproj: llama-cpp/mmproj/Nemotron-3.5-Bolt-E4B-Artemis-GGUF/mmproj-Q8_0.gguf
+      options:
+        - use_jinja:true
+      parameters:
+        model: llama-cpp/models/Nemotron-3.5-Bolt-E4B-Artemis-GGUF/Nemotron-3.5-Bolt-E4B-Artemis-Q5_K_XL.gguf
+      reasoning_effort: none
+      template:
+        use_tokenizer_template: true
+- kind: model
+  id: nemotron-3.5-bolt-e4b-artemis-q6-k-xl
+  name: nemotron-3.5-bolt-e4b-artemis-q6-k-xl
+  version: 0.0.0-gallery.26c25d272cab
+  description: |
+    TurinTech Artemis Q6_K_XL quantization of NVIDIA Nemotron 3.5 Bolt E4B, a
+    Gemma 4 E4B fine-tune for conversational assistants, instruction following and
+    multi-turn tool use. Reads images through the bundled Q8_0 projector. Embedded
+    chat template, 8192-token context and thinking off, the setup the card measures.
+  license: openmdw-1.1
+  urls:
+    - https://huggingface.co/nvidia/NVIDIA-Nemotron-3.5-Bolt-E4B-BF16
+    - https://huggingface.co/turintech/Nemotron-3.5-Bolt-E4B-Artemis-GGUF
+  tags:
+    - llm
+    - gguf
+    - cpu
+    - gpu
+    - gemma4
+    - nemotron
+    - multimodal
+    - vision
+  icon: https://huggingface.co/turintech/Nemotron-3.5-Bolt-E4B-Artemis-GGUF/resolve/62be2f13bff261734c5530947e116e738a7c1937/assets/turintech-logo-v2.png
+  channel: gallery
+  policy:
+    requireSignature: false
+  schemaVersion: 1
+  model:
+    url: github:mudler/LocalAI/gallery/virtual.yaml@master
+    files:
+      - filename: llama-cpp/models/Nemotron-3.5-Bolt-E4B-Artemis-GGUF/Nemotron-3.5-Bolt-E4B-Artemis-Q6_K_XL.gguf
+        sha256: 3e8c514e26db6ee8543d62a3102366da796dc3549e9f301e3ae4e3818305193f
+        uri: https://huggingface.co/turintech/Nemotron-3.5-Bolt-E4B-Artemis-GGUF/resolve/main/Nemotron-3.5-Bolt-E4B-Artemis-Q6_K_XL.gguf
+      - filename: llama-cpp/mmproj/Nemotron-3.5-Bolt-E4B-Artemis-GGUF/mmproj-Q8_0.gguf
+        sha256: 75138529ded13b6b3ff0844005f99aecc6f37342a12f97903abae1fa9d98b45b
+        uri: https://huggingface.co/turintech/Nemotron-3.5-Bolt-E4B-Artemis-GGUF/resolve/main/mmproj-Q8_0.gguf
+    overrides:
+      backend: llama-cpp
+      context_size: 8192
+      function:
+        automatic_tool_parsing_fallback: true
+        grammar:
+          disable: true
+      known_usecases:
+        - chat
+        - vision
+      mmproj: llama-cpp/mmproj/Nemotron-3.5-Bolt-E4B-Artemis-GGUF/mmproj-Q8_0.gguf
+      options:
+        - use_jinja:true
+      parameters:
+        model: llama-cpp/models/Nemotron-3.5-Bolt-E4B-Artemis-GGUF/Nemotron-3.5-Bolt-E4B-Artemis-Q6_K_XL.gguf
+      reasoning_effort: none
+      template:
+        use_tokenizer_template: true
+- kind: model
+  id: nemotron-3.5-bolt-e4b-artemis-q8-k-xl
+  name: nemotron-3.5-bolt-e4b-artemis-q8-k-xl
+  version: 0.0.0-gallery.da48201ae0f0
+  description: |
+    TurinTech Artemis Q8_K_XL quantization of NVIDIA Nemotron 3.5 Bolt E4B, a
+    Gemma 4 E4B fine-tune for conversational assistants, instruction following and
+    multi-turn tool use. Reads images through the bundled Q8_0 projector. Embedded
+    chat template, 8192-token context and thinking off, the setup the card measures.
+  license: openmdw-1.1
+  urls:
+    - https://huggingface.co/nvidia/NVIDIA-Nemotron-3.5-Bolt-E4B-BF16
+    - https://huggingface.co/turintech/Nemotron-3.5-Bolt-E4B-Artemis-GGUF
+  tags:
+    - llm
+    - gguf
+    - cpu
+    - gpu
+    - gemma4
+    - nemotron
+    - multimodal
+    - vision
+  icon: https://huggingface.co/turintech/Nemotron-3.5-Bolt-E4B-Artemis-GGUF/resolve/62be2f13bff261734c5530947e116e738a7c1937/assets/turintech-logo-v2.png
+  channel: gallery
+  policy:
+    requireSignature: false
+  schemaVersion: 1
+  model:
+    url: github:mudler/LocalAI/gallery/virtual.yaml@master
+    files:
+      - filename: llama-cpp/models/Nemotron-3.5-Bolt-E4B-Artemis-GGUF/Nemotron-3.5-Bolt-E4B-Artemis-Q8_K_XL.gguf
+        sha256: 7bec0fb40a7b441f089a158441351c7e7e4747ba9c15dc90aa4def65e978d8f8
+        uri: https://huggingface.co/turintech/Nemotron-3.5-Bolt-E4B-Artemis-GGUF/resolve/main/Nemotron-3.5-Bolt-E4B-Artemis-Q8_K_XL.gguf
+      - filename: llama-cpp/mmproj/Nemotron-3.5-Bolt-E4B-Artemis-GGUF/mmproj-Q8_0.gguf
+        sha256: 75138529ded13b6b3ff0844005f99aecc6f37342a12f97903abae1fa9d98b45b
+        uri: https://huggingface.co/turintech/Nemotron-3.5-Bolt-E4B-Artemis-GGUF/resolve/main/mmproj-Q8_0.gguf
+    overrides:
+      backend: llama-cpp
+      context_size: 8192
+      function:
+        automatic_tool_parsing_fallback: true
+        grammar:
+          disable: true
+      known_usecases:
+        - chat
+        - vision
+      mmproj: llama-cpp/mmproj/Nemotron-3.5-Bolt-E4B-Artemis-GGUF/mmproj-Q8_0.gguf
+      options:
+        - use_jinja:true
+      parameters:
+        model: llama-cpp/models/Nemotron-3.5-Bolt-E4B-Artemis-GGUF/Nemotron-3.5-Bolt-E4B-Artemis-Q8_K_XL.gguf
+      reasoning_effort: none
       template:
         use_tokenizer_template: true
 - kind: model
@@ -103790,6 +104289,371 @@
       template:
         use_tokenizer_template: true
 - kind: model
+  id: lfm3-1.7b-artemis-q4-k-m
+  name: lfm3-1.7b-artemis-q4-k-m
+  version: 0.0.0-gallery.42838a2b268f
+  description: |
+    TurinTech Artemis Q4_K_M quantization of Liquid AI's LFM3 1.7B, a text model
+    for local agents and tool use. Embedded chat template and 8192-token context.
+    Thinking is on by default, as in Liquid AI's chat template, and a request can
+    turn it off with "reasoning_effort": "none".
+  license: lfm1.0
+  urls:
+    - https://huggingface.co/LiquidAI/LFM3-1.7B
+    - https://huggingface.co/turintech/LFM3-1.7B-Artemis-GGUF
+  tags:
+    - llm
+    - gguf
+    - cpu
+    - gpu
+  icon: https://huggingface.co/turintech/LFM3-1.7B-Artemis-GGUF/resolve/06fab8cd5f9e8ac86658e2b77bbd7bd3af640c97/assets/turintech-logo-v2.png
+  channel: gallery
+  policy:
+    requireSignature: false
+  schemaVersion: 1
+  model:
+    url: github:mudler/LocalAI/gallery/virtual.yaml@master
+    files:
+      - filename: llama-cpp/models/LFM3-1.7B-Artemis-GGUF/LFM3-1.7B-Artemis-Q4_K_M.gguf
+        sha256: fc1781679f925fe22c0984cf052ee552fbed3cc95916872d6d493b93b927270f
+        uri: https://huggingface.co/turintech/LFM3-1.7B-Artemis-GGUF/resolve/main/LFM3-1.7B-Artemis-Q4_K_M.gguf
+    overrides:
+      backend: llama-cpp
+      context_size: 8192
+      function:
+        automatic_tool_parsing_fallback: true
+        grammar:
+          disable: true
+      known_usecases:
+        - chat
+      options:
+        - use_jinja:true
+      parameters:
+        model: llama-cpp/models/LFM3-1.7B-Artemis-GGUF/LFM3-1.7B-Artemis-Q4_K_M.gguf
+      template:
+        use_tokenizer_template: true
+- kind: model
+  id: lfm3-1.7b
+  name: lfm3-1.7b
+  version: 0.0.0-gallery.7e5a42255eac
+  description: |
+    API
+    Try
+    Docs
+    Blog
+
+    # LFM3-1.7B
+
+    LFM3-1.7B is a **text model for local agents and specialized applications**, based on our new tri-hybrid architecture.
+
+      - **Agentic training:** post-trained for agentic harnesses such as Hermes Agent, Pi, and OpenClaw, with a 256K-token context window.
+      - **Designed for the edge:** at 4-bit precision, it takes about 1 GB of memory, so it fits on any phone or laptop.
+      - **Made to be specialized:** adapt the model to your domains, formats, and tools via quick single-GPU fine-tuning.
+
+    Find more information about the LFM3 family in our release blog post.
+
+    ## Model details
+
+    The LFM3 family includes base, text, vision, audio, omni, and decision models.
+
+    Property
+    Specification
+
+    Checkpoint
+    Post-trained, text-only language model
+
+    Parameters
+    1.73B
+
+    Architecture
+    24 layers: 13 gated short convolutions, 5 sliding-window attention, 6 global attention
+
+    Context length
+    256K tokens (input + output)
+
+    Vocabulary
+    128,000 tokens
+
+    Languages
+    English, Arabic, Chinese, French, German, Italian, Japanese, Korean, Portuguese, Spanish, Vietnamese, Thai, Indonesian, Hindi, Russian, Polish
+
+    License
+    LFM Open License v1.0
+
+    ...
+  license: other
+  urls:
+    - https://huggingface.co/LiquidAI/LFM3-1.7B-GGUF
+  tags:
+    - llm
+    - gguf
+  icon: https://huggingface.co/LiquidAI/LFM3-1.7B/resolve/main/assets/liquid-ai-banner.webp
+  channel: gallery
+  policy:
+    requireSignature: false
+  schemaVersion: 1
+  model:
+    url: github:mudler/LocalAI/gallery/virtual.yaml@master
+    files:
+      - filename: llama-cpp/models/LFM3-1.7B-Q4_K_M/LFM3-1.7B-Q4_K_M.gguf
+        sha256: 3793e1e6e2266919d6e015287221b41100175a98eddaba92e111aed3b05c93c4
+        uri: https://huggingface.co/LiquidAI/LFM3-1.7B-GGUF/resolve/main/LFM3-1.7B-Q4_K_M.gguf
+    overrides:
+      backend: llama-cpp
+      function:
+        automatic_tool_parsing_fallback: true
+        grammar:
+          disable: true
+      known_usecases:
+        - chat
+      options:
+        - use_jinja:true
+      parameters:
+        model: llama-cpp/models/LFM3-1.7B-Q4_K_M/LFM3-1.7B-Q4_K_M.gguf
+      template:
+        use_tokenizer_template: true
+- kind: model
+  id: hy4-flash
+  name: hy4-flash
+  version: 0.0.0-gallery.675ef3a0f864
+  description: |
+    Tencent Hy4-Flash, a 220B-parameter mixture-of-experts model (64B of them
+    Engram parameters) with 12B active parameters per token, 1M tokens of
+    context, reasoning, tool calling and image input. This is the Q4_K_M GGUF
+    by AngelSlim, split in two files, with the BF16 vision projector, for the
+    llama.cpp backend.
+    Licensed under the Tencent Hy License, Version 1.0: derived from the Apache
+    License 2.0, with extra commercial terms for very large Model-as-a-Service
+    businesses. Read the LICENSE file of tencent/Hy4-flash first.
+  license: tencent-hy-license
+  urls:
+    - https://huggingface.co/tencent/Hy4-flash
+    - https://huggingface.co/AngelSlim/Hy4-flash-GGUF
+  tags:
+    - llm
+    - gguf
+  channel: gallery
+  policy:
+    requireSignature: false
+  schemaVersion: 1
+  model:
+    url: github:mudler/LocalAI/gallery/virtual.yaml@master
+    files:
+      - filename: llama-cpp/models/Hy4-flash-Q4_K_M/Hy4-flash-Q4_K_M-00001-of-00002.gguf
+        sha256: d6f76e5620f949bb50b23d0104786a4d091c487b6bee331facbeb996445ebe14
+        uri: https://huggingface.co/AngelSlim/Hy4-flash-GGUF/resolve/main/Hy4-flash-Q4_K_M-00001-of-00002.gguf
+      - filename: llama-cpp/models/Hy4-flash-Q4_K_M/Hy4-flash-Q4_K_M-00002-of-00002.gguf
+        sha256: ecd6a0ecd7f258b1ee9211bf566261ae33efc1743ad40f58cb5004cf7b051839
+        uri: https://huggingface.co/AngelSlim/Hy4-flash-GGUF/resolve/main/Hy4-flash-Q4_K_M-00002-of-00002.gguf
+      - filename: llama-cpp/mmproj/Hy4-flash-Q4_K_M/mmproj-Hy4-flash-bf16.gguf
+        sha256: 8c33a48ef57480abf4854126964058a2015b5da3b773b14c847c995cf8899bda
+        uri: https://huggingface.co/AngelSlim/Hy4-flash-GGUF/resolve/main/mmproj-Hy4-flash-bf16.gguf
+    overrides:
+      backend: llama-cpp
+      function:
+        automatic_tool_parsing_fallback: true
+        grammar:
+          disable: true
+      known_usecases:
+        - chat
+      mmproj: llama-cpp/mmproj/Hy4-flash-Q4_K_M/mmproj-Hy4-flash-bf16.gguf
+      options:
+        - use_jinja:true
+      parameters:
+        model: llama-cpp/models/Hy4-flash-Q4_K_M/Hy4-flash-Q4_K_M-00001-of-00002.gguf
+      template:
+        use_tokenizer_template: true
+- kind: model
+  id: deepseek-v4-pro-qwen3.5-9b-uncensored-heretic
+  name: deepseek-v4-pro-qwen3.5-9b-uncensored-heretic
+  version: 0.0.0-gallery.d8a227ef3508
+  description: "# This is a decensored version of Jackrong/DeepSeek-V4-Pro-Qwen3.5-9B, made using Heretic v2.0.0.dev0\n\nClick here for the 4B version.\n\nAlso check out DeepThought, my science finetune based on this model: xtools-at/Qwen3.5-9B-DeepThought-STEM\n\n## Arbitrary-Rank Ablation (ARA) parameters\n\n## Performance\n\n\U0001F9E0 DeepSeek-V4-Pro-Qwen3.5-9B\nDistillation Release\n\nA compact 9B reasoning model distilled from DeepSeek-V4-Pro in Max Effect mode\n\n\U0001F52C DeepSeek-V4-Pro Distillation\n\U0001F9E0 9B Parameters\n\U0001F4D0 ~250K Math &amp; STEM Samples\n⚡ MTP &amp; NVFP4 Evaluated\n\n\U0001F4A1 What is DeepSeek-V4-Pro-Qwen3.5-9B?\nDeepSeek-V4-Pro-Qwen3.5-9B is a reasoning-focused fine-tune of Qwen3.5-9B, distilled from responses generated by DeepSeek-V4-Pro in Max Effect mode. The release concentrates its supervised signal on mathematics and STEM problem solving while preserving the efficiency and practical deployability of the 9B parameter class.\n\n\U0001F9E9 Structured Reasoning\nLearns rigorous problem decomposition and multi-step solution patterns from a strong teacher.\n\n\U0001F4D0 Math &amp; STEM Focus\nTrained on approximately 250,000 samples centered on mathematics and scientific reasoning.\n\n...\n"
+  license: apache-2.0
+  urls:
+    - https://huggingface.co/mradermacher/DeepSeek-V4-Pro-Qwen3.5-9B-UNCENSORED-heretic-GGUF
+  tags:
+    - llm
+    - gguf
+    - deepseek
+    - reasoning
+    - mtp
+  icon: https://cdn-uploads.huggingface.co/production/uploads/66309bd090589b7c65950665/mLc45iGJh339PxVA7HzxI.png
+  channel: gallery
+  policy:
+    requireSignature: false
+  schemaVersion: 1
+  model:
+    url: github:mudler/LocalAI/gallery/virtual.yaml@master
+    files:
+      - filename: llama-cpp/models/DeepSeek-V4-Pro-Qwen3.5-9B-UNCENSORED-heretic.Q4_K_M/DeepSeek-V4-Pro-Qwen3.5-9B-UNCENSORED-heretic.Q4_K_M.gguf
+        sha256: b4363b5710a29a03cab49bc10df92ca688f891eba1a63cae912e4d96f3fd7a65
+        uri: https://huggingface.co/mradermacher/DeepSeek-V4-Pro-Qwen3.5-9B-UNCENSORED-heretic-GGUF/resolve/main/DeepSeek-V4-Pro-Qwen3.5-9B-UNCENSORED-heretic.Q4_K_M.gguf
+      - filename: llama-cpp/mmproj/DeepSeek-V4-Pro-Qwen3.5-9B-UNCENSORED-heretic.Q4_K_M/DeepSeek-V4-Pro-Qwen3.5-9B-UNCENSORED-heretic.mmproj-f16.gguf
+        sha256: c516d999c4f0bba2e33a3695b4f18663a25bad7524417185c5c309f1d2cfe5de
+        uri: https://huggingface.co/mradermacher/DeepSeek-V4-Pro-Qwen3.5-9B-UNCENSORED-heretic-GGUF/resolve/main/DeepSeek-V4-Pro-Qwen3.5-9B-UNCENSORED-heretic.mmproj-f16.gguf
+    overrides:
+      backend: llama-cpp
+      function:
+        automatic_tool_parsing_fallback: true
+        grammar:
+          disable: true
+      known_usecases:
+        - chat
+      mmproj: llama-cpp/mmproj/DeepSeek-V4-Pro-Qwen3.5-9B-UNCENSORED-heretic.Q4_K_M/DeepSeek-V4-Pro-Qwen3.5-9B-UNCENSORED-heretic.mmproj-f16.gguf
+      options:
+        - use_jinja:true
+        - spec_type:draft-mtp
+        - spec_n_max:6
+        - spec_p_min:0.75
+      parameters:
+        min_p: 0
+        model: llama-cpp/models/DeepSeek-V4-Pro-Qwen3.5-9B-UNCENSORED-heretic.Q4_K_M/DeepSeek-V4-Pro-Qwen3.5-9B-UNCENSORED-heretic.Q4_K_M.gguf
+        presence_penalty: 1.5
+        repeat_penalty: 1
+        temperature: 0.7
+        top_k: 20
+        top_p: 0.8
+      template:
+        use_tokenizer_template: true
+- kind: model
+  id: qwen3.8-40b-ultimate-heretic-uncensored-turbo-brilliance-50x-agi-neo
+  name: qwen3.8-40b-ultimate-heretic-uncensored-turbo-brilliance-50x-agi-neo
+  version: 0.0.0-gallery.94676762ed89
+  description: |
+    [DavidAU] FOLLOW | ALL MODELS | COLLECTIONS | TRENDING | FAQs | SUPPORT
+
+    Qwen3.8-40B-Ultimate-Heretic-Uncensored
+
+    For model notes, how to use, settings and using the Turbo Brilliance 50X V2, with (21) AGI constructs, and 50x reasoning/instruct modes see this document:
+
+    https://huggingface.co/DavidAU/Qwen3.8-40B-Ultimate-Heretic-Uncensored-Turbo-Brilliance-50x-AGI-NEO-GGUF
+
+    PLEASE READ BEFORE USE:
+      - Quants of this SPECIFIC mode will appear in the model tree below / to the right AND at the above repo.
+      - This repo contains the source code at BF16/full precision for making quants, training and merging.
+      - Example(s) of generation of this specific model below AND the repo above.
+      - Below are project notes/dev notes which you may find useful.
+      - Please note experiences with this model in the community tab AT THIS REPO OR the above repo please.
+
+    QUICK START (see "gguf repo" for additional/detailed settings AND DETAILED REFERENCES for using Turbo Brilliance systems):
+
+    ...
+  license: apache-2.0
+  urls:
+    - https://huggingface.co/DavidAU/Qwen3.8-40B-Ultimate-Heretic-Uncensored-Turbo-Brilliance-50x-AGI-NEO-GGUF
+  tags:
+    - llm
+    - gguf
+    - reasoning
+    - thinking
+    - mtp
+  channel: gallery
+  policy:
+    requireSignature: false
+  schemaVersion: 1
+  model:
+    url: github:mudler/LocalAI/gallery/virtual.yaml@master
+    files:
+      - filename: llama-cpp/models/Qwen3.8-40B-Ultimate-Heretic-Uncn-Turbo-Brilli-50x-AGI-NEO-MTP-Q4_K_M/Qwen3.8-40B-Ultimate-Heretic-Uncn-Turbo-Brilli-50x-AGI-NEO-MTP-Q4_K_M.gguf
+        sha256: 1fe4c162cfe0db1ee9c7261c965060548fea9856e597a0fac23aa7b07eeff096
+        uri: https://huggingface.co/DavidAU/Qwen3.8-40B-Ultimate-Heretic-Uncensored-Turbo-Brilliance-50x-AGI-NEO-GGUF/resolve/main/Qwen3.8-40B-Ultimate-Heretic-Uncn-Turbo-Brilli-50x-AGI-NEO-MTP-Q4_K_M.gguf
+      - filename: llama-cpp/mmproj/Qwen3.8-40B-Ultimate-Heretic-Uncn-Turbo-Brilli-50x-AGI-NEO-MTP-Q4_K_M/mmproj-F32.gguf
+        sha256: 05544a667cbc990f0659cd735eb66515b3d47fca7f25c0f904c8dda3ad4a86a9
+        uri: https://huggingface.co/DavidAU/Qwen3.8-40B-Ultimate-Heretic-Uncensored-Turbo-Brilliance-50x-AGI-NEO-GGUF/resolve/main/mmproj-F32.gguf
+    overrides:
+      backend: llama-cpp
+      function:
+        automatic_tool_parsing_fallback: true
+        grammar:
+          disable: true
+      known_usecases:
+        - chat
+      mmproj: llama-cpp/mmproj/Qwen3.8-40B-Ultimate-Heretic-Uncn-Turbo-Brilli-50x-AGI-NEO-MTP-Q4_K_M/mmproj-F32.gguf
+      options:
+        - use_jinja:true
+        - spec_type:draft-mtp
+        - spec_n_max:6
+        - spec_p_min:0.75
+      parameters:
+        min_p: 0
+        model: llama-cpp/models/Qwen3.8-40B-Ultimate-Heretic-Uncn-Turbo-Brilli-50x-AGI-NEO-MTP-Q4_K_M/Qwen3.8-40B-Ultimate-Heretic-Uncn-Turbo-Brilli-50x-AGI-NEO-MTP-Q4_K_M.gguf
+        presence_penalty: 1.5
+        repeat_penalty: 1
+        temperature: 0.7
+        top_k: 20
+        top_p: 0.8
+      template:
+        use_tokenizer_template: true
+- kind: model
+  id: gemma-4-31b-it-ara-heretic
+  name: gemma-4-31b-it-ara-heretic
+  version: 0.0.0-gallery.028c57a81890
+  description: |
+    # This is a decensored version of google/gemma-4-31B-it, made using Heretic v2.0.0
+
+    > [!TIP]
+    > **This model is reproducible!**
+    >
+    > See the README in the `reproduce` directory for more information.
+
+    ## Arbitrary-Rank Ablation (ARA) parameters
+
+    ## Performance
+
+    Hugging Face |
+    GitHub |
+    Launch Blog |
+    Documentation|
+    Technical Report
+
+    License: Apache 2.0 | Authors: Google DeepMind
+
+    Gemma is a family of open models built by Google DeepMind. Gemma 4 models are multimodal, handling text and image input (with audio supported on E2B, E4B, and 12B) and generating text output. This release includes open-weights models in both pre-trained and instruction-tuned variants. Gemma 4 features a context window of up to 256K tokens and maintains multilingual support in over 140 languages.
+
+    Featuring both Dense and Mixture-of-Experts (MoE) architectures, Gemma 4 is well-suited for tasks like text generation, coding, and reasoning. The models are available in five distinct sizes: **E2B**, **E4B**, **12B**, **26B A4B**, and **31B**. Their diverse sizes make them deployable in environments ranging from high-end phones to laptops and servers, democratizing access to state-of-the-art AI.
+
+    ...
+  license: apache-2.0
+  urls:
+    - https://huggingface.co/mradermacher/gemma-4-31B-it-ARA-heretic-GGUF
+  tags:
+    - llm
+    - gguf
+  icon: https://ai.google.dev/gemma/images/gemma4_banner.png
+  channel: gallery
+  policy:
+    requireSignature: false
+  schemaVersion: 1
+  model:
+    url: github:mudler/LocalAI/gallery/virtual.yaml@master
+    files:
+      - filename: llama-cpp/models/gemma-4-31B-it-ARA-heretic.Q4_K_M/gemma-4-31B-it-ARA-heretic.Q4_K_M.gguf
+        sha256: 305b953a3909ff806b2e9ffee6d8775074ad1eae413a3d1bcd2b09a7cd1ee353
+        uri: https://huggingface.co/mradermacher/gemma-4-31B-it-ARA-heretic-GGUF/resolve/main/gemma-4-31B-it-ARA-heretic.Q4_K_M.gguf
+      - filename: llama-cpp/mmproj/gemma-4-31B-it-ARA-heretic.Q4_K_M/gemma-4-31B-it-ARA-heretic.mmproj-f16.gguf
+        sha256: fff3ae7b364154cb835241ee5a436941bee24e982fe270fe9084c0eba7206310
+        uri: https://huggingface.co/mradermacher/gemma-4-31B-it-ARA-heretic-GGUF/resolve/main/gemma-4-31B-it-ARA-heretic.mmproj-f16.gguf
+    overrides:
+      backend: llama-cpp
+      function:
+        automatic_tool_parsing_fallback: true
+        grammar:
+          disable: true
+      known_usecases:
+        - chat
+      mmproj: llama-cpp/mmproj/gemma-4-31B-it-ARA-heretic.Q4_K_M/gemma-4-31B-it-ARA-heretic.mmproj-f16.gguf
+      options:
+        - use_jinja:true
+      parameters:
+        min_p: 0
+        model: llama-cpp/models/gemma-4-31B-it-ARA-heretic.Q4_K_M/gemma-4-31B-it-ARA-heretic.Q4_K_M.gguf
+        repeat_penalty: 1
+        temperature: 1
+        top_k: 64
+        top_p: 0.95
+      template:
+        use_tokenizer_template: true
+- kind: model
   id: olala-v1.0-mini-7a1b-q5-k-m
   name: olala-v1.0-mini-7a1b-q5-k-m
   version: 0.0.0-gallery.1f7ef0df3b15
@@ -104016,6 +104880,60 @@
         temperature: 0.8
         top_k: 40
         top_p: 0.9
+      template:
+        use_tokenizer_template: true
+- kind: model
+  id: ternary-bonsai-2.5-27b
+  name: ternary-bonsai-2.5-27b
+  version: 0.0.0-gallery.14d3d9ce09f5
+  description: |
+    # Qwen3.8-27B
+
+    > [!Note]
+    > This repository contains model weights and configuration files for the post-trained model in the Hugging Face Transformers format.
+    >
+    > These artifacts are compatible with Hugging Face Transformers, vLLM, SGLang, TokenSpeed, etc.
+
+    > [!Tip]
+    > For users seeking managed, scalable inference without infrastructure maintenance, the official Qwen API service is provided by Qwen Cloud.
+    > In particular, **Qwen3.8-27B** will be available as a hosted version with more production features, e.g., 1M context length by default, official built-in tools. For more information, please refer to the Qwen3.8-27B Overview. The service is coming soon. Stay tuned for updates.
+
+    Following the widespread community adoption of the Qwen3.5 and Qwen3.6 series, we are pleased to introduce Qwen3.8, the most capable generation in the Qwen open-model family to date.
+
+    ...
+  license: apache-2.0
+  urls:
+    - https://huggingface.co/prism-ml/Ternary-Bonsai-2.5-27B-GGUF
+  tags:
+    - llm
+    - gguf
+  icon: https://qianwen-res.oss-accelerate.aliyuncs.com/Qwen3.5/demo/CI_Demo/mathv-1327.jpg
+  channel: gallery
+  policy:
+    requireSignature: false
+  schemaVersion: 1
+  model:
+    url: github:mudler/LocalAI/gallery/virtual.yaml@master
+    files:
+      - filename: bonsai/models/ternary-bonsai-2.5-27b/Ternary-Bonsai-2.5-27B-Q2_0.gguf
+        sha256: 84496171ca79d4d33fb45612a2afd8303ec494baf916281023b7dc9cb3b3b9fa
+        uri: https://huggingface.co/prism-ml/Ternary-Bonsai-2.5-27B-GGUF/resolve/main/Ternary-Bonsai-2.5-27B-Q2_0.gguf
+      - filename: bonsai/mmproj/ternary-bonsai-2.5-27b/Ternary-Bonsai-2.5-27B-mmproj-BF16.gguf
+        sha256: e287342d92332fa3577ed1d42e921dac9370c08da58ba9337fa450f6cc76cfd7
+        uri: https://huggingface.co/prism-ml/Ternary-Bonsai-2.5-27B-GGUF/resolve/main/Ternary-Bonsai-2.5-27B-mmproj-BF16.gguf
+    overrides:
+      backend: bonsai
+      function:
+        automatic_tool_parsing_fallback: true
+        grammar:
+          disable: true
+      known_usecases:
+        - chat
+      mmproj: bonsai/mmproj/ternary-bonsai-2.5-27b/Ternary-Bonsai-2.5-27B-mmproj-BF16.gguf
+      options:
+        - use_jinja:true
+      parameters:
+        model: bonsai/models/ternary-bonsai-2.5-27b/Ternary-Bonsai-2.5-27B-Q2_0.gguf
       template:
         use_tokenizer_template: true
 - kind: model
@@ -107833,5 +108751,82 @@
         - chat
       parameters:
         model: colibri/inkling-colibri
+      template:
+        use_tokenizer_template: true
+- kind: model
+  id: inkling-2-mini-gsq-rco
+  name: inkling-2-mini-gsq-rco
+  version: 0.0.0-gallery.9f2c99e3c719
+  description: |
+    # Inkling 2 Mini
+
+    Playground |
+    Tinker Cookbook
+
+    ## 1. General Information
+
+    Inkling 2 Mini is a general-purpose multimodal model that accepts text and image inputs and generates text outputs. It is intended for use in English and other languages, and across multiple coding languages. The model is designed to be used by developers building AI-powered applications, including agentic and tool-use systems, coding assistants, chatbots, and retrieval-augmented generation systems, and is suitable for general-purpose conversational use, instruction-following, and other natural language and visual tasks. It is released with open weights to support research, fine-tuning and integration into third-party products by downstream developers.
+
+    **Languages:** English, general multilingual support
+
+    **Model provider:** Thinking Machines Lab, Inc.
+
+    **Date of release:** November 20, 2026
+
+    **License:** Apache 2.0
+
+    Model Acceptable Use Policy
+
+    ## 2. Getting Started
+
+    The weights are available for download through Hugging Face here.
+
+    Developers can also access the model using the Tinker fine-tuning platform, which provides API access.
+
+    ...
+  license: apache-2.0
+  urls:
+    - https://huggingface.co/ISTA-DASLab/Inkling-2-Mini-GSQ-RCO-GGUF
+  tags:
+    - llm
+    - gguf
+  icon: https://cdn-uploads.huggingface.co/production/uploads/630e8f0bf6f6d700f50ebd2e/AvmDwmrWRMnKjOWvmLieg.png
+  channel: gallery
+  policy:
+    requireSignature: false
+  schemaVersion: 1
+  model:
+    url: github:mudler/LocalAI/gallery/virtual.yaml@master
+    files:
+      - filename: llama-cpp/models/Inkling-2-Mini-GSQ-RCO-Q2_K_XL/Inkling-2-Mini-GSQ-RCO-Q2_K_XL.gguf
+        sha256: df264db473adf61660f1968726646a73599e295e882d6a120f675363bd8179e0
+        uri: https://huggingface.co/ISTA-DASLab/Inkling-2-Mini-GSQ-RCO-GGUF/resolve/main/Inkling-2-Mini-GSQ-RCO-Q2_K_XL.gguf
+      - filename: llama-cpp/mmproj/Inkling-2-Mini-GSQ-RCO-Q2_K_XL/mmproj-Inkling-2-Mini-BF16.gguf
+        sha256: 4f8608d079a581c585b502b456630d935066e2382c53aa4b2aef0a231505b4ba
+        uri: https://huggingface.co/ISTA-DASLab/Inkling-2-Mini-GSQ-RCO-GGUF/resolve/main/mmproj-Inkling-2-Mini-BF16.gguf
+      - filename: llama-cpp/models/Inkling-2-Mini-GSQ-RCO-Q2_K_XL/dspark-Inkling-2-Mini-Q8_0.gguf
+        sha256: 7cca0010feae71c25c8530b202e05fd9d1eae09f635ae4f5f31b9f20470e8c48
+        uri: https://huggingface.co/ISTA-DASLab/Inkling-2-Mini-GSQ-RCO-GGUF/resolve/main/dspark-Inkling-2-Mini-Q8_0.gguf
+    overrides:
+      backend: llama-cpp
+      draft_model: llama-cpp/models/Inkling-2-Mini-GSQ-RCO-Q2_K_XL/dspark-Inkling-2-Mini-Q8_0.gguf
+      function:
+        automatic_tool_parsing_fallback: true
+        grammar:
+          disable: true
+      known_usecases:
+        - chat
+      mmproj: llama-cpp/mmproj/Inkling-2-Mini-GSQ-RCO-Q2_K_XL/mmproj-Inkling-2-Mini-BF16.gguf
+      options:
+        - use_jinja:true
+        - spec_type:draft-dspark
+        - spec_n_max:3
+      parameters:
+        min_p: 0
+        model: llama-cpp/models/Inkling-2-Mini-GSQ-RCO-Q2_K_XL/Inkling-2-Mini-GSQ-RCO-Q2_K_XL.gguf
+        repeat_penalty: 1
+        temperature: 1
+        top_k: -1
+        top_p: 1
       template:
         use_tokenizer_template: true

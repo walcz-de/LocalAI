@@ -2,7 +2,8 @@
 import { useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import Icon from '../components/Icon'
-import { AppIcon } from '../components/addons/AddonBits'
+import { buttonClass } from '../components/ui/buttonClass'
+import { AddonGlyph } from '../components/addons/AddonBits'
 import { RegistryContext } from './registryContext'
 import { useAuth } from '../context/AuthContext'
 import { useSlotContributions } from './useAddonRegistry'
@@ -135,7 +136,7 @@ function ComposerButton({ items, props, label, busy, run }) {
       <button
         ref={buttonRef}
         type="button"
-        className="home-attach-btn"
+        className={buttonClass({ variant: 'ghost', size: 'sm', iconOnly: true, className: 'home-attach-btn ad-composer-btn' })}
         data-testid={direct ? "addon-action" : "addon-composer-menu"}
         data-addon-action={direct ? first.id : undefined}
         aria-haspopup={direct ? undefined : "menu"}
@@ -145,7 +146,7 @@ function ComposerButton({ items, props, label, busy, run }) {
         disabled={props.disabled === true || (direct && Boolean(busy))}
         onClick={() => direct ? run(first, props) : setExpanded(v => !v)}
       >
-        <AppIcon key={first.appIcon} src={first.appIcon} id={first.addonId} name={title} size={20} />
+        <AddonGlyph key={first.appGlyph} src={first.appGlyph} id={first.addonId} name={title} size={20} />
       </button>
       {open && (
         <div className="ad-menu__panel" role="menu" aria-label={openLabel} ref={panelRef} onKeyDown={onKeyDown}>

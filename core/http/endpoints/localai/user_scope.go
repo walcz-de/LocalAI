@@ -7,9 +7,9 @@ import (
 	"github.com/mudler/LocalAI/core/http/auth"
 )
 
-// getUserID returns the user ID that scopes per-user storage: the
-// authenticated user's ID, the root area (empty) for the legacy owner, and
-// empty when auth is not active (backward compat). See auth.GetStorageUserID.
+// getUserID extracts the scoped user ID from the request context.
+// Returns empty string when auth is not active (backward compat) and for the
+// legacy owner (LOCALAI_AUTH_LEGACY_OWNER), who keeps the root storage area.
 func getUserID(c echo.Context) string {
 	return auth.GetStorageUserID(c)
 }
