@@ -59,13 +59,36 @@ export function followName(name, oldAccount, newAccount) {
   return defaultName(newAccount)
 }
 
+// The write modes this page offers. "auto" (Allow all) is not one of them:
+// the write tool always waits for the person's confirmation on its card, so it
+// would promise what it cannot do, and no change to an assistant may run
+// without that confirmation.
+export const WRITE_MODES = ['off', 'propose']
+
+// The mode a new connection starts with: the strictest one that still lets a
+// confirmed change through. Each change waits for the person.
+export const DEFAULT_WRITE_MODE = 'propose'
+
+// The mode of a saved connection as this page shows it. A connection saved
+// before the add-on could write has none, which the host reads as off; one
+// that says auto shows, and saves, as propose.
+export function writeModeOf(mode) {
+  if (mode === 'propose' || mode === 'auto') return 'propose'
+  return 'off'
+}
+
 // The fields this page adds to a binding: its form values, the request body
 // they make, and whether they allow saving. One connection holds one account.
 // The key fields always start empty: the saved key is never shown, and typing
 // both replaces it.
-export const extraForm = (c) => ({ account_text: (c.resources || [])[0] || '', key_id: '', key_secret: '' })
+export const extraForm = (c) => ({
+  account_text: (c.resources || [])[0] || '',
+  key_id: '',
+  key_secret: '',
+  write_mode: c.id ? writeModeOf(c.write_mode) : DEFAULT_WRITE_MODE,
+})
 export const extraBody = (form) => {
   const a = normalizeAccount(form.account_text)
-  return { resources: a ? [a] : [] }
+  return { resources: a ? [a] : [], write_mode: WRITE_MODES.includes(form.write_mode) ? form.write_mode : 'off' }
 }
 export const extraValid = (form) => normalizeAccount(form.account_text) !== '' && !accountIssue(form.account_text) && !keyIssue(form)

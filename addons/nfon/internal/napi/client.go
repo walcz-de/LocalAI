@@ -18,11 +18,14 @@
 package napi
 
 import (
+	"bytes"
 	"context"
 	"crypto/hmac"
+	"crypto/md5"  // #nosec G501 -- NFON's signature scheme signs the hex MD5 of the body; it is not used for anything else.
 	"crypto/sha1" // #nosec G505 -- NFON's signature scheme is HMAC-SHA1; it is not used for anything else.
 	"crypto/tls"
 	"encoding/base64"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"io"
@@ -43,7 +46,7 @@ const BaseURL = "https://portal-api.nfon.net:8090"
 
 // Product is the name and version in the User-Agent NFON asks for:
 // "<productname>/<productversion> (<K-Account>)".
-const Product = "LocalAI-nfon-addon/0.1.3"
+const Product = "LocalAI-nfon-addon/0.1.4"
 
 // MaxBody bounds one answer read in memory.
 const MaxBody = 4 << 20
@@ -207,14 +210,41 @@ type Collection struct {
 // Get calls GET /api/customers/<account>/<path...> with the key and decodes
 // the answer into v.
 func (c *Client) Get(ctx context.Context, key Key, account string, path []string, v any) error {
-	acc, err := ParseAccount(account)
+	body, err := c.do(ctx, http.MethodGet, key, account, path, nil)
 	if err != nil {
 		return err
+	}
+	if json.Unmarshal(body, v) != nil {
+		return ErrUnavailable
+	}
+	return nil
+}
+
+// Put calls PUT /api/customers/<account>/<path...> with the key and the JSON
+// body, signed with its MD5 and content type as NFON documents it. The answer
+// body is not read into anything: the caller reads the item back to see what
+// NFON stores.
+func (c *Client) Put(ctx context.Context, key Key, account string, path []string, body []byte) error {
+	if len(body) == 0 || len(body) > MaxBody {
+		return ErrInvalid
+	}
+	_, err := c.do(ctx, http.MethodPut, key, account, path, body)
+	return err
+}
+
+// contentType is the type of every request; NFON's Postman collection sends it
+// even on a GET, and without it the portal answers 406.
+const contentType = "application/json"
+
+func (c *Client) do(ctx context.Context, method string, key Key, account string, path []string, payload []byte) ([]byte, error) {
+	acc, err := ParseAccount(account)
+	if err != nil {
+		return nil, err
 	}
 	elems := []string{"api", "customers", acc}
 	for _, s := range path {
 		if !validSegment(s) {
-			return ErrInvalid
+			return nil, ErrInvalid
 		}
 		elems = append(elems, s)
 	}
@@ -224,60 +254,68 @@ func (c *Client) Get(ctx context.Context, key Key, account string, path []string
 		u.Path = "/" + u.Path
 	}
 	if !strings.EqualFold(u.Host, c.base.Host) || u.Scheme != c.base.Scheme {
-		return ErrInvalid
+		return nil, ErrInvalid
 	}
 	if c.lockedOut(key.ID) {
-		return ErrLockedOut
+		return nil, ErrLockedOut
 	}
 	c.pace.Lock()
 	defer c.pace.Unlock()
 	if wait := Interval - c.now().Sub(c.last); !c.last.IsZero() && wait > 0 {
 		if err := c.sleep(ctx, wait); err != nil {
-			return err
+			return nil, err
 		}
 	}
 	// The lock-out may have started while this call waited for its turn.
 	if c.lockedOut(key.ID) {
-		return ErrLockedOut
+		return nil, ErrLockedOut
 	}
 	c.last = c.now()
 
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, u.String(), nil)
+	var reader io.Reader
+	if payload != nil {
+		reader = bytes.NewReader(payload)
+	}
+	req, err := http.NewRequestWithContext(ctx, method, u.String(), reader)
 	if err != nil {
-		return ErrInvalid
+		return nil, ErrInvalid
 	}
 	date := c.now().UTC().Format(http.TimeFormat)
-	// Sign exactly the path the request carries.
+	// Sign exactly the path the request carries. A request with a body signs
+	// the hex MD5 of the body and its content type as well.
 	resource := req.URL.EscapedPath()
-	req.Header.Set("Authorization", "NFON-API "+key.ID+":"+key.Sign(http.MethodGet, "", "", date, resource))
+	sum, ctype := "", ""
+	if payload != nil {
+		h := md5.Sum(payload) // #nosec G401 -- part of NFON's signature scheme.
+		sum, ctype = hex.EncodeToString(h[:]), contentType
+		req.Header.Set("Content-MD5", sum)
+	}
+	req.Header.Set("Authorization", "NFON-API "+key.ID+":"+key.Sign(method, sum, ctype, date, resource))
 	req.Header.Set("x-nfon-date", date)
 	req.Header.Set("User-Agent", Product+" ("+acc+")")
 	// The Postman collection of NFON sends both on every request; without
 	// them the portal answers 406.
 	req.Header.Set("Accept", "*/*")
-	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Content-Type", contentType)
 	resp, err := c.client().Do(req)
 	if err != nil {
-		return classify(ctx, err)
+		return nil, classify(ctx, err)
 	}
 	defer func() { _ = resp.Body.Close() }()
 	body, err := io.ReadAll(io.LimitReader(resp.Body, MaxBody+1))
 	if err != nil {
-		return ErrUnavailable
+		return nil, ErrUnavailable
 	}
 	if len(body) > MaxBody {
-		return ErrTooLarge
+		return nil, ErrTooLarge
 	}
 	if resp.StatusCode < 200 || resp.StatusCode > 299 {
 		if resp.StatusCode == http.StatusUnauthorized {
 			c.lock(key.ID)
 		}
-		return failure(resp.StatusCode, resp.Header)
+		return nil, failure(resp.StatusCode, resp.Header)
 	}
-	if json.Unmarshal(body, v) != nil {
-		return ErrUnavailable
-	}
-	return nil
+	return body, nil
 }
 
 func (c *Client) lockedOut(id string) bool {

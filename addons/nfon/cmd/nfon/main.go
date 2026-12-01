@@ -1,9 +1,11 @@
 // SPDX-License-Identifier: MIT
 
 // Command nfon is the executable of the NFON add-on. It reads the Nia
-// FrontDesk assistants of an NFON cloud PBX for the chats and the agents, with
-// an API key of the NFON Service Portal API that the host keeps for the person
-// and hands over with each call. The add-on stores no key and talks to no
+// FrontDesk assistants of an NFON cloud PBX for the chats and the agents, and
+// changes the knowledge, greeting or description of one when a person confirms
+// that change, with an API key of the NFON Service Portal API that the host
+// keeps for the person and hands over with each call. The journal of changes
+// lives in the data directory of the add-on. The add-on stores no key and talks to no
 // server but the NFON Service Portal API.
 package main
 
@@ -29,7 +31,7 @@ func (r runtime) Connector(ctx context.Context, req contract.ConnectorRequest) (
 }
 
 func main() {
-	os.Exit(protocol.Run(os.Args, func(protocol.Startup) contract.Runtime {
-		return runtime{Runtime: tools.New(napi.New())}
+	os.Exit(protocol.Run(os.Args, func(st protocol.Startup) contract.Runtime {
+		return runtime{Runtime: tools.New(napi.New()).WithDataDir(st.DataDir)}
 	}))
 }

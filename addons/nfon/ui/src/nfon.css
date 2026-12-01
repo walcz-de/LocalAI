@@ -3,3 +3,14 @@
 .nf-help .cn-help { max-width: 640px; }
 .nf-help details[open] { padding: var(--dk-space-3); border: 1px solid var(--color-border-subtle); border-radius: var(--r-md); }
 .nf-help ol { margin: var(--dk-space-2) 0; padding-left: var(--dk-space-5, 1.25rem); }
+.nf-prop__field { display: flex; flex-direction: column; gap: var(--dk-space-2); }
+.nf-prop__name { margin: 0; font-size: var(--fs-body); font-weight: var(--font-weight-semibold); }
+.nf-prop__counts { margin: 0; color: var(--color-text-secondary); font-size: var(--fs-small); font-variant-numeric: tabular-nums; }
+.nf-prop__counts--over { color: var(--dk-error-text, var(--color-text-secondary)); }
+.nf-prop__text { margin: var(--dk-space-2) 0 0; max-height: 16rem; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; font-size: var(--fs-small); }
+.nf-diff { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 1px; font-size: var(--fs-small); max-height: 20rem; overflow: auto; }
+.nf-diff li { display: grid; grid-template-columns: 1.25rem minmax(0, 1fr); padding: 0 var(--dk-space-2); border-radius: var(--r-sm); }
+.nf-diff__text { white-space: pre-wrap; overflow-wrap: anywhere; }
+.nf-diff__del { background: var(--dk-error-wash, var(--color-bg-secondary)); color: var(--dk-error-text, var(--color-text-primary)); }
+.nf-diff__add { background: var(--dk-ok-wash, var(--color-bg-secondary)); color: var(--dk-ok-text, var(--color-text-primary)); }
+.nf-diff__same { display: block !important; color: var(--color-text-muted); font-style: italic; }

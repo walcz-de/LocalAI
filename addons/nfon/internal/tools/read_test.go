@@ -92,7 +92,7 @@ func refused(err error) {
 }
 
 var _ = Describe("the manifest", func() {
-	It("is valid for the host, declares the key and the K-Account, and has read tools only", func() {
+	It("is valid for the host, declares the key and the K-Account, and keeps the read tools read tools", func() {
 		b, err := os.ReadFile("../../manifest.json")
 		Expect(err).NotTo(HaveOccurred())
 		m, err := contract.ParseManifest(b)
@@ -109,12 +109,21 @@ var _ = Describe("the manifest", func() {
 		for _, d := range m.Capabilities.ToolDefinitions {
 			Expect(string(d.InputSchema)).NotTo(MatchRegexp(`"required":\s*\[[^\]]*"account"`), d.Name)
 		}
+		reads := map[string]bool{}
+		for _, t := range tools.ReadTools() {
+			reads[t] = true
+		}
 		for _, d := range m.Capabilities.ToolDefinitions {
-			Expect(d.Kind).To(Equal(contract.ToolKindRead), d.Name)
 			// Deferred: a chat offers the tools through the tool search. Agents that look for every tool there found
 			// the typed ones only by luck (one chat in six called the tool by its short name through tool_call).
 			Expect(d.Deferred).To(BeTrue(), d.Name)
-			Expect(d.Description).To(ContainSubstring("text written by others"), d.Name)
+			if reads[d.Name] {
+				Expect(d.Kind).To(Equal(contract.ToolKindRead), d.Name)
+				Expect(d.Approval).To(BeEmpty(), d.Name)
+				Expect(d.Description).To(ContainSubstring("text written by others"), d.Name)
+			} else {
+				Expect(tools.WriteTools()).To(ContainElement(d.Name))
+			}
 		}
 	})
 

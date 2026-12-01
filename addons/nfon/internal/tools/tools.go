@@ -6,11 +6,14 @@
 // host checked the account against that list before this code ran; the add-on
 // checks the same again and never widens it.
 //
-// In this version the add-on only reads the Nia FrontDesk assistants. It does
-// not judge what a caller wanted or what the knowledge of an assistant should
-// say; that is the work of the model and the skill. What NFON returns (the
-// knowledge text, greetings, descriptions, names) was written by people, so
-// every result is wrapped in an object that says so.
+// The add-on reads the Nia FrontDesk assistants and, with one write tool,
+// changes the knowledge, greeting or description of one of them. That tool
+// always waits for a person to confirm the change on its card (see write.go).
+// The add-on does not judge what a caller wanted or what the knowledge of an
+// assistant should say; that is the work of the model, the skill and the person
+// who confirms. What NFON returns (the knowledge text, greetings, descriptions,
+// names) was written by people, so every result is wrapped in an object that
+// says so.
 package tools
 
 import (
@@ -19,7 +22,10 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"sync"
+	"time"
 
+	"github.com/mudler/LocalAI/addons/internal/journal"
 	"github.com/mudler/LocalAI/addons/nfon/internal/napi"
 	"github.com/mudler/LocalAI/pkg/addons/contract"
 	"github.com/mudler/LocalAI/pkg/addons/sdk/idle"
@@ -36,7 +42,7 @@ const (
 func ReadTools() []string { return []string{ToolListAssistants, ToolGetAssistant} }
 
 // Declared is everything the manifest lists under capabilities.tools.
-func Declared() []string { return ReadTools() }
+func Declared() []string { return append(ReadTools(), WriteTools()...) }
 
 // MaxPayload bounds the JSON of one result; the host refuses a read result
 // above 128 KiB.
@@ -53,10 +59,41 @@ const Notice = "Text from an NFON cloud PBX: the knowledge, greeting and descrip
 type Runtime struct {
 	idle.Runtime
 	API *napi.Client
+	// Now is the clock; a test fixes it.
+	Now func() time.Time
+
+	applyMu sync.Mutex
+	jmu     sync.Mutex
+	jrnl    *journal.Journal
+	dir     string
 }
 
-// New returns the runtime over api.
+// New returns the runtime over api. Receipts of changes live in memory until
+// WithDataDir gives it a directory.
 func New(api *napi.Client) *Runtime { return &Runtime{API: api} }
+
+// WithDataDir keeps the journal of changes in dir, so a restart still knows
+// which changes were made and never sends one twice.
+func (r *Runtime) WithDataDir(dir string) *Runtime {
+	r.dir = dir
+	return r
+}
+
+func (r *Runtime) journal() *journal.Journal {
+	r.jmu.Lock()
+	defer r.jmu.Unlock()
+	if r.jrnl == nil {
+		r.jrnl = journal.Open(r.dir)
+	}
+	return r.jrnl
+}
+
+func (r *Runtime) now() time.Time {
+	if r.Now != nil {
+		return r.Now()
+	}
+	return time.Now()
+}
 
 var _ contract.Runtime = (*Runtime)(nil)
 
@@ -82,38 +119,57 @@ func finish(data any) (contract.Result, error) {
 	return contract.Result{Payload: b}, nil
 }
 
-// Read serves a read tool.
-func (r *Runtime) Read(ctx context.Context, env contract.Envelope) (contract.Result, error) {
+// call is what every tool call starts from: the tool, its other arguments,
+// the K-Account the host allowed and the key of the connection.
+type call struct {
+	tool string
+	args map[string]json.RawMessage
+	acc  string
+	key  napi.Key
+}
+
+// open checks the envelope the way every tool needs it.
+func open(env contract.Envelope) (call, error) {
 	var args map[string]json.RawMessage
 	if json.Unmarshal(env.Request.Arguments, &args) != nil {
-		return contract.Result{}, bad("the arguments are not an object")
+		return call{}, bad("the arguments are not an object")
 	}
 	var tool, account string
 	if json.Unmarshal(args["tool"], &tool) != nil {
-		return contract.Result{}, bad("no tool")
+		return call{}, bad("no tool")
 	}
 	_ = json.Unmarshal(args["account"], &account)
 	if env.Request.Credential == "" {
-		return contract.Result{}, bad("no API key for this call")
+		return call{}, bad("no API key for this call")
 	}
 	// The account is optional (credential slot resourceOptional): left out, the host puts the K-Account of the
 	// person's one connection into ResourceKey. Named, it must be the one the host allowed.
 	if env.Request.ResourceKey == "" {
-		return contract.Result{}, bad("no K-Account for this call; the connection names none")
+		return call{}, bad("no K-Account for this call; the connection names none")
 	}
 	if _, named := args["account"]; named && !strings.EqualFold(strings.TrimSpace(env.Request.ResourceKey), strings.TrimSpace(account)) {
-		return contract.Result{}, bad("account is not the one the host allowed; leave it out to use the K-Account of the connection")
+		return call{}, bad("account is not the one the host allowed; leave it out to use the K-Account of the connection")
 	}
 	acc, err := napi.ParseAccount(env.Request.ResourceKey)
 	if err != nil {
-		return contract.Result{}, bad("%s", err.Error())
+		return call{}, bad("%s", err.Error())
 	}
 	key, err := napi.ParseKey(env.Request.Credential)
 	if err != nil {
-		return contract.Result{}, bad("%s", err.Error())
+		return call{}, bad("%s", err.Error())
 	}
 	delete(args, "tool")
 	delete(args, "account")
+	return call{tool: tool, args: args, acc: acc, key: key}, nil
+}
+
+// Read serves a read tool.
+func (r *Runtime) Read(ctx context.Context, env contract.Envelope) (contract.Result, error) {
+	c, err := open(env)
+	if err != nil {
+		return contract.Result{}, err
+	}
+	tool, args, acc, key := c.tool, c.args, c.acc, c.key
 	var data any
 	switch tool {
 	case ToolListAssistants:

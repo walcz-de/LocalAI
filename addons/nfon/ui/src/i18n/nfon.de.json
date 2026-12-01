@@ -1,7 +1,7 @@
 {
   "title": "NFON",
-  "intro": "Lassen Sie Ihre Agenten die Nia-FrontDesk-Assistenten Ihrer NFON-Cloud-Telefonanlage lesen: welche Assistenten es gibt, was sie wissen und wie sie Anrufer begrüßen.",
-  "limits": "Diese Verbindung liest nur. Sie beantwortet keine Nachrichten und kann keinen Assistenten ändern. Ein Agent nutzt NFON nur, wenn Sie ihn in einem Chat darum bitten. Das Add-on sendet höchstens eine Anfrage pro Sekunde an NFON.",
+  "intro": "Lassen Sie Ihre Agenten die Nia-FrontDesk-Assistenten Ihrer NFON-Cloud-Telefonanlage lesen: welche Assistenten es gibt, was sie wissen und wie sie Anrufer begrüßen. Sie können auch eine Änderung am Wissen, an der Begrüßung oder an der Beschreibung eines Assistenten vorschlagen; geändert wird erst, wenn Sie bestätigen.",
+  "limits": "Ein Agent nutzt NFON nur, wenn Sie ihn im Chat darum bitten. Jede Änderung an einem Assistenten wartet auf Ihre Bestätigung auf einer Karte, die den Text vorher und nachher zeigt; ein Lauf ohne Sie ändert nie etwas. Die Verbindung beantwortet keine Nachrichten. Das Add-on sendet höchstens eine Anfrage pro Sekunde an NFON.",
   "new": "Neue NFON-Verbindung",
   "edit": "NFON-Verbindung bearbeiten",
   "name": "Name",
@@ -48,5 +48,45 @@
     "step3": "Geben Sie den K-Account Ihrer Cloud-Telefonanlage ein, zum Beispiel KABCD.",
     "step4": "Prüfen Sie den Schlüssel sorgfältig, bevor Sie speichern. Speichern und der Test-Knopf senden ihn nicht an NFON; das erste Lesen eines Agenten tut es.",
     "lockout": "Lehnt NFON den Schlüssel ab, sendet das Add-on 15 Minuten lang nichts mehr damit, damit wiederholte Fehlanmeldungen Ihren Account nicht sperren. Korrigieren Sie den Schlüssel und fragen Sie nach dieser Zeit erneut."
+  },
+  "writeMode": {
+    "label": "Was der Agent in NFON ändern darf",
+    "hint": "Das Wissen, die Begrüßung und die Beschreibung eines Nia-FrontDesk-Assistenten. Sonst nichts: nicht Name, Stimme, Sprache oder Rufnummer.",
+    "off": "Nur lesen",
+    "propose": "Fragt Sie zuerst",
+    "line": {
+      "off": "Er kann nichts ändern.",
+      "propose": "Jede Änderung wartet auf Ihre Bestätigung."
+    },
+    "note": {
+      "off": "Änderungen sind aus: diese Verbindung liest nur.",
+      "propose": "Jede Änderung wartet in Ihren Freigaben, bis Sie sie auf ihrer Karte bestätigen. Die Karte zeigt den Text vorher und nachher und die Zeichen gegen das Limit. Keine Einstellung überspringt das, und ein Lauf ohne Sie kann nicht bestätigen."
+    },
+    "row": {
+      "off": "Nur lesen",
+      "propose": "Fragt Sie zuerst"
+    }
+  },
+  "approval": {
+    "title": "Telefonassistenten ändern",
+    "assistant": "Assistent",
+    "account": "K-Account",
+    "field": {
+      "knowledge": "Wissen",
+      "greeting": "Begrüßung",
+      "description": "Beschreibung"
+    },
+    "counts": "{{before}} → {{after}} von {{limit}} Zeichen",
+    "countsNew": "{{after}} von {{limit}} Zeichen",
+    "over": "Länger als die {{limit}} Zeichen, die NFON annimmt. Abbrechen: das Add-on würde es ablehnen.",
+    "changes": "Zeilen, die sich ändern",
+    "unchanged_one": "{{count}} unveränderte Zeile",
+    "unchanged_other": "{{count}} unveränderte Zeilen",
+    "removed": "Entfernt",
+    "added": "Hinzugefügt",
+    "cut": "Es ändern sich mehr Zeilen, als hier Platz haben. Öffnen Sie unten den ganzen neuen Text.",
+    "fullText": "Ganzer neuer Text",
+    "callers": "Anrufer hören den Assistenten gleich nach Ihrer Bestätigung aus diesem Text antworten. Prüfen Sie jede Zeile; vor Ihrer Bestätigung wird nichts an NFON geschrieben.",
+    "sources": "Der alte Text und die Namen sind aus NFON gelesen; der neue Text kommt aus dem Chat."
   }
 }

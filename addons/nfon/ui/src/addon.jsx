@@ -5,6 +5,7 @@ import { registerLocales } from '../../../internal/host-compat/src/i18n.js'
 import ConnectorPage from '../../../internal/connector-ui/src/ConnectorPage'
 import { connectorsApi } from '../../../internal/connector-ui/src/api'
 import { Field, TextInput } from '../../../internal/connector-ui/src/controls'
+import { WriteModeChip, WriteModeField } from '../../../internal/connector-ui/src/addonparts'
 import en from './i18n/nfon.en.json'
 import it from './i18n/nfon.it.json'
 import es from './i18n/nfon.es.json'
@@ -16,7 +17,8 @@ import ko from './i18n/nfon.ko.json'
 import tr from './i18n/nfon.tr.json'
 import pt from './i18n/nfon.pt-BR.json'
 import bn from './i18n/nfon.bn.json'
-import { accountIssue, extraBody, extraForm, extraValid, followName, keyIssue, normalizeAccount, tokenOf } from './fields'
+import { accountIssue, extraBody, extraForm, extraValid, followName, keyIssue, normalizeAccount, tokenOf, WRITE_MODES, writeModeOf } from './fields'
+import ProposalCard from './ProposalCard'
 import './nfon.css'
 
 // The words of the page, in every language of the web UI; a key a language lacks reads in English.
@@ -48,19 +50,24 @@ function NfonKey({ form, setForm, t }) {
   )
 }
 
-// The K-Account of this connection. The host refuses any other account
-// before the add-on is called.
+// The K-Account of this connection, and whether the agent may propose
+// changes. The host refuses any other account before the add-on is called.
+// The write mode offers read only and "asks first"; a change always waits for
+// the person's confirmation on its card, whatever is chosen here.
 function NfonFields({ form, setForm, t }) {
   const issue = accountIssue(form.account_text)
   const change = (text) => setForm({ ...form, account_text: text, name: followName(form.name, form.account_text, text) })
   return (
-    <Field label={t('account')} hint={t('accountHelp')} error={issue ? t(issue) : undefined}>
-      {(p) => (
-        <TextInput {...p} mono autoComplete="off" spellCheck={false} data-testid="nfon-account" value={form.account_text || ''}
-          placeholder="KABCD" required onChange={(e) => change(e.target.value)}
-          onBlur={() => setForm({ ...form, account_text: normalizeAccount(form.account_text) })} />
-      )}
-    </Field>
+    <>
+      <Field label={t('account')} hint={t('accountHelp')} error={issue ? t(issue) : undefined}>
+        {(p) => (
+          <TextInput {...p} mono autoComplete="off" spellCheck={false} data-testid="nfon-account" value={form.account_text || ''}
+            placeholder="KABCD" required onChange={(e) => change(e.target.value)}
+            onBlur={() => setForm({ ...form, account_text: normalizeAccount(form.account_text) })} />
+        )}
+      </Field>
+      <WriteModeField ns="nfon" form={form} setForm={setForm} t={t} modes={WRITE_MODES} modeOf={writeModeOf} />
+    </>
   )
 }
 
@@ -93,7 +100,12 @@ function Help({ t }) {
 
 function RowInfo({ c, t }) {
   const accounts = c.resources || []
-  return <span className="cn-muted" data-testid="nfon-row-account">{accounts.length === 0 ? t('noAccount') : t('accountOf', { account: accounts[0] })}</span>
+  return (
+    <>
+      <span className="cn-muted" data-testid="nfon-row-account">{accounts.length === 0 ? t('noAccount') : t('accountOf', { account: accounts[0] })}</span>
+      <span><WriteModeChip ns="nfon" mode={writeModeOf(c.write_mode)} t={t} /></span>
+    </>
+  )
 }
 
 // No testExtra: the host's Test only checks that the key is written as
@@ -110,5 +122,5 @@ export function createNfon() {
       </RouteProvider>
     )
   }
-  return { Component, components: {}, chatActions: [], dispose() {} }
+  return { Component, components: { ProposalCard }, chatActions: [], dispose() {} }
 }

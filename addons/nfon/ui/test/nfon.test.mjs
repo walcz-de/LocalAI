@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
-import { ACCOUNT_PATTERN, accountIssue, defaultName, extraBody, extraForm, extraValid, followName, keyIssue, MAX_KEY_BYTES, normalizeAccount, tokenOf } from '../src/fields.js'
+import { ACCOUNT_PATTERN, accountIssue, DEFAULT_WRITE_MODE, defaultName, extraBody, extraForm, extraValid, followName, keyIssue, MAX_KEY_BYTES, normalizeAccount, tokenOf, WRITE_MODES, writeModeOf } from '../src/fields.js'
 import { canSave, connectorPayload, emptyConnector } from '../../../internal/connector-ui/src/connector.js'
 import en from '../src/i18n/nfon.en.json' with { type: 'json' }
 import de from '../src/i18n/nfon.de.json' with { type: 'json' }
@@ -61,6 +61,7 @@ test('nfon: one half of the key is refused; nothing typed on an edit keeps the s
   const body = connectorPayload(form, 'nfon', tokenOf(form), { enabled: false, accept_any: false, ...extraBody(form) })
   assert.equal('token' in body, false)
   assert.deepEqual(body.resources, ['KABCD'])
+  assert.equal(body.write_mode, 'off', 'a connection saved before 0.1.4 stays read only until the person changes it')
   assert.equal(canSave(form, false, false, null, true), true, 'an edit saves without a typed key')
   // Counter-check: a new connection without a key cannot be saved.
   assert.equal(canSave({ ...form, id: '' }, false, false, null, true), false)
@@ -77,11 +78,11 @@ test('nfon: the request carries the token and one account, never the key fields;
   assert.equal('key_id' in body || 'key_secret' in body || 'account_text' in body, false)
   assert.equal(canSave(form, false, Boolean(tokenOf(form)), null, true), true)
   // Round trip: the saved binding gives the form back, with empty key fields.
-  const back = extraForm({ resources: body.resources })
-  assert.deepEqual(back, { account_text: 'KFBFC', key_id: '', key_secret: '' })
-  assert.deepEqual(extraBody(back), { resources: ['KFBFC'] })
-  assert.deepEqual(extraForm({}), { account_text: '', key_id: '', key_secret: '' })
-  assert.deepEqual(extraBody({ account_text: '  ' }), { resources: [] })
+  const back = extraForm({ id: 'b1', resources: body.resources, write_mode: body.write_mode })
+  assert.deepEqual(back, { account_text: 'KFBFC', key_id: '', key_secret: '', write_mode: 'propose' })
+  assert.deepEqual(extraBody(back), { resources: ['KFBFC'], write_mode: 'propose' })
+  assert.deepEqual(extraForm({}), { account_text: '', key_id: '', key_secret: '', write_mode: 'propose' })
+  assert.deepEqual(extraBody({ account_text: '  ' }), { resources: [], write_mode: 'off' })
   assert.equal(extraValid({ account_text: '' }), false)
   assert.equal(extraValid({ account_text: 'XABCD' }), false)
 })
@@ -102,10 +103,33 @@ test('nfon: every word the page asks for exists, in English and in German', () =
   }
   for (const key of ['title', 'step1', 'step2', 'step3', 'step4', 'lockout']) assert.ok(en.setup[key] && de.setup[key], key)
   // The help says what the person must know before saving.
-  assert.match(en.limits, /only reads/)
+  assert.match(en.limits, /a run without you never changes anything/)
   assert.match(en.limits, /one request per second/)
   assert.match(en.setup.lockout, /15 minutes/)
   assert.match(de.setup.lockout, /15 Minuten/)
   assert.match(en.testOk, /NFON was not asked/)
   assert.notEqual(de.intro, en.intro, 'German is translated, not a copy of English')
+})
+
+test('nfon: a new connection asks first, and no mode lets a change run without the card', () => {
+  // The operator's rule: the strictest mode that still lets a confirmed change through, never an automatic one.
+  assert.equal(DEFAULT_WRITE_MODE, 'propose')
+  assert.equal(extraForm({}).write_mode, 'propose')
+  assert.deepEqual(WRITE_MODES, ['off', 'propose'])
+  assert.equal(WRITE_MODES.includes('auto'), false, 'Allow all is not offered')
+  // A saved auto (set elsewhere) shows and saves as propose; nothing ever sends auto.
+  assert.equal(writeModeOf('auto'), 'propose')
+  assert.equal(extraBody({ account_text: 'KABCD', write_mode: 'auto' }).write_mode, 'off')
+  assert.equal(extraBody({ ...extraForm({ id: 'b1', resources: ['KABCD'], write_mode: 'auto' }) }).write_mode, 'propose')
+  // Counter-check: off stays off, and an unknown or missing mode on a saved connection is off.
+  assert.equal(writeModeOf('off'), 'off')
+  assert.equal(writeModeOf(undefined), 'off')
+  assert.equal(writeModeOf('everything'), 'off')
+  assert.equal(extraForm({ id: 'b1', resources: ['KABCD'] }).write_mode, 'off')
+  for (const m of WRITE_MODES) {
+    assert.ok(en.writeMode[m] && de.writeMode[m] && en.writeMode.line[m] && en.writeMode.note[m] && en.writeMode.row[m], m)
+  }
+  assert.equal(de.writeMode.propose, 'Fragt Sie zuerst')
+  assert.match(en.writeMode.note.propose, /no setting that skips/)
+  assert.match(en.limits, /waits for your confirmation/)
 })

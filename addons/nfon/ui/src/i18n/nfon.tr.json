@@ -1,7 +1,7 @@
 {
   "title": "NFON",
-  "intro": "Let your agents read the Nia FrontDesk assistants of your NFON cloud PBX: which assistants exist, what they know, and how they greet callers.",
-  "limits": "This connection only reads. It does not answer messages and cannot change an assistant. An agent uses NFON only when you ask it in a chat. The add-on sends at most one request per second to NFON.",
+  "intro": "Let your agents read the Nia FrontDesk assistants of your NFON cloud PBX: which assistants exist, what they know, and how they greet callers. They can also propose a change to what an assistant knows, its greeting or its description; nothing changes until you confirm it.",
+  "limits": "An agent uses NFON only when you ask it in a chat. Every change to an assistant waits for your confirmation on a card that shows the text before and after; a run without you never changes anything. The connection does not answer messages. The add-on sends at most one request per second to NFON.",
   "new": "New NFON connection",
   "edit": "Edit NFON connection",
   "name": "Name",
@@ -48,5 +48,45 @@
     "step3": "Enter the K-Account of your cloud PBX, for example KABCD.",
     "step4": "Check the key carefully before you save. Saving and the Test button do not send it to NFON; the first read of an agent does.",
     "lockout": "If NFON refuses the key, the add-on sends nothing with it for 15 minutes, so repeated failed logins cannot lock your account. Fix the key, then ask again after that time."
+  },
+  "writeMode": {
+    "label": "What the agent may change in NFON",
+    "hint": "The knowledge, the greeting and the description of a Nia FrontDesk assistant. Nothing else: not its name, voice, language or phone number.",
+    "off": "Read only",
+    "propose": "Asks you first",
+    "line": {
+      "off": "It cannot change anything.",
+      "propose": "Each change waits for your confirmation."
+    },
+    "note": {
+      "off": "Changes are off: this connection only reads.",
+      "propose": "Each change waits in your approvals until you confirm it on its card, which shows the text before and after and the characters against the limit. There is no setting that skips this, and a run without you cannot confirm."
+    },
+    "row": {
+      "off": "Read only",
+      "propose": "Asks you first"
+    }
+  },
+  "approval": {
+    "title": "Change a phone assistant",
+    "assistant": "Assistant",
+    "account": "K-Account",
+    "field": {
+      "knowledge": "Knowledge",
+      "greeting": "Greeting",
+      "description": "Description"
+    },
+    "counts": "{{before}} → {{after}} of {{limit}} characters",
+    "countsNew": "{{after}} of {{limit}} characters",
+    "over": "Longer than the {{limit}} characters NFON takes. Cancel: the add-on would refuse it.",
+    "changes": "Lines that change",
+    "unchanged_one": "{{count}} unchanged line",
+    "unchanged_other": "{{count}} unchanged lines",
+    "removed": "Removed",
+    "added": "Added",
+    "cut": "More lines change than fit here. Open the whole new text below.",
+    "fullText": "Whole new text",
+    "callers": "Callers hear the assistant answer from this text right after you confirm. Check every line; nothing is written to NFON before you confirm.",
+    "sources": "The old text and the names are read from NFON; the new text comes from the chat."
   }
 }
