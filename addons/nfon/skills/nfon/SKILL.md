@@ -5,7 +5,7 @@ description: Use when the user asks about the Nia FrontDesk AI phone assistants 
 
 # NFON Nia FrontDesk
 
-The NFON tools read the Nia FrontDesk assistants of one NFON cloud PBX with the API key of the connection. Each call names the K-Account in `account`. Copy it exactly from the connection the user enabled.
+The NFON tools read the Nia FrontDesk assistants of one NFON cloud PBX with the API key of the connection. Leave `account` out: the host uses the K-Account of the connection. Only if the user has several NFON connections, name the K-Account of the one they mean.
 
 This version only reads. It cannot change the knowledge, the greeting or any other setting of an assistant, and it cannot read call transcripts yet. Do not offer any of that; tell the user to change it in the NFON admin portal.
 

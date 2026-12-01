@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "id": "nfon",
-  "version": "0.1.2",
+  "version": "0.1.3",
   "executable": "nfon",
   "os": "linux",
   "arch": "amd64",
@@ -39,12 +39,9 @@
             "account": {
               "type": "string",
               "maxLength": 20,
-              "description": "The K-Account of the NFON cloud PBX exactly as listed on the connection (for example KABCD). Copy it from the connection; any other account is refused."
+              "description": "Leave it out: the host uses the K-Account of the connection. With several NFON connections, name one of their K-Accounts (for example KABCD); any other is refused."
             }
           },
-          "required": [
-            "account"
-          ],
           "additionalProperties": false
         }
       },
@@ -59,7 +56,7 @@
             "account": {
               "type": "string",
               "maxLength": 20,
-              "description": "The K-Account of the NFON cloud PBX exactly as listed on the connection (for example KABCD). Copy it from the connection; any other account is refused."
+              "description": "Leave it out: the host uses the K-Account of the connection. With several NFON connections, name one of their K-Accounts (for example KABCD); any other is refused."
             },
             "id": {
               "type": "string",
@@ -68,10 +65,7 @@
               "description": "The id of the assistant, as id in the result of list-frontdesk-assistants."
             }
           },
-          "required": [
-            "account",
-            "id"
-          ],
+          "required": ["id"],
           "additionalProperties": false
         }
       }
@@ -87,7 +81,8 @@
         "title": "NFON Service Portal API key (KeyID:Secret)",
         "kind": "token",
         "resourceArgument": "account",
-        "resourceLabel": "K-Account"
+        "resourceLabel": "K-Account",
+        "resourceOptional": true
       }
     ],
     "connector": {

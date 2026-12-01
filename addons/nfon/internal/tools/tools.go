@@ -96,8 +96,13 @@ func (r *Runtime) Read(ctx context.Context, env contract.Envelope) (contract.Res
 	if env.Request.Credential == "" {
 		return contract.Result{}, bad("no API key for this call")
 	}
-	if env.Request.ResourceKey == "" || !strings.EqualFold(strings.TrimSpace(env.Request.ResourceKey), strings.TrimSpace(account)) {
-		return contract.Result{}, bad("account is not the one the host allowed; copy the K-Account from the connection")
+	// The account is optional (credential slot resourceOptional): left out, the host puts the K-Account of the
+	// person's one connection into ResourceKey. Named, it must be the one the host allowed.
+	if env.Request.ResourceKey == "" {
+		return contract.Result{}, bad("no K-Account for this call; the connection names none")
+	}
+	if _, named := args["account"]; named && !strings.EqualFold(strings.TrimSpace(env.Request.ResourceKey), strings.TrimSpace(account)) {
+		return contract.Result{}, bad("account is not the one the host allowed; leave it out to use the K-Account of the connection")
 	}
 	acc, err := napi.ParseAccount(env.Request.ResourceKey)
 	if err != nil {

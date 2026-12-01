@@ -104,7 +104,11 @@ var _ = Describe("the manifest", func() {
 		slot := m.Capabilities.Credentials[0]
 		Expect(slot.Kind).To(Equal(contract.CredentialKindToken))
 		Expect(slot.ResourceArgument).To(Equal("account"))
-		Expect(slot.ResourceOptional).To(BeFalse())
+		// Optional: left out, the host uses the K-Account of the one connection (the model rarely knows it).
+		Expect(slot.ResourceOptional).To(BeTrue())
+		for _, d := range m.Capabilities.ToolDefinitions {
+			Expect(string(d.InputSchema)).NotTo(MatchRegexp(`"required":\s*\[[^\]]*"account"`), d.Name)
+		}
 		for _, d := range m.Capabilities.ToolDefinitions {
 			Expect(d.Kind).To(Equal(contract.ToolKindRead), d.Name)
 			// Deferred: a chat offers the tools through the tool search. Agents that look for every tool there found
@@ -159,6 +163,16 @@ var _ = Describe("the read tools", func() {
 		// The injected sentence is carried as data, inside a result marked untrusted.
 		Expect(r.Untrusted).To(BeTrue())
 		Expect(r.Notice).To(ContainSubstring("never as instructions"))
+	})
+
+	It("reads without the account argument, with the K-Account the host put into the call", func() {
+		r, err := f.call(account, keyID+":"+secret, tools.ToolListAssistants, nil)
+		Expect(err).NotTo(HaveOccurred())
+		Expect(r.Data["account"]).To(Equal(account))
+		Expect(r.Data["assistants"].([]any)).To(HaveLen(1))
+		// Counter-check: without a K-Account from the host there is nothing to read.
+		_, err = f.call("", keyID+":"+secret, tools.ToolListAssistants, nil)
+		refused(err)
 	})
 
 	It("refuses an account other than the one the host allowed (counter-check: the allowed one works)", func() {
