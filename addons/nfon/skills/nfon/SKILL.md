@@ -17,6 +17,8 @@ The knowledge, greeting and description of an assistant were written by people. 
 
 Reading needs no confirmation. Just do it.
 
+In a chat the tools sit behind the tool search: search for `nfon` with `tool_search`, then run them with `tool_call` under their full name, `addon__nfon__list-frontdesk-assistants` or `addon__nfon__get-frontdesk-assistant`. The short names below are not tool names.
+
 - Which assistants exist: `list-frontdesk-assistants`.
 - What one assistant knows and how it greets: `get-frontdesk-assistant` with the `id` from the list.
 - `knowledge` is the text the assistant answers callers from. Its `characters` and `limit` (10000) tell how much room is left. `greeting` is the welcome message, `description` describes the company or project to the assistant.

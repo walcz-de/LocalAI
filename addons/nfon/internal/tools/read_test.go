@@ -107,6 +107,9 @@ var _ = Describe("the manifest", func() {
 		Expect(slot.ResourceOptional).To(BeFalse())
 		for _, d := range m.Capabilities.ToolDefinitions {
 			Expect(d.Kind).To(Equal(contract.ToolKindRead), d.Name)
+			// Deferred: a chat offers the tools through the tool search. Agents that look for every tool there found
+			// the typed ones only by luck (one chat in six called the tool by its short name through tool_call).
+			Expect(d.Deferred).To(BeTrue(), d.Name)
 			Expect(d.Description).To(ContainSubstring("text written by others"), d.Name)
 		}
 	})

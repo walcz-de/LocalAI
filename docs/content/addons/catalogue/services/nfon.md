@@ -14,6 +14,7 @@ Chats and saved agents can read the Nia FrontDesk assistants of an NFON cloud PB
 |---|---|
 | What it adds | A list of the Nia FrontDesk assistants of a K-Account, and for one assistant its knowledge (with its length and the limit of 10000 characters), greeting, description, language and voice. It only reads: it cannot change an assistant or read call transcripts yet. |
 | Rate | NFON documents no rate limit, so the add-on sends at most one request per second, never retries on its own, hands a stated limit (429, or 503 with Retry-After) back with its wait, and after NFON refused the key sends nothing with it for 15 minutes, so a wrong key cannot lock the account. |
+| In a chat | Both tools sit behind the tool search (`deferred`): the model finds them with `tool_search` (for example `nfon`) and runs them with `tool_call` under their full names, `addon__nfon__list-frontdesk-assistants` and `addon__nfon__get-frontdesk-assistant`. |
 | Needs | A connection with an API key of the NFON Service Portal API, written `KeyID:Secret`, and the K-Account. NFON issues the key on request. |
 | Install | Not in the official library. Build the zip with `make addons-zip ADDON=nfon ADDON_LOCAL_CHECK=1` and install it from the file. |
 

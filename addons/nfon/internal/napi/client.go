@@ -43,7 +43,7 @@ const BaseURL = "https://portal-api.nfon.net:8090"
 
 // Product is the name and version in the User-Agent NFON asks for:
 // "<productname>/<productversion> (<K-Account>)".
-const Product = "LocalAI-nfon-addon/0.1.1"
+const Product = "LocalAI-nfon-addon/0.1.2"
 
 // MaxBody bounds one answer read in memory.
 const MaxBody = 4 << 20
