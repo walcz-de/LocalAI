@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"crypto/subtle"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"math"
@@ -76,6 +77,11 @@ type BackendNode struct {
 	CPULogicalCores uint64  `gorm:"column:cpu_logical_cores;default:0" json:"cpu_logical_cores"`
 	CPUUsagePercent float64 `gorm:"column:cpu_usage_percent;default:0" json:"cpu_usage_percent"`
 	CPULoad1        float64 `gorm:"column:cpu_load_1;default:0" json:"cpu_load_1"`
+
+	// DefaultThreads is the thread count the worker would use for a model
+	// that sets none: its physical cores, capped by its CPU limit. 0 for a
+	// worker that does not report it.
+	DefaultThreads int `gorm:"column:default_threads;default:0" json:"default_threads,omitempty"`
 	// TotalDisk / AvailableDisk describe the filesystem that BACKS THE WORKER'S
 	// MODELS DIRECTORY, not the root filesystem: staged weights are written
 	// there, so that is the only mount whose free space decides whether a
@@ -254,9 +260,13 @@ type NodeModel struct {
 	LoadGeneration string `gorm:"column:load_generation;size:36;not null;default:''" json:"-"`
 	// SizeBytes is the memory estimate the replica was placed with, for the
 	// largest-first eviction order (size_aware_eviction). 0 when unknown.
-	SizeBytes uint64    `gorm:"column:size_bytes;default:0" json:"size_bytes,omitempty"`
-	CreatedAt time.Time `json:"created_at"`
-	UpdatedAt time.Time `json:"updated_at"`
+	SizeBytes uint64 `gorm:"column:size_bytes;default:0" json:"size_bytes,omitempty"`
+	// MemoryFit is what the backend's memory fit decided for this replica's
+	// load (the "memory_fit" object of the LoadModel result, JSON). Empty
+	// when the backend sent none. Written once the replica is loaded.
+	MemoryFit json.RawMessage `gorm:"column:memory_fit;type:bytea" json:"memory_fit,omitempty"`
+	CreatedAt time.Time       `json:"created_at"`
+	UpdatedAt time.Time       `json:"updated_at"`
 }
 
 // ModelLoadInfo is per-model load metadata kept independently of NodeModel rows
@@ -433,6 +443,23 @@ type NodeWithExtras struct {
 	// still on it: they serve until a replacement loads elsewhere, the model no
 	// longer needs them, or the drain deadline passes. Zero on any other node.
 	LeavingReplicas int `json:"leaving_replicas,omitempty"`
+	// MemoryEviction is whether the scheduler may unload idle models on the
+	// node for a model with an advisory size estimate, and where that value
+	// comes from (see NodePolicy).
+	MemoryEviction NodeMemoryEviction `json:"distributed_memory_eviction"`
+}
+
+// NodeMemoryEviction is the distributed_memory_eviction value in force on a
+// node: one value, and its source (override, worker or cluster).
+type NodeMemoryEviction struct {
+	Allowed bool   `json:"allowed"`
+	Source  string `json:"source"`
+}
+
+// memoryEvictionOf is the NodeMemoryEviction of n.
+func (r *NodeRegistry) memoryEvictionOf(n *BackendNode) NodeMemoryEviction {
+	p := r.NodePolicy(n)
+	return NodeMemoryEviction{Allowed: p.DistributedMemoryEviction, Source: p.Sources["distributed_memory_eviction"]}
 }
 
 // leavingReplicas is the LeavingReplicas of a node with loaded replicas.
@@ -521,6 +548,21 @@ type ModelLoadJob struct {
 	// forward with every heartbeat. A running job whose lease is missing or in
 	// the past has no live owner.
 	LeaseUntil *time.Time `json:"-"`
+	// PhaseStartedAt is when the running phase (State) started. Each phase has
+	// its own budget and its clock restarts on every transition. Nil on rows an
+	// older binary wrote.
+	PhaseStartedAt *time.Time `json:"phase_started_at,omitempty"`
+	// PhaseBudgetSeconds is how long the running phase may go without
+	// progress before the load fails. Zero when unknown.
+	PhaseBudgetSeconds int64 `gorm:"not null;default:0" json:"phase_budget_seconds,omitempty"`
+	// WeightsRead is the worker's hint that the backend read its weights from
+	// storage and stopped reading: it is initializing. Informational only; it
+	// never extends a deadline.
+	WeightsRead bool `gorm:"not null;default:false" json:"weights_read,omitempty"`
+	// LoadProgress is the backend's own load progress in percent, for a
+	// backend that reports it (the LoadProgress RPC). Nil when it reports
+	// none. An advance extends the loading phase.
+	LoadProgress *float64 `json:"load_progress,omitempty"`
 	// LegacyWorker is true when the load runs on a worker that cannot name
 	// operations. Its stop is by exact address, and its hold is the load
 	// deadline.
@@ -1629,6 +1671,7 @@ func (r *NodeRegistry) GetWithExtras(ctx context.Context, nodeID string) (*NodeW
 		Labels:          labels,
 		LoadHistory:     r.loadHist.snapshot(nodeID),
 		LeavingReplicas: leavingReplicas(node.Status, int(modelCount)),
+		MemoryEviction:  r.memoryEvictionOf(node),
 	}, nil
 }
 
@@ -3223,6 +3266,7 @@ func (r *NodeRegistry) ListWithExtras(ctx context.Context) ([]NodeWithExtras, er
 			Labels:          labelsMap[n.ID],
 			LoadHistory:     r.loadHist.snapshot(n.ID),
 			LeavingReplicas: leavingReplicas(n.Status, countMap[n.ID]),
+			MemoryEviction:  r.memoryEvictionOf(&nodes[i]),
 		}
 	}
 	return result, nil

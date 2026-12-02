@@ -195,6 +195,13 @@ if(LLAMA_GRPC_BUILD_TESTS)
     target_compile_features(slot_cache_test PRIVATE cxx_std_17)
     add_test(NAME slot_cache_test COMMAND slot_cache_test)
 
+    # Load progress tracker of the LoadProgress RPC (standard library only).
+    add_executable(load_progress_test load_progress_test.cpp load_progress.h)
+    target_include_directories(load_progress_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+    target_link_libraries(load_progress_test PRIVATE Threads::Threads)
+    target_compile_features(load_progress_test PRIVATE cxx_std_17)
+    add_test(NAME load_progress_test COMMAND load_progress_test)
+
     add_executable(model_load_error_test model_load_error_test.cpp model_load_error.h)
     target_include_directories(model_load_error_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
     target_compile_features(model_load_error_test PRIVATE cxx_std_17)
@@ -205,6 +212,13 @@ if(LLAMA_GRPC_BUILD_TESTS)
     target_include_directories(stream_peer_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
     target_compile_features(stream_peer_test PRIVATE cxx_std_17)
     add_test(NAME stream_peer_test COMMAND stream_peer_test)
+
+    # The memory fit report and the gpu_layers mapping (nlohmann/json only).
+    add_executable(fit_report_test fit_report_test.cpp fit_report.h)
+    target_include_directories(fit_report_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+    target_link_libraries(fit_report_test PRIVATE ${_LLAMA_COMMON_TARGET}) # vendored nlohmann/json
+    target_compile_features(fit_report_test PRIVATE cxx_std_17)
+    add_test(NAME fit_report_test COMMAND fit_report_test)
 
     # Conversation logic of AudioToAudioStream (nlohmann/json only).
     add_executable(realtime_session_test realtime_session_test.cpp realtime_session.h)
@@ -220,6 +234,14 @@ if(LLAMA_GRPC_BUILD_TESTS)
         target_link_libraries(realtime_chat_check PRIVATE ${_LLAMA_COMMON_TARGET})
         target_compile_features(realtime_chat_check PRIVATE cxx_std_17)
         add_test(NAME realtime_chat_check COMMAND realtime_chat_check "${CMAKE_SOURCE_DIR}/models/templates/LFM3.jinja")
+    endif()
+
+    # patches/0011: with thinking off, Gemma 4 closes the thought channel after a tool result.
+    if(EXISTS "${CMAKE_SOURCE_DIR}/models/templates/google-gemma-4-31B-it.jinja")
+        add_executable(gemma4_thinking_check gemma4_thinking_check.cpp)
+        target_link_libraries(gemma4_thinking_check PRIVATE ${_LLAMA_COMMON_TARGET})
+        target_compile_features(gemma4_thinking_check PRIVATE cxx_std_17)
+        add_test(NAME gemma4_thinking_check COMMAND gemma4_thinking_check "${CMAKE_SOURCE_DIR}/models/templates/google-gemma-4-31B-it.jinja")
     endif()
 
     # patches/0008: the tool grammar of every chat template of the tree, translated to llguidance,

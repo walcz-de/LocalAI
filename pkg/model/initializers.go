@@ -138,7 +138,9 @@ func (ml *ModelLoader) grpcModel(backend string, o *Options) func(string, string
 // concurrent loads before invoking the grpcModel closure. uri is the
 // resolved external-backend runtime (empty when the backend isn't
 // registered).
-func (ml *ModelLoader) spawnGRPCModel(backend, uri string, o *Options, modelID, modelName, modelFile string) (*Model, error) {
+func (ml *ModelLoader) spawnGRPCModel(backend, uri string, o *Options, modelID, modelName, modelFile string) (_ *Model, err error) {
+	defer func() { err = withInstalledVersionHint(backend, uri, err) }()
+
 	var client *Model
 
 	getFreeAddress := func() (string, error) {
@@ -232,6 +234,7 @@ func (ml *ModelLoader) spawnGRPCModel(backend, uri string, o *Options, modelID, 
 		ml.stopLoadProcess(client, modelID)
 		return nil, outdatedBackend(backend, fmt.Errorf("could not load model (no success): %s", res.Message))
 	}
+	client.SetMemoryFit(MemoryFitFromLoadMetadata(res.Metadata))
 
 	// Register size for size-aware eviction using the caller-supplied estimate
 	// (computed via pkg/vram, which handles multi-file and non-GGUF models).

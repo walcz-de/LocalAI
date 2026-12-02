@@ -21,6 +21,7 @@ var (
 	getGPUAggregateInfo = xsysinfo.GetGPUAggregateInfo
 	getSystemRAMInfo    = xsysinfo.GetSystemRAMInfo
 	getCPUInfo          = xsysinfo.GetCPUInfo
+	defaultThreads      = xsysinfo.DefaultThreads
 )
 
 func clampCPUUsage(usage float64) float64 {
@@ -236,6 +237,10 @@ func (cfg *Config) registrationBody() map[string]any {
 	}
 	// The registration client adds the registration token and the join token.
 
+	// The thread count this worker would use for a model that sets none. The
+	// frontend has its own CPU, so it cannot know this one.
+	body["default_threads"] = defaultThreads()
+
 	if cpuInfo, err := getCPUInfo(); err != nil {
 		xlog.Debug("Failed to sample worker CPU for registration", "error", err)
 	} else {
@@ -322,6 +327,16 @@ func (cfg *Config) addMemoryLimits(body map[string]any) {
 			body["model_swap"] = b
 		} else {
 			xlog.Warn("Ignoring LOCALAI_MODEL_SWAP: not true or false", "value", v)
+		}
+	}
+	if v := strings.ToLower(strings.TrimSpace(cfg.DistributedMemoryEviction)); v != "" && v != "inherit" {
+		switch v {
+		case "allow", "true", "on", "1":
+			body["distributed_memory_eviction"] = "allow"
+		case "never", "false", "off", "0":
+			body["distributed_memory_eviction"] = "never"
+		default:
+			xlog.Warn("Ignoring LOCALAI_DISTRIBUTED_MEMORY_EVICTION: not allow, never or inherit", "value", v)
 		}
 	}
 	if v := strings.TrimSpace(cfg.MemoryReclaimerThreshold); v != "" {

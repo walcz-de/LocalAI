@@ -15,6 +15,7 @@ import (
 	"slices"
 	"strings"
 	"text/template"
+	"time"
 
 	"github.com/mudler/LocalAI/core/schema"
 	"github.com/mudler/LocalAI/core/services/routing/piipattern"
@@ -75,6 +76,12 @@ type ModelConfig struct {
 	// batchFromHardware marks a Batch that ApplyHardwareDefaults wrote, so a
 	// later consumer can tell it from a `batch:` the user set.
 	batchFromHardware bool `yaml:"-" json:"-"`
+	// threadsDefaulted marks Threads written by SetDefaults from the
+	// application default, not set by a `threads:` of the model.
+	threadsDefaulted bool `yaml:"-" json:"-"`
+	// autoContextTarget is the window the automatic context size aimed at
+	// when it chose ContextSize (ContextAutoSized), 0 otherwise.
+	autoContextTarget int `yaml:"-" json:"-"`
 	// recurrentState is the per-sequence recurrent state of a hybrid or
 	// recurrent model from its GGUF header (0 otherwise), which
 	// ApplyHardwareDefaults counts per slot and per context checkpoint.
@@ -194,6 +201,13 @@ type ModelConfig struct {
 
 	Description string `yaml:"description,omitempty" json:"description,omitempty"`
 	Usage       string `yaml:"usage,omitempty" json:"usage,omitempty"`
+
+	// LoadTimeout is how long the backend's LoadModel may run without progress
+	// (a Go duration, for example "40m"), in distributed mode. It replaces the
+	// budget derived from the checkpoint size and LOCALAI_NATS_MODEL_LOAD_TIMEOUT
+	// for this model. A backend that reports load progress extends it while
+	// the progress moves. Empty keeps the derived budget.
+	LoadTimeout string `yaml:"load_timeout,omitempty" json:"load_timeout,omitempty"`
 	Disabled    *bool  `yaml:"disabled,omitempty" json:"disabled,omitempty"`
 	Pinned      *bool  `yaml:"pinned,omitempty" json:"pinned,omitempty"`
 
@@ -2097,6 +2111,7 @@ func (cfg *ModelConfig) SetDefaults(opts ...ConfigLoaderOption) {
 
 	if cfg.Threads == nil {
 		cfg.Threads = &threads
+		cfg.threadsDefaulted = true
 	}
 
 	if cfg.F16 == nil {
@@ -2189,6 +2204,11 @@ func (c *ModelConfig) directModelURLError() error {
 }
 
 func (c *ModelConfig) Validate() (bool, error) {
+	if c.LoadTimeout != "" {
+		if d, err := time.ParseDuration(c.LoadTimeout); err != nil || d <= 0 {
+			return false, fmt.Errorf("load_timeout: %q is not a positive duration such as \"40m\"", c.LoadTimeout)
+		}
+	}
 	for _, operation := range c.ThreeDOperations() {
 		for _, parameter := range operation.Parameters {
 			if parameter.Default != "" {
@@ -3047,6 +3067,22 @@ func (c *ModelConfig) warnRemovedAgentOptions() {
 		xlog.Warn("Deprecated agent options are ignored: the chats loop has no planning, plan re-evaluation, loop detection or reasoning switch",
 			"model", c.Name, "file", c.modelConfigFile, "options", strings.Join(removed, ", "))
 	}
+}
+
+// ThreadsAreDefault reports whether the thread count comes from the
+// application default rather than a `threads:` of the model.
+func (c *ModelConfig) ThreadsAreDefault() bool {
+	return c.threadsDefaulted
+}
+
+// AutoContextTargetUsed returns the window the automatic context size aimed at
+// when it chose the context size of this model, or 0 when the context size
+// was not chosen that way.
+func (c *ModelConfig) AutoContextTargetUsed() int {
+	if !c.ContextAutoSized {
+		return 0
+	}
+	return c.autoContextTarget
 }
 
 // BatchIsManaged reports whether the physical batch is a LocalAI default

@@ -172,6 +172,7 @@ type RunCMD struct {
 	SizeAwareEviction                  bool          `env:"LOCALAI_SIZE_AWARE_EVICTION,SIZE_AWARE_EVICTION" default:"false" help:"Evict the largest loaded model first rather than the least-recently-used one, keeping small utility models resident and maximizing freed memory per eviction" group:"backends"`
 	LRUEvictionMaxRetries              int           `env:"LOCALAI_LRU_EVICTION_MAX_RETRIES,LRU_EVICTION_MAX_RETRIES" default:"30" help:"Maximum number of retries when waiting for busy models to become idle before eviction (default: 30)" group:"backends"`
 	ModelSwap                          bool          `env:"LOCALAI_MODEL_SWAP,MODEL_SWAP" default:"true" negatable:"" help:"Unload the least recently used idle model to make room for another when the active model limit or the memory is reached. When false, the request waits for the LRU retry window, then gets a 503 with Retry-After (default: true)" group:"backends"`
+	DistributedMemoryEviction          bool          `env:"LOCALAI_DISTRIBUTED_MEMORY_EVICTION" default:"false" help:"Distributed mode: unload least recently used idle models on a node to make room for a model whose size estimate is read from its local weight file. Such a load is never refused; without this, the model loads beside the others. A worker can override it for its node (default: false)" group:"backends"`
 	LRUEvictionRetryInterval           string        `env:"LOCALAI_LRU_EVICTION_RETRY_INTERVAL,LRU_EVICTION_RETRY_INTERVAL" default:"1s" help:"Interval between retries when waiting for busy models to become idle (e.g., 1s, 2s) (default: 1s)" group:"backends"`
 	ModelLoadFailureCooldown           string        `env:"LOCALAI_MODEL_LOAD_FAILURE_COOLDOWN,MODEL_LOAD_FAILURE_COOLDOWN" default:"10s" help:"After a model load fails, refuse new load attempts for that model for this long (returned as HTTP 503 + Retry-After) so a client polling a broken model doesn't respawn a crashing backend every request. Doubles per consecutive failure up to 5m; reset on success. Set to 0 to disable (e.g., 10s, 30s)" group:"backends"`
 	DisableGalleryEndpoint             bool          `env:"LOCALAI_DISABLE_GALLERY_ENDPOINT,DISABLE_GALLERY_ENDPOINT" help:"Disable the gallery endpoints" group:"api"`
@@ -243,6 +244,7 @@ type RunCMD struct {
 	AuthLegacyOwnerEmail string `env:"LOCALAI_AUTH_LEGACY_OWNER" help:"Email address of the account that keeps the data created while auth was off (root storage area)" group:"auth"`
 	AuthRegistrationMode string `env:"LOCALAI_REGISTRATION_MODE" default:"open" help:"Registration mode: 'open' (default), 'approval', or 'invite' (invite code required)" group:"auth"`
 	DisableLocalAuth     bool   `env:"LOCALAI_DISABLE_LOCAL_AUTH" default:"false" help:"Disable local email/password registration and login (use with OAuth/OIDC-only setups)" group:"auth"`
+	LinkVerifiedEmail    bool   `env:"LOCALAI_AUTH_LINK_VERIFIED_EMAIL" default:"false" help:"Let a first GitHub/OIDC sign-in whose email the provider verified sign in to the local account with that email. When off, such a sign-in is refused" group:"auth"`
 	AuthAPIKeyHMACSecret string `env:"LOCALAI_AUTH_HMAC_SECRET" help:"HMAC secret for API key hashing (auto-generated if empty)" group:"auth"`
 	DefaultAPIKeyExpiry  string `env:"LOCALAI_DEFAULT_API_KEY_EXPIRY" help:"Default expiry for API keys (e.g. 90d, 1y; empty = no expiry)" group:"auth"`
 	SMTPHost             string `env:"LOCALAI_SMTP_HOST" help:"Outbound SMTP server hostname for password reset and invite emails (needs --external-base-url)" group:"auth"`
@@ -932,6 +934,9 @@ func (r *RunCMD) Run(ctx *cliContext.Context) (result error) {
 		if r.DisableLocalAuth {
 			opts = append(opts, config.WithAuthDisableLocalAuth(true))
 		}
+		if r.LinkVerifiedEmail {
+			opts = append(opts, config.WithAuthLinkVerifiedEmail(true))
+		}
 		if r.AuthAPIKeyHMACSecret != "" {
 			opts = append(opts, config.WithAuthAPIKeyHMACSecret(r.AuthAPIKeyHMACSecret))
 		}
@@ -1024,6 +1029,9 @@ func (r *RunCMD) Run(ctx *cliContext.Context) (result error) {
 	}
 	if !r.ModelSwap {
 		opts = append(opts, config.DisableModelSwap)
+	}
+	if r.DistributedMemoryEviction {
+		opts = append(opts, config.WithDistributedMemoryEviction(true))
 	}
 	if r.LRUEvictionRetryInterval != "" {
 		dur, err := time.ParseDuration(r.LRUEvictionRetryInterval)

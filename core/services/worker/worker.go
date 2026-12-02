@@ -215,6 +215,9 @@ func Run(ctx *cliContext.Context, cfg *Config) error {
 	}
 	xlog.Info("Ephemeral staging capacity configured", "roots", ephemeralRoots, "byteLimit", byteLimit, "minFreeBytes", minFreeBytes)
 	StartEphemeralRootsCleanup(shutdownCtx, ephemeralRoots, ephemeralCapacity, 0, 0)
+	// Output files of finished requests: the HTTP carrier allocates them in
+	// the staging directory, the object storage carrier in the cache.
+	StartOutputTempCleanup(shutdownCtx, []string{stagingDir, outputTempDir(cacheDir)}, 0, 0)
 	// The readiness gate is created here but only armed once the routes are held
 	// and the backend supervisor exists, below, because the gate probes both.
 	// Until then /readyz reports ready, which is correct: reaching this line
@@ -318,6 +321,7 @@ func Run(ctx *cliContext.Context, cfg *Config) error {
 
 	// The watchdog stops load operations the controller no longer renews.
 	go supervisor.runOperationWatchdog(shutdownCtx)
+	go supervisor.runOperationProgress(shutdownCtx)
 
 	// One prefetcher for every control server, so its requests run one at a
 	// time whichever route delivers them.

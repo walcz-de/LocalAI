@@ -7,6 +7,8 @@ import { useAutoReadAloud } from '../hooks/useAutoReadAloud'
 import { useChatComposer } from '../hooks/useChatComposer'
 import { useComposerArrival } from '../hooks/useComposerTransition'
 import { useChatEgress } from '../hooks/useChatEgress'
+import { useChatReach } from '../hooks/useChatReach'
+import { reachKey } from '../utils/chatReach'
 import { useChatSandboxProfile } from '../hooks/useChatSandboxProfile'
 import { useLive } from '../hooks/useLive'
 import { useModels } from '../hooks/useModels'
@@ -115,6 +117,10 @@ import ChatsMenu from '../components/ChatsMenu'
 import { ChatSendContext } from '../components/chat/chatSendContext'
 import { useAuth } from '../context/AuthContext'
 import { useOperations } from '../hooks/useOperations'
+import { useModelLoadStatus } from '../hooks/useModelLoadStatus'
+import { useHubAuth } from '../components/hub/useHubAuth'
+import { loadPhaseView, loadStatusPollEnabled } from '../utils/modelLoadPhase'
+import { formatDuration } from '../utils/uploadQueue'
 import { useLoadedModels } from '../hooks/useLoadedModels'
 import { withLoadedAliases } from '../utils/loadedAliases'
 import { copyToClipboard } from '../utils/clipboard'
@@ -172,7 +178,7 @@ function ChatPage() {
   const navigate = useNavigate()
   const location = useLocation()
   const [searchParams] = useSearchParams()
-  const { t } = useTranslation('chat')
+  const { t, i18n } = useTranslation('chat')
   const { t: tc } = useTranslation('chats')
   const { t: tw } = useTranslation('workspace')
   const { t: tp } = useTranslation('pages')
@@ -410,6 +416,21 @@ function ChatPage() {
   const { refresh: refreshEgress } = egress
   const commandsRev = switches.commandsRev
   useEffect(() => { if (commandsRev) refreshEgress() }, [commandsRev, refreshEgress])
+  // Where the data of the chat can go: the shield in the footer. It is read
+  // again when the model, the tool switches or the network change.
+  const reachDeps = reachKey({
+    chatId: activeId || '', model, agentId: activeId ? '' : agentId, builtins: switches.builtins, addons: switches.addons,
+    mcpOff: (switches.servers || []).filter((x) => x.off).map((x) => x.name).concat((switches.connectors || []).filter((c) => c.off).map((c) => `connector:${c.id}`)),
+    egress,
+  })
+  const reach = useChatReach(activeId, reachDeps, { model: draftModel, agentId, switches: activeId ? null : switches.draftSwitches() })
+  // The actions of the privacy panel: pick another model, or switch off the
+  // tool that sends data out. A link of the panel navigates by itself.
+  const onReachAction = useCallback((action) => {
+    if (action?.kind === 'model') pickerRef.current?.open()
+    else if (action?.kind === 'builtin' && action.group) switches.toggleBuiltin(action.group, false)
+    else if (action?.kind === 'mcp' && action.mcpKey) switches.toggleMCP(action.mcpKey, false)
+  }, [switches])
   // The cards of the chat by their tool line; the ones that wait are drawn
   // under the live fold until the call ends.
   const egressCards = useMemo(() => ({
@@ -466,11 +487,38 @@ function ChatPage() {
   const [contextBusy, setContextBusy] = useState('')
   useEffect(() => { setCmdCard(null); setContextBusy('') }, [activeId])
 
-  // What the model is waiting for while it comes up: a byte transfer this
-  // frontend is doing for it. A model that is simply not loaded yet has no
-  // phases, so the card says only that.
+  // What the model is waiting for while it comes up. In distributed mode the
+  // server reports the phase of the cold load (installing the backend, staging
+  // files, loading) with its budget and, for a backend that reports it, the
+  // load progress. Otherwise a byte transfer this frontend is doing for it is
+  // all there is. A model that is simply not loaded yet has no phases, so the
+  // card says only that. Only a distributed server has cold-load jobs, so no
+  // other server is asked for them.
+  const { features } = useHubAuth()
+  const loadStatus = useModelLoadStatus(model, loadStatusPollEnabled(features, chat.running, modelWarm))
   const loadProgress = useMemo(() => {
     if (!chat.running || !model) return null
+    const view = loadPhaseView(loadStatus)
+    if (view) {
+      const node = view.node
+      // Literal keys, so the extractor and the i18n check see every one.
+      const labels = {
+        pending: () => (node ? t('load.phase.pendingOn', { node }) : t('load.phase.pending')),
+        installing: () => (node ? t('load.phase.installingOn', { node }) : t('load.phase.installing')),
+        staging: () => (node ? t('load.phase.stagingOn', { node }) : t('load.phase.staging')),
+        loading: () => (node ? t('load.phase.loadingOn', { node }) : t('load.phase.loading')),
+      }
+      const details = []
+      if (view.phase === 'loading' && view.weightsRead) details.push(t('load.phase.weightsRead'))
+      if (view.budgetSeconds) details.push(t('load.phase.budget', { time: formatDuration(view.budgetSeconds, i18n.language) }))
+      return {
+        label: labels[view.phase](),
+        progress: view.progress,
+        detail: details.join(' '),
+        sent: view.sent,
+        total: view.total,
+      }
+    }
     const op = operations.find(o => o.taskType === 'staging' && o.name === model)
     if (!op) return null
     return {
@@ -478,7 +526,7 @@ function ChatPage() {
       progress: op.progress || 0,
       detail: op.message || '',
     }
-  }, [operations, chat.running, model, t])
+  }, [operations, loadStatus, chat.running, model, t, i18n.language])
 
   // Focus mode: once a conversation has a message we slim the surrounding
   // chrome (collapse the global app rail). Esc gives the user back the full
@@ -1737,6 +1785,8 @@ function ChatPage() {
               quiet={!activeId}
               onContinue={footState.key === 'paused' && chat.goal?.state !== 'active' ? () => handleSend(t('foot.paused.message')) : undefined}
               goal={activeId ? chat.goal : null}
+              reach={reach}
+              onReachAction={onReachAction}
             />
           </div>
         </div>

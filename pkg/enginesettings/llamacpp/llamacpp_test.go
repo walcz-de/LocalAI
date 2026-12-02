@@ -481,7 +481,7 @@ var _ = Describe("the llama.cpp engine", func() {
 		Expect(s.Placement.Group).To(Equal(lc.GroupPlacement))
 		Expect(s.Combined).To(HaveLen(2))
 		Expect(s.Combined[0].Keys).To(Equal([]string{"mmap", "mmlock", "direct_io"}))
-		Expect(s.Presets).To(HaveLen(15))
+		Expect(s.Presets).To(HaveLen(16))
 		byID := map[string]es.Preset{}
 		for _, p := range s.Presets {
 			byID[p.ID] = p
@@ -697,6 +697,32 @@ var _ = Describe("the llama.cpp engine", func() {
 		Expect(c.Choices[1].Doc).To(Equal("Use GPU sampling when the model runs on a GPU with several parallel requests and the request does not need grammar or logprobs."))
 		Expect(c.Choices[2].Doc).To(Equal("Sample tokens on the GPU. Faster with many parallel requests. Turned off automatically for requests that use a grammar, a reasoning budget or logprobs."))
 		res, err := engine.BuildCommand(es.Config{"options": []any{"backend_sampling:auto"}})
+		Expect(err).ToNot(HaveOccurred())
+		Expect(res.Command).To(Equal("llama-server"))
+		Expect(res.Warnings).To(ConsistOf(ContainSubstring("read by LocalAI")))
+	})
+
+	It("has a disk streaming setting of Auto, On and Off in the Memory group, LocalAI only", func() {
+		var f es.Flag
+		for _, x := range engine.Schema().Flags {
+			if x.Key == "fit_stream" {
+				f = x
+			}
+		}
+		Expect(f.Option).To(Equal("fit_stream"))
+		Expect(f.Target).To(Equal(es.TargetOption))
+		Expect(f.Path).To(Equal("options"))
+		Expect(f.Type).To(Equal(es.TypeEnum))
+		Expect(f.Enum).To(Equal([]string{"auto", "on", "off"}))
+		Expect(f.Default).To(Equal("auto"))
+		Expect(f.Group).To(Equal(lc.GroupMemory))
+		Expect(f.LocalAIOnly).To(BeTrue())
+		Expect(f.CLI).To(BeEmpty())
+		Expect(f.Doc).To(ContainSubstring("LOCALAI_FIT_STREAM"))
+		Expect(f.Doc).To(ContainSubstring("never writes"))
+
+		// The option goes in the file as written and stays out of the command.
+		res, err := engine.BuildCommand(es.Config{"options": []any{"fit_stream:off"}})
 		Expect(err).ToNot(HaveOccurred())
 		Expect(res.Command).To(Equal("llama-server"))
 		Expect(res.Warnings).To(ConsistOf(ContainSubstring("read by LocalAI")))

@@ -26,7 +26,8 @@
     "toasts": {
       "loaded": "Loaded {{model}}", "stopped": "Stopped {{model}}", "enabled": "Enabled {{model}}",
       "disabled": "Disabled {{model}}", "pinned": "Pinned {{model}}", "unpinned": "Unpinned {{model}}",
-      "deleted": "Deleted {{model}}", "reloaded": "Configurazioni dei modelli ricaricate"
+      "deleted": "Deleted {{model}}", "reloaded": "Configurazioni dei modelli ricaricate",
+      "deleteQueued": "L'eliminazione di {{model}} è in coda. Inizia quando terminano le operazioni sui modelli in corso, e fino ad allora i file restano sul disco. Attività ne mostra l'avanzamento."
     },
     "confirm": {
       "stopTitle": "Stop Model", "stopMessage": "Stop model {{model}}?",
@@ -302,7 +303,19 @@
       "all": "Auto: tutti i {{total}} layer sulla GPU.",
       "someMoe": "Auto: {{gpu}}/{{total}} layer sulla GPU, esperti di {{moe}} layer nella memoria di sistema.",
       "allMoe": "Auto: tutti i {{total}} layer sulla GPU, esperti di {{moe}} layer nella memoria di sistema.",
-      "cpu": "Auto: tutti i {{total}} layer sulla CPU."
+      "cpu": "Auto: tutti i {{total}} layer sulla CPU.",
+      "failed": "Auto non ha potuto collocare il modello, quindi il caricamento ha usato i valori del file del modello: {{reason}}",
+      "failedNoReason": "Auto non ha potuto collocare il modello, quindi il caricamento ha usato i valori del file del modello.",
+      "error": "Auto non ha potuto misurare il modello: {{reason}}",
+      "errorNoReason": "Auto non ha potuto misurare il modello."
+    },
+    "streaming": {
+      "title": "Lo streaming da disco è attivo.",
+      "noFit": "Il modello richiede {{need}} di memoria di sistema e ne sono disponibili {{avail}}, quindi gli esperti vengono letti dall'SSD.",
+      "on": "Lo streaming è impostato su Attivo, quindi gli esperti vengono letti dall'SSD anche quando il modello entra in memoria.",
+      "plain": "Gli esperti vengono letti dall'SSD.",
+      "cache": "La cache degli esperti sulla GPU è di {{size}}.",
+      "slow": "Aspettati risposte più lente."
     },
     "moe": {
       "title": "Experts (MoE)",
@@ -418,5 +431,57 @@
     "toastDone_other": "{{name}} connesso. Aggiunti {{count}} modelli.",
     "toastSkipped": "{{count}} modello non è stato aggiunto.",
     "toastSkipped_other": "{{count}} modelli non sono stati aggiunti."
+  },
+  "host": {
+    "chipAria": "Il tuo host: {{summary}}. Mostra memoria, GPU e disco.",
+    "gpu": "GPU",
+    "memory": "Memoria",
+    "disk": "Disco",
+    "noGpu": "Nessuna trovata",
+    "ramValue": "{{free}} liberi su {{total}}",
+    "diskValue": "{{free}} liberi su {{total}}",
+    "memoryShort": "{{memory}} di memoria",
+    "cluster": "{{memory}} su {{node}}, il più grande di {{nodes}} nodi",
+    "node": "{{memory}} su {{node}}",
+    "diskText": "{{free}} liberi su {{total}} sul disco dei modelli. {{low}}"
+  },
+  "add": {
+    "menuLabel": "Modi per aggiungere un modello",
+    "writeLabel": "Scrivi una configurazione",
+    "writeDescription": "Imposta a mano backend, file e opzioni.",
+    "importLabel": "Importa un modello",
+    "importDescription": "Da un riferimento Hugging Face, un URL o un percorso su questo host.",
+    "remoteDescription": "Usa modelli che girano su un altro server o servizio."
+  },
+  "toolbar": {
+    "contextButton": "Contesto {{size}}",
+    "contextTitle": "Lunghezza del contesto",
+    "contextHelp": "Dimensioni e compatibilità in questa pagina sono stimate con questa lunghezza di contesto.",
+    "filtersAria": "Filtri, {{count}} attivi",
+    "clearAll": "Cancella tutto",
+    "done": "Fatto",
+    "useCases": "Casi d'uso",
+    "backend": "Backend",
+    "activeLabel": "Filtri attivi",
+    "remove": "Rimuovi filtro: {{name}}",
+    "clear": "Cancella",
+    "backendChip": "Backend: {{name}}",
+    "everyBuild": "Ogni build",
+    "p2pSource": "Fonte peer-to-peer",
+    "basisGpu": "Compatibilità per {{memory}} di memoria GPU",
+    "basisRam": "Compatibilità per {{memory}} di memoria",
+    "basisCluster": "Compatibilità per {{memory}} su {{node}}",
+    "keysTitle": "Scorciatoie da tastiera",
+    "keysButtonTitle": "Scorciatoie da tastiera (?)",
+    "keysOpen": "apri la pagina del modello",
+    "keysHelp": "mostra questo elenco",
+    "densityTitle": "Righe compatte (D)",
+    "reloadTitle": "Rileggi le configurazioni dei modelli dal disco"
+  },
+  "cleanup": {
+    "toasts": {
+      "queued_one": "L'eliminazione di {{models}} è in coda. Inizia quando terminano le operazioni sui modelli in corso, e fino ad allora i file restano sul disco. Attività ne mostra l'avanzamento.",
+      "queued_other": "L'eliminazione di {{count}} modelli è in coda: {{models}}. Inizia quando terminano le operazioni sui modelli in corso, e fino ad allora i file restano sul disco. Attività ne mostra l'avanzamento."
+    }
   }
 }

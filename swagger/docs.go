@@ -7409,6 +7409,85 @@ const docTemplate = `{
                 }
             }
         },
+        "/api/chats/draft/reach": {
+            "get": {
+                "description": "What GET /api/chats/{id}/reach returns, for a chat that does not exist yet, as GET /api/chats/draft/addons takes it: the model, the saved agent and the switches the composer made so far.",
+                "tags": [
+                    "chats"
+                ],
+                "summary": "Read where the data of a new chat would go.",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "the model of the new chat",
+                        "name": "model",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "a saved agent of yours",
+                        "name": "agent_id",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "comma-separated add-on IDs the draft switched off",
+                        "name": "addons_off",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "comma-separated built-in groups the draft switched off",
+                        "name": "builtins_off",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "comma-separated opt-in built-in groups the draft switched on",
+                        "name": "builtins_on",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "comma-separated MCP switches the draft turned off",
+                        "name": "mcp_off",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "comma-separated addon:binding pairs the draft enabled",
+                        "name": "connections",
+                        "in": "query"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "The level and its reasons",
+                        "schema": {
+                            "$ref": "#/definitions/schema.ChatsReach"
+                        }
+                    },
+                    "400": {
+                        "description": "The request is not valid",
+                        "schema": {
+                            "$ref": "#/definitions/schema.ErrorResponse"
+                        }
+                    },
+                    "403": {
+                        "description": "Refused",
+                        "schema": {
+                            "$ref": "#/definitions/schema.ErrorResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "No such agent",
+                        "schema": {
+                            "$ref": "#/definitions/schema.ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
         "/api/chats/draft/tools": {
             "get": {
                 "description": "What GET /api/chats/{id}/tools lists, for a chat that does not exist yet: a chat on model, with the saved agent agent_id when it is set (the agent's model, when it has one, replaces model). Every switch is in its default state. The composer of a new chat shows it and sends the person's choices in the switches of POST /api/chats.",
@@ -14513,6 +14592,38 @@ const docTemplate = `{
                 }
             }
         },
+        "/api/chats/{id}/reach": {
+            "get": {
+                "description": "The level of the chat (local, tools or remote) and the facts behind it. local: every model a turn can reach (the chat's model, the target of its alias, its failover targets, router candidates and pipeline stages) runs on a backend of this instance or its cluster, and nothing on in the chat is known to send data outside. tools: the model is local, but tools that are on (web search, add-ons, MCP servers and connectors, commands with network, helper models on a proxy) can send data to other services, or it is not known that they cannot. remote: a model of the chain is served through a proxy backend (cloud-proxy, localai-proxy), runs on an external gRPC backend at a network address, or has no configuration. Remote wins over tools, and nothing unknown is local. It costs what GET /api/chats/{id}/tools and GET /api/chats/{id}/egress cost together; read it again when the chat's model or tools change.",
+                "tags": [
+                    "chats"
+                ],
+                "summary": "Read where the data of a chat can go.",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "conversation id",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "The level and its reasons",
+                        "schema": {
+                            "$ref": "#/definitions/schema.ChatsReach"
+                        }
+                    },
+                    "404": {
+                        "description": "No such conversation, or it is another user's",
+                        "schema": {
+                            "$ref": "#/definitions/schema.ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
         "/api/chats/{id}/regenerate": {
             "post": {
                 "description": "Removes everything the model said after your last message (all your messages of that turn stay), then starts a new turn. Files that the removed turn changed stay changed. 409 while a turn runs.",
@@ -15040,6 +15151,50 @@ const docTemplate = `{
                         "description": "Created",
                         "schema": {
                             "$ref": "#/definitions/schema.CollectionStatus"
+                        }
+                    }
+                }
+            }
+        },
+        "/api/collections/{name}": {
+            "delete": {
+                "description": "Deletes the collection with its entries, their files, its index and the sources it follows. It cannot be undone. Only the owner may delete a collection: a collection shared with the caller gets 403, whatever the role, and an unknown one 404. The share of the collection is removed first, so a new collection under the same name is not shared with anyone. A collection that followed a source can be created again under the same name only after a restart.",
+                "tags": [
+                    "collections"
+                ],
+                "summary": "Delete a collection.",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Collection name",
+                        "name": "name",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "Deleted",
+                        "schema": {
+                            "$ref": "#/definitions/schema.CollectionStatus"
+                        }
+                    },
+                    "403": {
+                        "description": "The collection is shared with the caller",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "type": "string"
+                            }
+                        }
+                    },
+                    "404": {
+                        "description": "Collection not found",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "type": "string"
+                            }
                         }
                     }
                 }
@@ -17123,7 +17278,7 @@ const docTemplate = `{
         },
         "/api/models/{id}/load-status": {
             "get": {
-                "description": "Returns the live state of a distributed cold load (when the model loads on several nodes, the load that is furthest along): job id, phase, node, byte progress, ETA, lease freshness, and for a failed attempt the cause, whether the stop is pending and when the model is released. 404 means no load exists for the model. A database error is 503, never an empty answer. This is the same ` + "`" + `loading` + "`" + ` object the 503 response carries while a model is still staging.",
+                "description": "Returns the live state of a distributed cold load (when the model loads on several nodes, the load that is furthest along): job id, phase, node, byte progress, ETA, lease freshness, and for a failed attempt the cause, whether the stop is pending and when the model is released. 404 means no load exists for the model, or the user's model allowlist does not include it. A database error is 503, never an empty answer. This is the same ` + "`" + `loading` + "`" + ` object the 503 response carries while a model is still staging.",
                 "produces": [
                     "application/json"
                 ],
@@ -17643,7 +17798,7 @@ const docTemplate = `{
                 }
             },
             "put": {
-                "description": "Sets max_active_backends (models kept loaded on the node, 0 = no limit), vram_budget (\"80%\" or \"12GB\"; empty clears that override), memory_reclaimer_threshold (0 to 1) and model_swap for one node. A key left out keeps its value. Returns the effective limits. Admin only.",
+                "description": "Sets max_active_backends (models kept loaded on the node, 0 = no limit), vram_budget (\"80%\" or \"12GB\"; empty clears that override), memory_reclaimer_threshold (0 to 1), model_swap and distributed_memory_eviction (allow, never or inherit) for one node. A key left out keeps its value. Returns the effective limits. Admin only.",
                 "tags": [
                     "Nodes"
                 ],
@@ -27208,14 +27363,14 @@ const docTemplate = `{
         "enginesettings.Capability": {
             "type": "string",
             "enum": [
+                "drafting",
                 "command-line",
-                "tensor-placement",
-                "drafting"
+                "tensor-placement"
             ],
             "x-enum-varnames": [
+                "CapabilityDrafting",
                 "CapabilityCommandLine",
-                "CapabilityTensorPlacement",
-                "CapabilityDrafting"
+                "CapabilityTensorPlacement"
             ]
         },
         "enginesettings.Choice": {
@@ -27344,6 +27499,10 @@ const docTemplate = `{
         "enginesettings.Drafting": {
             "type": "object",
             "properties": {
+                "adaptive_key": {
+                    "description": "AdaptiveKey is the flag key of a bool flag a client draws under every\nmode but Off, such as an adaptive draft length. Optional.",
+                    "type": "string"
+                },
                 "group": {
                     "description": "Group is the editor section the modes are drawn in. A client draws\nits other flags under the modes as \"more options\".",
                     "type": "string"
@@ -27407,7 +27566,15 @@ const docTemplate = `{
                         "type": "string"
                     }
                 },
+                "env": {
+                    "description": "Env is the environment variable the backend sets from this option, for\na switch the engine reads from the environment. Optional; LocalAI only.",
+                    "type": "string"
+                },
                 "group": {
+                    "type": "string"
+                },
+                "hardware": {
+                    "description": "Hardware names the hardware the setting changes, such as \"Apple Metal\".\nElsewhere it does nothing. Optional.",
                     "type": "string"
                 },
                 "key": {
@@ -27666,7 +27833,18 @@ const docTemplate = `{
                     "description": "BestFor says in one line which use the profile fits. Optional.",
                     "type": "string"
                 },
+                "clears": {
+                    "description": "Clears lists options entries, by name, that a profile removes and that\nmust be absent for it to be current: entries another part of LocalAI\nwrites (ReservedOptions), which are not in the flag table. Profiles only.",
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
                 "description": {
+                    "type": "string"
+                },
+                "draft_mode": {
+                    "description": "DraftMode is the drafting mode (a Drafting.Modes id) a profile of the\nProfileSetDrafting set picks. A client writes the mode through the\ndrafting capability, then the settings. The profile is current when the\nconfig reads back as that mode and every setting holds. A mode that\nneeds a draft model file leaves the file to the person. Optional.",
                     "type": "string"
                 },
                 "id": {
@@ -27695,7 +27873,7 @@ const docTemplate = `{
                     "type": "boolean"
                 },
                 "set": {
-                    "description": "Set groups the profiles into independent choices. Empty is the default\nset; ProfileSetConcurrency is the slot count. A switch within a set\nonly unsets the keys of that set's profiles. Profiles only.",
+                    "description": "Set groups the profiles into independent choices. Empty is the default\nset; ProfileSetConcurrency is the slot count, ProfileSetDrafting the\ndrafting mode and ProfileSetPlacement where the model is placed. A switch within a set only unsets the keys of that set's\nprofiles. Profiles only.",
                     "type": "string"
                 },
                 "settings": {
@@ -28416,6 +28594,13 @@ const docTemplate = `{
                 "error_key": {
                     "description": "ErrorKey is the stable code of a failed backend upgrade (the string\nof a gallery.UpgradeFailureCode), next to the text of the failure. It\nis empty for every other outcome. Readers branch on it, never on the\nmessage.",
                     "type": "string"
+                },
+                "file_count": {
+                    "type": "integer"
+                },
+                "file_index": {
+                    "description": "FileIndex and FileCount place the file being downloaded in the files of\nthe operation: file FileIndex (from 1) of FileCount. FileCount is 0 when\nthe operation does not know its files ahead (a gallery install resolves\nthem as it runs); FileIndex is then the order the files started in.",
+                    "type": "integer"
                 },
                 "file_name": {
                     "type": "string"
@@ -32005,6 +32190,10 @@ const docTemplate = `{
         "nodes.EffectiveLimits": {
             "type": "object",
             "properties": {
+                "distributed_memory_eviction": {
+                    "description": "DistributedMemoryEviction is whether the scheduler may unload idle\nmodels on the node for a model with an advisory size estimate.",
+                    "type": "boolean"
+                },
                 "max_active_backends": {
                     "type": "integer"
                 },
@@ -32031,6 +32220,10 @@ const docTemplate = `{
         "nodes.NodeLimits": {
             "type": "object",
             "properties": {
+                "distributed_memory_eviction": {
+                    "description": "DistributedMemoryEviction allows (MemoryEvictionAllow) or forbids\n(MemoryEvictionNever) unloading idle models on this node to make room\nfor a model whose size estimate is read from its local weight file.\nIn an admin request, MemoryEvictionInherit clears the override.",
+                    "type": "string"
+                },
                 "max_active_backends": {
                     "type": "integer"
                 },
@@ -39403,11 +39596,14 @@ const docTemplate = `{
                 "node": {
                     "type": "string"
                 },
+                "node_name": {
+                    "type": "string"
+                },
                 "retry": {
                     "type": "integer"
                 },
                 "run_id": {
-                    "description": "turn_start identifies the run. The inference events also identify the call;\nonly routed carries a node and only finished carries a success flag.",
+                    "description": "turn_start identifies the run. The inference events also identify the call;\nonly routed carries a node and only finished carries a success flag.\nNodeName is the name of the node in the registry, when the server could\nresolve it; Node stays its ID.",
                     "type": "string"
                 },
                 "steps": {
@@ -41736,6 +41932,90 @@ const docTemplate = `{
                 }
             }
         },
+        "schema.ChatsReach": {
+            "type": "object",
+            "properties": {
+                "level": {
+                    "description": "Level is local (the model runs on this server or its cluster and\nnothing on in the chat is known to send data outside), tools (the model\nis local, but tools that are on can send data to other services, or it\nis not known that they cannot) or remote (the model, or a model the\nrequest can be handed to, is served outside this server, or where it\nruns is not known). Remote wins over tools; nothing unknown is local.",
+                    "type": "string",
+                    "enum": [
+                        "local",
+                        "tools",
+                        "remote"
+                    ],
+                    "example": "tools"
+                },
+                "reasons": {
+                    "description": "Reasons are the facts behind the level, the ones that decide it first.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/schema.ChatsReachReason"
+                    }
+                }
+            }
+        },
+        "schema.ChatsReachReason": {
+            "type": "object",
+            "properties": {
+                "change": {
+                    "description": "Change says where the person can change it: model, tools, network,\naddon, connectors or settings. Empty when nowhere.",
+                    "type": "string",
+                    "example": "addon"
+                },
+                "code": {
+                    "description": "Code says what the fact is: model_local, model_proxy, model_unknown,\nmodel_external, model_too_deep, model_tools, web, shell_host,\nshell_network, shell_rules, shell_unenforced, shell_offline, addon,\nmcp_server, mcp_connector, helper_model, client_tools, saved_agents,\nadmin_tools, unknown_group or no_tools.",
+                    "type": "string",
+                    "example": "addon"
+                },
+                "count": {
+                    "description": "Count is the number of connections of an add-on, of hosts the chat\nallowed, of models a chain reaches or of remote models.",
+                    "type": "integer",
+                    "example": 1
+                },
+                "detail": {
+                    "description": "Detail is the backend of a model, or the network preset of the\ncommands.",
+                    "type": "string",
+                    "example": "llama-cpp"
+                },
+                "group": {
+                    "description": "Group is the tool group of a helper model: media or collections.",
+                    "type": "string"
+                },
+                "level": {
+                    "description": "Level is the level this fact alone gives.",
+                    "type": "string",
+                    "enum": [
+                        "local",
+                        "tools",
+                        "remote"
+                    ],
+                    "example": "tools"
+                },
+                "subject": {
+                    "description": "Subject is what the fact is about: a model, an add-on ID, a tool group,\nan MCP server or connector.",
+                    "type": "string",
+                    "example": "ssh"
+                },
+                "title": {
+                    "description": "Title is the display name of an add-on or a connector (Subject is\nthen its ID).",
+                    "type": "string",
+                    "example": "SSH"
+                },
+                "unknown": {
+                    "description": "Unknown is true when the destination could not be established and the\nlevel is the cautious one.",
+                    "type": "boolean"
+                },
+                "upstream": {
+                    "description": "Upstream is the host a proxy backend forwards to. Only administrators\nget it.",
+                    "type": "string",
+                    "example": "api.example.com"
+                },
+                "via": {
+                    "description": "Via says how a model was reached from the chat's model: alias,\nvision_alias, failover, router, router_fallback, router_classifier or\npipeline. Empty for the chat's own model.",
+                    "type": "string"
+                }
+            }
+        },
         "schema.ChatsReminder": {
             "type": "object",
             "properties": {
@@ -43787,6 +44067,10 @@ const docTemplate = `{
                 },
                 "node": {
                     "description": "Node is the worker node that served the request. It is set only when\nthe server exposes the node header (--expose-node-header).",
+                    "type": "string"
+                },
+                "node_name": {
+                    "description": "NodeName is the name of Node in the registry, when the server could\nresolve it.",
                     "type": "string"
                 },
                 "prompt_ms": {
@@ -46247,10 +46531,22 @@ const docTemplate = `{
                     "description": "LeaseExpiresIn is the seconds left on the owner's lease. It is negative\nwhen the lease already ran out, which means the owner is gone.",
                     "type": "integer"
                 },
+                "load_progress": {
+                    "description": "LoadProgress is the backend's own load progress in percent while State\nis ` + "`" + `loading` + "`" + `, for a backend that reports it. Absent when it reports\nnone. Progress that advances extends the deadline of the phase.",
+                    "type": "number"
+                },
                 "model": {
                     "type": "string"
                 },
                 "node": {
+                    "type": "string"
+                },
+                "phase_budget_seconds": {
+                    "description": "PhaseBudgetSeconds is how long the phase in State may go without\nprogress before the load fails and the model is released.",
+                    "type": "integer"
+                },
+                "phase_started_at": {
+                    "description": "PhaseStartedAt is when the phase in State started. Each phase has its\nown budget, and its clock restarts on every transition.",
                     "type": "string"
                 },
                 "progress": {
@@ -46275,6 +46571,10 @@ const docTemplate = `{
                 },
                 "total_files": {
                     "type": "integer"
+                },
+                "weights_read": {
+                    "description": "WeightsRead is a hint from the worker, on Linux, that the backend read\nits weights from storage and then stopped reading: it is initializing.\nIt never extends a deadline.",
+                    "type": "boolean"
                 }
             }
         },

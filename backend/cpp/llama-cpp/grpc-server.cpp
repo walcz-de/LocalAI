@@ -84,8 +84,13 @@
 #include "serving_policy.h"
 #include "slot_cache.h"
 #include "prompt_cache_policy.h"
+#include "load_progress.h"
 #include "message_content.h"
 #include "moe_cache_option.h"
+#include "fit_report.h"
+#if LOCALAI_HAS_FIT_REPORT
+#include "src/llama-ext.h" // llama_model_n_devices, llama_model_get_device
+#endif
 #include "option_parse.h"
 #include "patch_switches.h"
 #include "passthrough_options.h"
@@ -817,7 +822,9 @@ static void params_parse(server_context& /*ctx_server*/, const backend::ModelOpt
     params.n_ctx = request->contextsize();
     //params.memory_f16 = request->f16memory();
     params.cpuparams.n_threads = request->threads();
-    params.n_gpu_layers = request->ngpulayers();
+    // A model config without gpu_layers sends kUnsetGPULayers; llama.cpp's
+    // memory fit places layers and MoE experts only from -1 (auto).
+    params.n_gpu_layers = llama_grpc::gpu_layers_from_request(request->ngpulayers());
     params.n_batch = request->nbatch();
     //params.verbosity = INT_MAX;
     // Enable all debug logs by setting verbosity threshold to maximum
@@ -858,6 +865,7 @@ static void params_parse(server_context& /*ctx_server*/, const backend::ModelOpt
     // model did not say: decided after the passthrough flags, from the
     // drafter types (serving_policy::resolve_spec_adaptive).
     std::optional<bool> spec_adaptive;
+    int fit_stream = -1; // unset: the llama.cpp default (auto)
     // Order of waiting requests and the per-request prefill cap (serving_policy.h).
     std::optional<bool> admission_order;
     std::optional<int> prefill_cap;
@@ -1095,6 +1103,13 @@ static void params_parse(server_context& /*ctx_server*/, const backend::ModelOpt
                 spec_max_streams = *n;
             } else {
                 SRV_WRN("spec_max_streams: ignoring invalid value '%s' (expected a non-negative integer)\n", optval_str.c_str());
+            }
+        } else if (!strcmp(optname, "fit_stream")) {
+            // Host-memory part of the memory fit (patches/0061): auto, on or off.
+            if (const auto v = llama_grpc::parse_fit_stream(optval_str)) {
+                fit_stream = *v;
+            } else {
+                SRV_WRN("fit_stream: ignoring invalid value '%s' (expected auto, on or off)\n", optval_str.c_str());
             }
         } else if (!strcmp(optname, "spec_adaptive")) {
             if (const auto v = llama_grpc::parse_switch(optval_str)) {
@@ -2326,6 +2341,26 @@ static void params_parse(server_context& /*ctx_server*/, const backend::ModelOpt
     (void) lazy_idle_save;
 #endif
 
+    // fit_stream: the model option, else the instance default LOCALAI_FIT_STREAM (off, auto
+    // or on), else llama.cpp's default (auto).
+    {
+        bool env_invalid = false;
+        const auto mode = llama_grpc::resolve_fit_stream(
+            fit_stream >= 0 ? std::optional<int>(fit_stream) : std::nullopt, std::getenv("LOCALAI_FIT_STREAM"), &env_invalid);
+        if (env_invalid) {
+            SRV_WRN("LOCALAI_FIT_STREAM: ignoring invalid value '%s' (expected auto, on or off)\n", std::getenv("LOCALAI_FIT_STREAM"));
+        }
+#if LOCALAI_HAS_FIT_STREAM
+        if (mode) {
+            params.localai_fit_stream = *mode;
+        }
+#else
+        if (mode) {
+            SRV_WRN("%s", "fit_stream: this llama.cpp build has no fit_stream, ignoring\n");
+        }
+#endif
+    }
+
 #if LOCALAI_HAS_SPEC_ADAPTIVE
     {
         // A --spec-adaptive / --no-spec-adaptive passthrough flag has already
@@ -3179,6 +3214,9 @@ private:
     // the queue callbacks while the main loop uses them, and replaces the
     // model under it. So one process loads one model, once.
     std::mutex load_model_mutex;
+    // Progress of the load, for the LoadProgress RPC. It has its own mutex:
+    // the RPC must answer while LoadModel holds load_model_mutex.
+    llama_grpc::LoadProgressTracker load_progress;
 
 public:
     BackendServiceImpl(server_context& ctx) : ctx_server(ctx) {}
@@ -3257,6 +3295,76 @@ public:
         // Implement Health RPC
         reply->set_message("OK");
         return Status::OK;
+    }
+
+    // LoadProgress answers while LoadModel runs (see load_progress.h). It does
+    // not take load_model_mutex, which the running load holds.
+    grpc::Status LoadProgress(ServerContext* context, const backend::HealthMessage* /*request*/, backend::LoadProgressResponse* response) override {
+        auto auth = checkAuth(context);
+        if (!auth.ok()) return auth;
+        const auto snap = load_progress.snapshot();
+        response->set_reported(snap.reported);
+        response->set_progress(snap.progress);
+        response->set_stage(snap.stage);
+        return Status::OK;
+    }
+
+    // memory_fit_report collects what the memory fit decided for the model just
+    // loaded. params is the caller's copy of the load parameters, which holds the
+    // fit record after load_model() (patches/0060). Null when the llama.cpp tree has
+    // no fit record (a fork without the patches).
+    nlohmann::json memory_fit_report(const common_params & params) {
+#if LOCALAI_HAS_FIT_REPORT
+        const llama_model * model = ctx_server.impl->model_tgt;
+        if (model == nullptr) {
+            return nullptr;
+        }
+        const auto & fit = params.localai_fit;
+        llama_grpc::fit_report_input in;
+        in.fit_ran         = fit.ran;
+        in.fit_status      = fit.status;
+        in.fit_message     = fit.message;
+        in.n_gpu_layers_in = fit.ran ? fit.n_gpu_layers_in : params.n_gpu_layers;
+        in.n_gpu_layers    = fit.ran ? fit.n_gpu_layers    : params.n_gpu_layers;
+        in.n_ctx_requested = fit.ran ? fit.n_ctx_in        : uint32_t(params.n_ctx);
+        in.n_ctx_fit       = fit.ran ? fit.n_ctx           : uint32_t(params.n_ctx);
+        in.n_ctx           = fit.n_ctx_loaded > 0 ? fit.n_ctx_loaded : uint32_t(params.n_ctx);
+        in.n_layer         = uint32_t(llama_model_n_layer(model));
+#if LOCALAI_HAS_FIT_STREAM
+        in.stream.present          = !fit.fit_stream.empty();
+        in.stream.fit_stream       = fit.fit_stream;
+        in.stream.moe_cache_mib    = fit.moe_cache_mib;
+        in.stream.moe_cache_auto   = fit.moe_cache_auto;
+        in.stream.load_mode        = fit.load_mode;
+        in.stream.repack           = fit.repack;
+        in.stream.no_host          = fit.no_host;
+        in.stream.host_weights_mib = fit.host_weights_mib;
+        in.stream.ram_avail_mib    = fit.ram_avail_mib;
+        in.stream.streaming        = fit.streaming;
+        in.stream.reasons          = fit.reasons;
+#endif
+        const int n_dev = llama_model_n_devices(model);
+        for (int i = 0; i < n_dev; i++) {
+            in.devices.push_back(ggml_backend_dev_name(llama_model_get_device(model, i)));
+            in.split.push_back(i < int(fit.tensor_split.size()) ? fit.tensor_split[i] : params.tensor_split[i]);
+        }
+        if (fit.ran) {
+            for (const auto & o : fit.overrides) {
+                in.overrides.push_back({o.first, o.second});
+            }
+        } else {
+            for (const auto & o : params.tensor_buft_overrides) {
+                if (o.pattern == nullptr) {
+                    break;
+                }
+                in.overrides.push_back({o.pattern, o.buft != nullptr && ggml_backend_buft_is_host(o.buft)});
+            }
+        }
+        return llama_grpc::build_fit_report(in);
+#else
+        (void) params;
+        return nullptr;
+#endif
     }
 
     grpc::Status LoadModel(ServerContext* context, const backend::ModelOptions* request, backend::Result* result) override {
@@ -3365,6 +3473,35 @@ public:
             }
         }, &error_capture_data);
         
+        // Report the load progress llama.cpp measures. server_context sets
+        // its own progress callback on the model params and forwards each
+        // value through the state callback, so that is where we listen; a
+        // load_progress_callback set on params would be overwritten. The
+        // callback runs on this thread; LoadProgress reads the tracker from
+        // another one.
+        ctx_server.set_state_callback([this](server_state state, json payload) {
+            if (state == SERVER_STATE_READY) {
+                load_progress.finish();
+                return;
+            }
+            if (state != SERVER_STATE_LOADING || !payload.is_object()) {
+                return;
+            }
+            if (payload.contains("value") && payload.contains("current")) {
+                std::vector<std::string> stages;
+                if (payload.contains("stages") && payload["stages"].is_array()) {
+                    for (const auto & st : payload["stages"]) {
+                        if (st.is_string()) {
+                            stages.push_back(st.get<std::string>());
+                        }
+                    }
+                }
+                load_progress.update(stages, payload.value("current", std::string()), payload.value("value", 0.0f));
+            } else if (payload.contains("stage") && payload["stage"].is_string()) {
+                load_progress.enter_stage(payload["stage"].get<std::string>());
+            }
+        });
+
         // load the model
         bool load_success = ctx_server.load_model(params);
         
@@ -3383,6 +3520,12 @@ public:
             // Add captured error details if available
             {
                 std::lock_guard<std::mutex> lock(error_capture_data.error_mutex);
+#if LOCALAI_HAS_FIT_STREAM
+                if (!params.localai_fit.refusal.empty()) {
+                    // fit_stream off: the model does not fit in memory and streaming is disabled
+                    error_msg += ". Error: " + params.localai_fit.refusal;
+                } else
+#endif
                 if (!error_capture_data.captured_error.empty()) {
                     error_msg += ". Error: " +
                                  localai::model_load_error_with_hint(error_capture_data.captured_error);
@@ -3438,7 +3581,18 @@ public:
         }
 #endif
 
+        // What the memory fit decided travels back in the load result, for the
+        // API and the UI (fit_report.h).
+        {
+            const nlohmann::json fit = memory_fit_report(params);
+            if (!fit.is_null()) {
+                LOG_INF("memory fit: %s\n", fit.dump().c_str());
+                result->set_metadata(nlohmann::json{{"memory_fit", fit}}.dump());
+            }
+        }
+
         //ctx_server.init();
+        load_progress.finish();
         result->set_message("Loading succeeded");
         result->set_success(true);
         loaded_model = true;

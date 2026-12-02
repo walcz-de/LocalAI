@@ -892,7 +892,13 @@
           "refuses more than eight settings that are not approval settings",
           "does not count against the cap of eight other settings",
           "retains the original output wire shape without chat extensions",
-          "takes a glyph with alpha at feature level 14, under the icon path rules"
+          "takes a glyph with alpha at feature level 14, under the icon path rules",
+          "a request with no level keeps content",
+          "a memory-off request keeps content",
+          "a zero-retention request keeps nothing",
+          "a request with an unknown level keeps nothing",
+          "accepts the known levels and refuses any other value",
+          "is a host feature level of its own"
         ]
       },
       {
@@ -1727,7 +1733,10 @@
       "changed digest",
       "unreviewed optional operation in verified manifest",
       "refuses even a reviewed zero-operation unsigned file when host grants are locked",
-      "serves a glyph under the rules of the icon, only when the receipt verified the declared one"
+      "serves a glyph under the rules of the icon, only when the receipt verified the declared one",
+      "removes the package two generations back after an upgrade and keeps its receipt in the journal",
+      "removes at startup the packages of old generations a host carried in",
+      "keeps the package of a running instance whatever its generation"
     ],
     "report": ".cache/addons/logs/lifecycle.json"
   },
@@ -1903,7 +1912,13 @@
           "accepts an empty list in memory that receipt.json leaves out",
           "refuses a receipt.json that differs from the journal receipt",
           "refuses a receipt.json that is not a receipt",
-          "preserves a committed opt-in receipt on malformed output without changing legacy validation"
+          "preserves a committed opt-in receipt on malformed output without changing legacy validation",
+          "uses the names of the host's levels",
+          "a normal request carries no level",
+          "a memory-off request carries memory-off",
+          "a zero-retention request carries zero-retention",
+          "does not send the field to an add-on of a lower feature level, whose reader would refuse it",
+          "replaces a level that the caller put in the request with the level of the call"
         ]
       },
       {
@@ -2294,7 +2309,10 @@
           "persists a search-index default and dispatches only its declared action through the owner",
           "carries a published report receipt when the original payload barely fits the SDK limit",
           "carries the chosen connection signed, only with a chat",
-          "gives the owner the connection the frontend chose for the chat"
+          "gives the owner the connection the frontend chose for the chat",
+          "signs the mark so it cannot be added after the fact, and signs other requests as before",
+          "reads a payload from an older sender as no chat turn",
+          "restores the mark in the context of the owner call, and only when the sender set it"
         ]
       },
       {
@@ -3959,7 +3977,10 @@
           "never invokes a legacy UI read named tool-progress, even if the polling frontend requested it",
           "carries a published report receipt when the original payload barely fits the SDK limit",
           "carries the chosen connection signed, only with a chat",
-          "gives the owner the connection the frontend chose for the chat"
+          "gives the owner the connection the frontend chose for the chat",
+          "signs the mark so it cannot be added after the fact, and signs other requests as before",
+          "reads a payload from an older sender as no chat turn",
+          "restores the mark in the context of the owner call, and only when the sender set it"
         ]
       },
       {
@@ -4465,7 +4486,10 @@
           "no longer official",
           "changed digest",
           "unreviewed optional operation in verified manifest",
-          "serves a glyph under the rules of the icon, only when the receipt verified the declared one"
+          "serves a glyph under the rules of the icon, only when the receipt verified the declared one",
+          "removes the package two generations back after an upgrade and keeps its receipt in the journal",
+          "removes at startup the packages of old generations a host carried in",
+          "keeps the package of a running instance whatever its generation"
         ]
       },
       {
@@ -4612,7 +4636,13 @@
           "accepts an empty list in memory that receipt.json leaves out",
           "refuses a receipt.json that differs from the journal receipt",
           "refuses a receipt.json that is not a receipt",
-          "preserves a committed opt-in receipt on malformed output without changing legacy validation"
+          "preserves a committed opt-in receipt on malformed output without changing legacy validation",
+          "uses the names of the host's levels",
+          "a normal request carries no level",
+          "a memory-off request carries memory-off",
+          "a zero-retention request carries zero-retention",
+          "does not send the field to an add-on of a lower feature level, whose reader would refuse it",
+          "replaces a level that the caller put in the request with the level of the call"
         ]
       },
       {

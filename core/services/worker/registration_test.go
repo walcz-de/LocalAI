@@ -15,7 +15,9 @@ var _ = Describe("Worker registration body", func() {
 		originalGetGPUAggregateInfo := getGPUAggregateInfo
 		originalGetSystemRAMInfo := getSystemRAMInfo
 		originalGetCPUInfo := getCPUInfo
+		originalDefaultThreads := defaultThreads
 		DeferCleanup(func() {
+			defaultThreads = originalDefaultThreads
 			totalAvailableVRAM = originalTotalAvailableVRAM
 			getGPUAggregateInfo = originalGetGPUAggregateInfo
 			getSystemRAMInfo = originalGetSystemRAMInfo
@@ -33,6 +35,12 @@ var _ = Describe("Worker registration body", func() {
 		Expect(body["cpu_logical_cores"]).To(Equal(uint64(24)))
 		Expect(body["cpu_usage_percent"]).To(Equal(float64(100)))
 		Expect(body["cpu_load_1"]).To(Equal(3.5))
+	})
+
+	It("reports the thread count the worker uses for a model that sets none", func() {
+		defaultThreads = func() int { return 6 }
+
+		Expect((&Config{}).registrationBody()).To(HaveKeyWithValue("default_threads", 6))
 	})
 
 	It("reports dynamic CPU telemetry on heartbeats", func() {
@@ -74,9 +82,18 @@ var _ = Describe("Worker registration body", func() {
 	})
 
 	It("drops a memory setting it cannot read", func() {
-		body := (&Config{MaxActiveBackends: "many", ModelSwap: "perhaps"}).registrationBody()
+		body := (&Config{MaxActiveBackends: "many", ModelSwap: "perhaps", DistributedMemoryEviction: "sometimes"}).registrationBody()
 		Expect(body).ToNot(HaveKey("max_active_backends"))
 		Expect(body).ToNot(HaveKey("model_swap"))
+		Expect(body).ToNot(HaveKey("distributed_memory_eviction"))
+	})
+
+	It("reports the node's eviction for memory as allow or never, and inherit as nothing", func() {
+		for env, want := range map[string]string{"allow": "allow", "true": "allow", "never": "never", "false": "never", "Never": "never"} {
+			Expect((&Config{DistributedMemoryEviction: env}).registrationBody()).To(HaveKeyWithValue("distributed_memory_eviction", want), env)
+		}
+		Expect((&Config{DistributedMemoryEviction: "inherit"}).registrationBody()).ToNot(HaveKey("distributed_memory_eviction"))
+		Expect((&Config{}).registrationBody()).ToNot(HaveKey("distributed_memory_eviction"))
 	})
 
 	It("includes the VRAM budget in the registration body when set", func() {

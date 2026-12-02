@@ -26,7 +26,8 @@
     "toasts": {
       "loaded": "Loaded {{model}}", "stopped": "Stopped {{model}}", "enabled": "Enabled {{model}}",
       "disabled": "Disabled {{model}}", "pinned": "Pinned {{model}}", "unpinned": "Unpinned {{model}}",
-      "deleted": "Deleted {{model}}", "reloaded": "Configurações dos modelos recarregadas"
+      "deleted": "Deleted {{model}}", "reloaded": "Configurações dos modelos recarregadas",
+      "deleteQueued": "A exclusão de {{model}} está na fila. Ela começa quando as operações de modelos em andamento terminarem, e até lá os arquivos continuam no disco. Atividade mostra o progresso."
     },
     "confirm": {
       "stopTitle": "Stop Model", "stopMessage": "Stop model {{model}}?",
@@ -318,7 +319,19 @@
       "all": "Auto: todas as {{total}} camadas na GPU.",
       "someMoe": "Auto: {{gpu}}/{{total}} camadas na GPU, especialistas de {{moe}} camadas na memória do sistema.",
       "allMoe": "Auto: todas as {{total}} camadas na GPU, especialistas de {{moe}} camadas na memória do sistema.",
-      "cpu": "Auto: todas as {{total}} camadas na CPU."
+      "cpu": "Auto: todas as {{total}} camadas na CPU.",
+      "failed": "Auto não conseguiu posicionar o modelo, então o carregamento usou os valores do arquivo do modelo: {{reason}}",
+      "failedNoReason": "Auto não conseguiu posicionar o modelo, então o carregamento usou os valores do arquivo do modelo.",
+      "error": "Auto não conseguiu medir o modelo: {{reason}}",
+      "errorNoReason": "Auto não conseguiu medir o modelo."
+    },
+    "streaming": {
+      "title": "O streaming do disco está ligado.",
+      "noFit": "O modelo precisa de {{need}} de memória do sistema e há {{avail}} disponíveis, então os especialistas são lidos do SSD.",
+      "on": "O streaming está em Ligado, então os especialistas são lidos do SSD mesmo quando o modelo cabe na memória.",
+      "plain": "Os especialistas são lidos do SSD.",
+      "cache": "O cache de especialistas na GPU tem {{size}}.",
+      "slow": "Espere respostas mais lentas."
     },
     "moe": {
       "title": "Experts (MoE)",
@@ -434,5 +447,57 @@
     "toastDone_other": "{{name}} conectado. {{count}} modelos adicionados.",
     "toastSkipped": "{{count}} modelo não foi adicionado.",
     "toastSkipped_other": "{{count}} modelos não foram adicionados."
+  },
+  "host": {
+    "chipAria": "Seu host: {{summary}}. Mostrar memória, GPU e disco.",
+    "gpu": "GPU",
+    "memory": "Memória",
+    "disk": "Disco",
+    "noGpu": "Nenhuma encontrada",
+    "ramValue": "{{free}} livres de {{total}}",
+    "diskValue": "{{free}} livres de {{total}}",
+    "memoryShort": "{{memory}} de memória",
+    "cluster": "{{memory}} em {{node}}, o maior de {{nodes}} nós",
+    "node": "{{memory}} em {{node}}",
+    "diskText": "{{free}} livres de {{total}} no disco de modelos. {{low}}"
+  },
+  "add": {
+    "menuLabel": "Formas de adicionar um modelo",
+    "writeLabel": "Escrever uma configuração",
+    "writeDescription": "Defina à mão o backend, os arquivos e as opções.",
+    "importLabel": "Importar um modelo",
+    "importDescription": "De uma referência do Hugging Face, uma URL ou um caminho neste host.",
+    "remoteDescription": "Use modelos que rodam em outro servidor ou serviço."
+  },
+  "toolbar": {
+    "contextButton": "Contexto {{size}}",
+    "contextTitle": "Tamanho do contexto",
+    "contextHelp": "Os tamanhos e o encaixe nesta página são estimados com este tamanho de contexto.",
+    "filtersAria": "Filtros, {{count}} ativos",
+    "clearAll": "Limpar tudo",
+    "done": "Concluído",
+    "useCases": "Casos de uso",
+    "backend": "Backend",
+    "activeLabel": "Filtros ativos",
+    "remove": "Remover filtro: {{name}}",
+    "clear": "Limpar",
+    "backendChip": "Backend: {{name}}",
+    "everyBuild": "Todas as builds",
+    "p2pSource": "Fonte ponto a ponto",
+    "basisGpu": "Encaixe para {{memory}} de memória GPU",
+    "basisRam": "Encaixe para {{memory}} de memória",
+    "basisCluster": "Encaixe para {{memory}} em {{node}}",
+    "keysTitle": "Atalhos de teclado",
+    "keysButtonTitle": "Atalhos de teclado (?)",
+    "keysOpen": "abrir a página do modelo",
+    "keysHelp": "mostrar esta lista",
+    "densityTitle": "Linhas compactas (D)",
+    "reloadTitle": "Ler de novo as configurações dos modelos do disco"
+  },
+  "cleanup": {
+    "toasts": {
+      "queued_one": "A exclusão de {{models}} está na fila. Ela começa quando as operações de modelos em andamento terminarem, e até lá os arquivos continuam no disco. Atividade mostra o progresso.",
+      "queued_other": "A exclusão de {{count}} modelos está na fila: {{models}}. Ela começa quando as operações de modelos em andamento terminarem, e até lá os arquivos continuam no disco. Atividade mostra o progresso."
+    }
   }
 }

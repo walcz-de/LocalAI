@@ -75,7 +75,8 @@
       "pinned": "已固定 {{model}}",
       "unpinned": "已取消固定 {{model}}",
       "deleted": "已删除 {{model}}",
-      "reloaded": "已重新加载模型配置"
+      "reloaded": "已重新加载模型配置",
+      "deleteQueued": "{{model}} 的删除已排队。它会在当前正在运行的模型操作结束后开始，在此之前文件仍保留在磁盘上。可在“活动”中查看进度。"
     },
     "confirm": {
       "stopTitle": "停止模型",
@@ -615,7 +616,9 @@
       "failed": "无法删除 {{model}}：{{message}}",
       "skipped": "以下模型已在此期间加载，未删除：{{models}}",
       "abandoned_one": "你已离开页面，因此未删除 {{count}} 个模型。",
-      "abandoned_other": "你已离开页面，因此未删除 {{count}} 个模型。"
+      "abandoned_other": "你已离开页面，因此未删除 {{count}} 个模型。",
+      "queued_one": "{{models}} 的删除已排队。它会在当前正在运行的模型操作结束后开始，在此之前文件仍保留在磁盘上。可在“活动”中查看进度。",
+      "queued_other": "{{count}} 个模型的删除已排队：{{models}}。它会在当前正在运行的模型操作结束后开始，在此之前文件仍保留在磁盘上。可在“活动”中查看进度。"
     }
   },
   "page": {
@@ -960,7 +963,19 @@
       "all": "自动：全部 {{total}} 层在 GPU 上。",
       "someMoe": "自动：{{gpu}}/{{total}} 层在 GPU 上，{{moe}} 层的专家在系统内存中。",
       "allMoe": "自动：全部 {{total}} 层在 GPU 上，{{moe}} 层的专家在系统内存中。",
-      "cpu": "自动：全部 {{total}} 层在 CPU 上。"
+      "cpu": "自动：全部 {{total}} 层在 CPU 上。",
+      "failed": "自动无法放置该模型，因此加载使用了模型文件中的值：{{reason}}",
+      "failedNoReason": "自动无法放置该模型，因此加载使用了模型文件中的值。",
+      "error": "自动无法测量该模型：{{reason}}",
+      "errorNoReason": "自动无法测量该模型。"
+    },
+    "streaming": {
+      "title": "磁盘流式加载已开启。",
+      "noFit": "该模型需要 {{need}} 系统内存，而可用的只有 {{avail}}，因此专家从 SSD 读取。",
+      "on": "流式加载设为“开”，因此即使模型能放入内存，专家也从 SSD 读取。",
+      "plain": "专家从 SSD 读取。",
+      "cache": "GPU 上的专家缓存为 {{size}}。",
+      "slow": "回复会变慢。"
     }
   },
   "remote": {
@@ -1055,5 +1070,51 @@
     "toastDone_other": "已连接 {{name}}，添加了 {{count}} 个模型。",
     "toastSkipped": "有 {{count}} 个模型未添加。",
     "toastSkipped_other": "有 {{count}} 个模型未添加。"
+  },
+  "host": {
+    "chipAria": "你的主机:{{summary}}。显示内存、GPU 和磁盘。",
+    "gpu": "GPU",
+    "memory": "内存",
+    "disk": "磁盘",
+    "noGpu": "未找到",
+    "ramValue": "{{total}} 中可用 {{free}}",
+    "diskValue": "{{total}} 中可用 {{free}}",
+    "memoryShort": "{{memory}} 内存",
+    "cluster": "{{node}} 上的 {{memory}},{{nodes}} 个节点中最大的",
+    "node": "{{node}} 上的 {{memory}}",
+    "diskText": "模型磁盘 {{total}} 中可用 {{free}}。{{low}}"
+  },
+  "add": {
+    "menuLabel": "添加模型的方式",
+    "writeLabel": "编写配置",
+    "writeDescription": "手动设置后端、文件和选项。",
+    "importLabel": "导入模型",
+    "importDescription": "从 Hugging Face 引用、URL 或本主机上的路径导入。",
+    "remoteDescription": "使用在其他服务器或服务上运行的模型。"
+  },
+  "toolbar": {
+    "contextButton": "上下文 {{size}}",
+    "contextTitle": "上下文长度",
+    "contextHelp": "本页的大小和适配情况按此上下文长度估算。",
+    "filtersAria": "筛选,{{count}} 个生效",
+    "clearAll": "全部清除",
+    "done": "完成",
+    "useCases": "用途",
+    "backend": "后端",
+    "activeLabel": "生效的筛选",
+    "remove": "移除筛选:{{name}}",
+    "clear": "清除",
+    "backendChip": "后端:{{name}}",
+    "everyBuild": "所有构建",
+    "p2pSource": "点对点来源",
+    "basisGpu": "按 {{memory}} GPU 显存估算适配",
+    "basisRam": "按 {{memory}} 内存估算适配",
+    "basisCluster": "按 {{node}} 上的 {{memory}} 估算适配",
+    "keysTitle": "键盘快捷键",
+    "keysButtonTitle": "键盘快捷键 (?)",
+    "keysOpen": "打开模型页面",
+    "keysHelp": "显示此列表",
+    "densityTitle": "紧凑行 (D)",
+    "reloadTitle": "从磁盘重新读取模型配置"
   }
 }

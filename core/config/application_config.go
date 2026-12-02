@@ -167,6 +167,11 @@ type ApplicationConfig struct {
 	UploadLimitMB, Threads, ContextSize int
 	ArtifactDownloadConcurrency         int
 
+	// ThreadsAutoDetected is true when Threads is the default detected on
+	// this host at startup: no flag, environment variable or saved setting
+	// set it. In distributed mode a worker then uses its own default.
+	ThreadsAutoDetected bool
+
 	// MaxConcurrentBackendOperations bounds how many backend install, upgrade
 	// and delete operations run at once. Always >= 1.
 	MaxConcurrentBackendOperations int
@@ -335,6 +340,11 @@ type ApplicationConfig struct {
 	// room. The load waits for the LRU retry window, then fails with a
 	// retryable 503. Stored negated so the zero value keeps swap on.
 	DisableModelSwap bool
+	// DistributedMemoryEviction lets the distributed scheduler unload idle
+	// models on a node to make room for a model whose size estimate is read
+	// from its local weight file. Such an estimate can be too high, so it
+	// never refuses a load; without this setting it does not evict either.
+	DistributedMemoryEviction bool
 
 	// ModelLoadFailureCooldown is the base cooldown applied after a model load
 	// fails: new load attempts for that model are refused (HTTP 503 + Retry-After)
@@ -653,6 +663,7 @@ type AuthConfig struct {
 	LegacyOwnerEmail    string // account that keeps the root storage area created while auth was off
 	RegistrationMode    string // "open", "approval" (default when empty), "invite"
 	DisableLocalAuth    bool   // disable local email/password registration and login
+	LinkVerifiedEmail   bool   // a first OAuth/OIDC sign-in with a verified email may sign in to the local account of that email (off: refused)
 	APIKeyHMACSecret    string // HMAC secret for API key hashing; auto-generated if empty
 	DefaultAPIKeyExpiry string // default expiry duration for API keys (e.g. "90d"); empty = no expiry
 	SMTP                SMTPConfig
@@ -968,6 +979,13 @@ func WithForceEvictionWhenBusy(enabled bool) AppOption {
 func WithSizeAwareEviction(enabled bool) AppOption {
 	return func(o *ApplicationConfig) {
 		o.SizeAwareEviction = enabled
+	}
+}
+
+// WithDistributedMemoryEviction sets ApplicationConfig.DistributedMemoryEviction.
+func WithDistributedMemoryEviction(enabled bool) AppOption {
+	return func(o *ApplicationConfig) {
+		o.DistributedMemoryEviction = enabled
 	}
 }
 
@@ -1559,6 +1577,14 @@ func WithAuthLegacyOwnerEmail(email string) AppOption {
 func WithAuthRegistrationMode(mode string) AppOption {
 	return func(o *ApplicationConfig) {
 		o.Auth.RegistrationMode = mode
+	}
+}
+
+// WithAuthLinkVerifiedEmail lets a first OAuth/OIDC sign-in with a verified
+// email sign in to the local account with that email.
+func WithAuthLinkVerifiedEmail(link bool) AppOption {
+	return func(o *ApplicationConfig) {
+		o.Auth.LinkVerifiedEmail = link
 	}
 }
 

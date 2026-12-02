@@ -8,6 +8,18 @@ the build, so a llama.cpp bump fails loudly on the bump pull request.
 This file is for the maintainer who bumps llama.cpp and has to keep the
 patches alive. Other files in `patches/` are not applied.
 
+## Patch headers
+
+Every patch file starts with an author block, then a blank line, then the
+description. `patch` ignores all of it.
+
+- A patch we wrote: `Author: Ettore Di Giacinto <mudler@localai.io>`.
+- A backport of an upstream pull request: `Upstream-Author:` (every commit
+  author of the pull request, with the GitHub login), `Upstream-PR:` (the
+  URL) and, because we rebased, trimmed or changed it, `Adapted-by:` with our
+  name and what we changed. The original author is always listed, and so are
+  we when we reworked it.
+
 ## The patches
 
 | Patch | What it does |
@@ -22,8 +34,15 @@ patches alive. Other files in `patches/` are not applied.
 | `0008-llguidance-template-grammars.patch` | The grammars llama.cpp generates (chat-template tool calls, a response format next to tools) run on llguidance when `common_params_sampling::grammar_llguidance` is set: the GBNF is translated to llguidance Lark at sampler creation, the lazy triggers are kept, and the request falls back to GBNF when translation, compilation or llguidance fails, or when llguidance rejects a sampled token that GBNF accepts. `grpc-server.cpp` sets the field when `grammar_engine` is `llguidance` (`template_grammars_on_llguidance`, `grammar_engine.h`). Rules below. |
 | `0009-cuda-kv-rows-f16-convert.patch` | Backport of ggml-org/llama.cpp#33427 (open): with a unified KV cache and a quantized K/V type, CUDA flash attention converts only the K/V rows in use to f16. Builds on #32520. Test cases of the pull request left out. Drop it when the pin contains #33427. |
 | `0010-cuda-mmq-stream-k-column-order.patch` | Backport of ggml-org/llama.cpp#32921 (open): MMQ stream-k walks the column tiles outermost when a block gets several tiles (NVIDIA, dense, J == 128), so blocks that read the same rows of x share them in L2. Test cases left out. Drop it when the pin contains #32921. |
+| `0011-gemma4-thinking-off-after-tool.patch` | Gemma 4 with thinking off: after a tool result the template adds no generation prompt, so nothing closes the thought channel and the answer was parsed as reasoning (LocalAI #13613). `common/parsers/gemma4.cpp` appends the empty closed channel (`<\|channel>thought\n<channel\|>`) there, as the template does for a new model turn. Thinking on is unchanged. `gemma4_thinking_check.cpp` checks it against the template of the tree (ctest and `llg-template-check.sh`). Drop it when the pin does the same. |
 | `0012-cuda-fa-mma-ncols2-head-padding.patch` | Backport of ggml-org/llama.cpp#31641 (open): from 32 tokens up, the MMA flash attention kernel picks the `ncols2` that pads the GQA ratio least (ratios 5, 6, 9, 12). Test cases left out. Drop it when the pin contains #31641. |
+| `0014-cuda-mmvq-pdl-weight-staging.patch` | CUDA, Hopper and newer: the quantized mat-vec kernel (MMVQ) prefetches its weight rows into L2 before it waits for the previous kernel (PDL), and lets the next kernel launch once it has read its inputs. Weights only, bit-identical results. New header plus small hooks; `LLAMA_LOCALAI_PDL_STAGE=0`, or the model option `localai_pdl_stage:false`, runs the upstream code. Rules below. |
+| `0016-cuda-mmvq-moe-group-small.patch` | CUDA: `MUL_MAT_ID` with 2 to 8 tokens on the MMVQ path reads each expert once for all tokens routed to it. On by default only for MXFP4 experts on GB10 (DGX Spark), where it measured faster; `LLAMA_LOCALAI_MOE_GROUP_SMALL=0`, or the model option `localai_moe_group_small:false`, runs the upstream code everywhere, and `LLAMA_LOCALAI_MOE_GROUP_SMALL=1`, or `localai_moe_group_small:true`, runs it for every supported type. Rules below. |
 | `0017-spec-adaptive-draft.patch` | Adaptive speculative draft length: with `common_params::spec_adaptive` (model option `spec_adaptive`, `--spec-adaptive`), each step picks every decoding slot's draft length from the measured acceptance and step time (`draft_policy.h`). Off in `common.h`; LocalAI turns it on by default for a draft model. Rules below. |
+| `0040-hip-rdna35-q6k-mmq.patch` | HIP on RDNA3.5 (gfx115x): Q6_K matrix multiplications with 257 to 512 columns run on MMQ instead of dequantize + hipBLAS. `LLAMA_LOCALAI_RDNA35_Q6K_MMQ=0`, or the model option `localai_rdna35_q6k_mmq:false`, runs the upstream code. Rules below. |
+| `0041-hip-rdna35-fa-wmma-nogqa.patch` | HIP on RDNA3.5: prompt flash attention for models without GQA runs on the WMMA kernel instead of the tile kernel. `LLAMA_LOCALAI_RDNA35_FA_WMMA_NOGQA=0`, or the model option `localai_rdna35_fa_wmma_nogqa:false`, runs the upstream code. Rules below. |
+| `0060-fit-report.patch` | A record of what the memory fit (`--fit`, `common/fit.cpp`) decided: status, the reason when it gave up, `n_gpu_layers` and the context before and after, in `common_params::localai_fit`. `grpc-server.cpp` returns it with the load result (`fit_report.h`). Changes no decision. Rules below. |
+| `0061-fit-auto.patch` | fit_stream, the host-memory part of the memory fit: sizes the MoE cache from the GPU memory the fit left free, and when the host weights do not fit in the available RAM, loads them from the mapped file (mmap, no repack, no pinned host buffer) with random access advice and expert-keyed read-ahead instead of running out of memory. Model option `fit_stream` (auto by default), `LLAMA_LOCALAI_FIT_STREAM`. Rules below. |
 | `0070-metal-moe-fewrow.patch` | Metal: below 32 tokens, the tokens routed to the same expert share one read of its Q8_0 weights in `MUL_MAT_ID` (speculative verify windows, several decoding sequences). New kernel and dispatch files plus small hooks; `LLAMA_LOCALAI_METAL_MOE_FEWROW=0`, or the model option `localai_metal_moe_fewrow:false`, runs the upstream code. Rules below. |
 | `0071-metal-fa-gqa-rows.patch` | Metal: single-token decode flash attention over a long KV reads and dequantizes each K/V element once for several query heads of a GQA group (Q8_0 K/V, or F16 with head size 64 and 8 or more heads per KV head). New kernel and dispatch files plus small hooks; `LLAMA_LOCALAI_METAL_FA_GQA=0`, or the model option `localai_metal_fa_gqa:false`, runs the upstream code. Rules below. |
 
@@ -36,8 +55,19 @@ loads the model, and keeps a variable that is already set in the environment.
 The option names and variables are in `patch_switches.h` and in
 `PatchSwitches` (`pkg/enginesettings/llamacpp/patches.go`), which the model
 editor draws and a test keeps equal to the header. A new switch needs an entry
-in both tables and a row in the switches table of
-`docs/content/models/engine-settings.md`.
+in both tables, its option and variable in the row of the patch above (the test
+checks the row), the hint translations of the model editor and a row in the
+switches table of `docs/content/models/engine-settings.md`.
+
+An option is a bool: `true` writes `1` and `false` writes `0`. Most switches
+are on when unset, so `false` is the only useful value. 0016 is `auto` when
+unset (on only where it measured faster), so `true` forces it on and `false`
+off. 0014 also reads `2` from the environment, which the option never writes.
+
+The model editor has a Profile choice over all the switches (`patchProfiles`
+in `patches.go`): Recommended leaves every switch unset, Upstream llama.cpp
+sets every switch to `false`, and any other mix reads as Custom. Both profiles
+are built from the table, so a new switch is part of them.
 
 ## Upstream speed backports (0009, 0010, 0012)
 
@@ -68,6 +98,31 @@ Measured and not carried (do not add them back without new numbers):
 - ggml-org/llama.cpp#31022 (Vulkan `mul_mat_vecq` dequant hoist): on Strix
   Halo (RADV gfx1151), Qwen3-8B Q4_K_M decode with 8 sequences is 6% to 8%
   slower; single-stream decode is unchanged.
+
+- Lean MTP prefill (the `qwen35` and `qwen35moe` MTP draft graphs keep only
+  the output rows after the MTP attention; 12 lines in each of
+  `src/models/qwen35.cpp` and `qwen35moe.cpp`, the same crop the
+  `nemotron_h_moe`, `qwen3next` and `glm5-next` MTP graphs already do): it is
+  exact (identical greedy text, draft counts and acceptance with and without
+  it), but it is not measurably faster. On Thor, Ornith-1.5-35B-A3B Q8_0 with
+  `draft-mtp`, time to first token for 2K, 8K and 32K prompts is 1.0%, 0.3% and
+  0.3% lower, inside the 1.5% spread between server launches (6 runs each,
+  two launches per setting). MTP adds about 8% to the time to first token
+  there; the FFN of the MTP layer is only a small part of that. Qwen3-8B
+  (no MTP graph) is unchanged. GB10 not measured.
+- Merged projection weights for Inkling 2 (q, k, v, gate, relative bias and
+  sink weights of a layer share one input, so one matmul could do the work of
+  up to six): with a prototype that copies the weights into one tensor per
+  group (+635 MiB), Thor decode is +2.8% (`-n 128`) and +1.6% at 4 and 8
+  sequences, prompt processing +0.3%; Strix (Vulkan) is within noise. Prompt
+  batches are not bit-exact (the greedy text differs from the first token on
+  with the default micro-batch; decode one token at a time is identical).
+  A version without the copy needs the loader to allocate the weights of a
+  group as one tensor and the originals as views: on CUDA, quantized tensors
+  are padded at the end to 512 columns, so separately allocated weights are
+  never adjacent, and a loader change (a group allocation, mmap and the
+  repacked and split buffer types left out) is well over the size a LocalAI
+  patch should have. Not worth it for the gain.
 
 Rules for each bump:
 
@@ -237,6 +292,223 @@ Drop 0017 when upstream chooses the draft length from measured cost
 `common/speculative.cpp` or `tools/server/server-context.cpp`), and map
 `spec_adaptive` to the upstream switch.
 
+## Rules for 0060 (memory fit record)
+
+The memory fit (`common_fit_params()`, called by `common_fit_apply()` before
+the model loads) changes a local copy of the model and context parameters and
+logs what it did. Only the tensor split and the tensor override list, which
+are buffers of `common_params`, survive it; the chosen `n_gpu_layers`, the
+context size and the reason why the fit gave up do not. 0060 keeps them in
+`common_params::localai_fit` (`common/localai-fit-report.h`, header only), so
+`grpc-server.cpp` reads them from `server_context_impl::params_base` after the
+load and builds the `memory_fit` object of the load result
+(`fit_report.h`, tested by `fit_report_test.cpp`). The patch changes no
+decision of the fit and has no switch. `prepare.sh` probes the field
+(`LOCALAI_HAS_FIT_REPORT`); a fork without the patch returns no report.
+
+| Hook | Anchor (grep) | What it does |
+|---|---|---|
+| R1 | `localai-fit-report.h` in `common.h` | The include and the field `localai_fit` after `fit_params_target`. |
+| R2 | `localai_fit_report_begin` in `common.cpp` | `common_fit_apply()` clears the record, then records the inputs and keeps the status that `common_fit_params()` returns (upstream discards it). |
+| R3 | `localai_fit_report_end` in `common.cpp` | Records `n_gpu_layers` and `n_ctx` after the fit. |
+| R4 | `localai_fit_last_message()` in `fit.cpp` | Each catch block of `common_fit_params()` keeps the exception message ("n_gpu_layers already set by user to 999, abort", ...). |
+| R5 | `n_ctx_loaded` in `common.cpp` | The size of the context that `common_init_result` created. |
+| R6 | `localai_fit` in `server-context.cpp` | `server_context_impl::load_model()` copies the record from its `params_base` to the caller's `params`. |
+
+The record also keeps the tensor split and the override list that the fit
+wrote (they live in buffers of the server's own copy of the parameters, which
+the caller cannot reach). `grpc-server.cpp` takes the rest from the loaded
+model: the GPU devices
+(`llama_model_n_devices`, `llama_model_get_device` from `src/llama-ext.h`),
+the layer count, and the per-device layer counts that the fit writes to
+`tensor_split` with two or more GPUs. A layer counts as "experts in host memory" when an override
+with a host buffer type matches its FFN tensors (`blk.N.ffn_...`); a pattern
+without a layer number (`cpu_moe`) counts every layer.
+
+Upstream invariants it relies on. Check them after a bump:
+
+1. `common_fit_apply()` is the only caller of `common_fit_params()` for the
+   main model, and `common_init_result` passes the caller's `common_params`
+   to it by reference (the server's `params_base`).
+2. `common_fit_params()` reports every give-up by throwing
+   `common_params_fit_exception` or `std::runtime_error` inside
+   `common_params_fit_impl()` and catching it.
+3. The fit writes per-device layer counts to `tensor_split` only with two or
+   more devices, and its overrides use `blk\.N\.ffn_...` patterns with the
+   CPU buffer type for host memory.
+4. `n_gpu_layers` -1 means auto to the fit and all layers to the loader; the
+   fit gives up when it is anything else ("already set by user").
+
+Drop 0060 when upstream returns the fit's decisions to the caller (probe: a
+result struct or out-parameter of `common_fit_params()` or
+`common_fit_apply()`), and read that instead.
+
+## Rules for 0061 (fit_stream)
+
+Upstream's fit (`common/fit.cpp`) compares the model with the free memory of
+the GPUs only and treats host memory as unlimited. It never sets the MoE
+cache, the load mode or repacking. With `--repack` (on by default) and the
+pinned host buffer of a GPU backend (unless `--no-host`), the host weights are
+copied to ordinary memory: only tensors in the default CPU buffer type stay
+backed by the mapping (`llama-model.cpp`, the `buffer_from_host_ptr` branch
+where the weight buffers are created). So a MoE model larger than RAM runs out of memory instead of
+reading its experts from the file.
+
+0061 runs after the fit, in `common_fit_apply()`, from
+`common/localai-fit-auto.cpp`:
+
+1. It skips everything when the fit left every layer on a GPU and no tensor
+   override points to host memory (a model that fits keeps upstream's path and
+   load time; `on` still streams), and when the fit reported an error.
+2. It measures the model again with the fitted parameters
+   (`common_get_device_memory_data()`, a `no_alloc` load).
+3. MoE cache: when expert weights stay in host memory and `moe_cache_size` is
+   0 (and there is no draft or MTP model), it reserves a cache of a quarter of
+   the host weights, at most 4 GiB, in steps of 256 MiB, and runs the fit again
+   with the cache set: the cache is part of the memory of the context, so the
+   fit gives it room by keeping fewer experts on the GPU. It halves the cache
+   up to twice when that does not fit, and goes back to the first fit when no
+   size works. (Sizing the cache from the memory the fit left free finds almost
+   none: the fit fills each GPU up to its margin.)
+4. Host memory: when the weights, context and compute buffers in host memory
+   (plus everything on an integrated GPU, which shares the RAM) exceed the
+   available RAM less 2 GiB, it streams: load mode `mmap` (from `auto` or
+   `none`), no repack, no host buffer. A load mode the user set to `mlock`,
+   `mmap+mlock` or `dio` is kept, with a warning, and nothing streams. The
+   available RAM is `MemAvailable`, capped by the headroom of the process's
+   cgroup v2 and of each parent with a `memory.max` (file cache counts as free).
+   A CPU-only load, where the fit gives up, takes the same path.
+5. While streaming, the loader maps the expert tensors with random access
+   advice and without `MAP_POPULATE` (`src/localai-stream.h`), and the CPU
+   `MUL_MAT_ID` asks the kernel to read the experts the op selected, all at
+   once, in 128 KiB steps (`ggml/src/ggml-cpu/localai-expert-readahead.h`).
+6. It records what it did in `common_params::localai_fit` (0060), which the
+   `memory_fit` report returns.
+
+The no-repack and no-host step sits behind one function,
+`localai_fit_stream_plain_mmap_path()`, which returns true today. A
+disk-backed host MoE cache (upstream #33248) keeps the experts out of the host
+buffers and uploads faster from pinned memory, so a backport of it makes that
+function return false while its cache is on.
+
+Switches: `common_params::localai_fit_stream` (0 off, 1 auto, 2 on, -1 unset;
+model option `fit_stream`). The field wins; unset, the environment variable
+`LLAMA_LOCALAI_FIT_STREAM=off|auto|on` gives the default, then auto.
+`grpc-server.cpp` sets the field from the model option, else from the instance
+default `LOCALAI_FIT_STREAM` (an invalid value is ignored with a warning), so
+that the option of a model wins.
+
+Modes. `auto` streams only when the host weights do not fit in the available
+RAM; `on` always streams. `off` is not upstream's behaviour: a load whose host
+weights do not fit in the available RAM would otherwise be paged in from disk
+by the kernel (a plain mmap), so `off` refuses it. `localai_fit_auto_apply()`
+sets `common_params::localai_fit.refusal`, and `common_init_result` stops
+before it loads the model; `grpc-server.cpp` puts the message in the load error
+("model does not fit in memory and disk streaming is disabled (fit_stream:
+off): it needs N MiB of host memory and M MiB are available"). With `off` it
+does no MoE cache reservation and no mapping change. A model that fits, or that
+the fit left entirely on the GPUs, takes the upstream path. Nothing in
+`fit_stream` writes to disk: no usage profile, sidecar file or trace exists. A
+feature that writes would be a separate switch, off by default. For A/B tests:
+`LLAMA_LOCALAI_STREAM_MADV=0` keeps upstream's mapping advice while streaming,
+`LLAMA_LOCALAI_EXPERT_READAHEAD=0` turns the read-ahead off (fit_stream sets it
+to 1 when it streams, unless it is set).
+
+| Hook | Anchor (grep) | What it does |
+|---|---|---|
+| F1 | `localai_fit_stream` in `common.h` | The switch field. |
+| F2 | `localai_fit_auto_apply` in `common.cpp` | Runs fit_stream after `common_fit_params()`; the include. |
+| F2b | `localai_fit.refusal` in `common.cpp` | `common_init_result` stops before loading when `fit_stream` off refused the load. |
+| F3 | `localai-fit-auto.cpp` in `common/CMakeLists.txt`, `localai-stream.cpp` in `src/CMakeLists.txt` | Build the new files. |
+| F4 | `localai_stream_active` in `llama-model-loader.cpp` | `init_mappings()` adds the expert tensor ranges to the ranges it gives `llama_mmap` (random advice, no populate) while streaming. |
+| F5 | `localai_expert_readahead` in `ggml-cpu.c` | After `MUL_MAT_ID` groups the rows by expert (thread 0), the read-ahead of the selected experts. |
+
+Upstream invariants it relies on. Check them after a bump:
+
+1. `common_fit_apply()` gets the `llama_model_params` and
+   `llama_context_params` that `common_init_result` then loads with.
+2. `common_get_device_memory_data()` returns one entry per device of the
+   model, then the host, each with model, context and compute bytes.
+3. `llama_mmap` maps a "lazy" range with `POSIX_MADV_RANDOM` and leaves out
+   `MAP_POPULATE` when any such range exists; the WILLNEED prefetch covers the
+   rest of the file.
+4. Host tensors in the default CPU buffer type are backed by the mapping when
+   the load mode maps the file (`buffer_from_host_ptr`).
+5. In `ggml_compute_forward_mul_mat_id`, thread 0 fills `matrix_row_counts`
+   before the barrier, and expert `e` of `src0` is `nb[2]` bytes at
+   `e * nb[2]`.
+
+Measured on a 16-core x86 host without a GPU, Qwen3-30B-A3B Q4_K_M (17.3
+GiB file, 18396 MiB in host memory with a 4096 context), 16 threads, varied
+token ids (a repeated token selects the same experts every step and hides the
+cost of streaming), page cache dropped before each run, two runs each:
+
+| Setting | Memory limit | Load | pp64 or pp256 t/s | tg t/s | Major faults |
+|---|---|---|---|---|---|
+| fit_stream off | none | 6.2 s | 297, 291 (pp256) | 20.0, 19.9 | 18 |
+| fit_stream auto (does not stream) | none | 6.4 s | 291, 289 (pp256) | 19.8, 19.9 | 13 |
+| fit_stream off | cgroup 10 GiB | killed (out of memory) after 8 s | - | - | - |
+| auto: mmap, no repack, no host, random advice, read-ahead | cgroup 10 GiB | 1.0 s | 182, 189 (pp64) | 11.7, 11.6 | 800 |
+| same without the read-ahead | cgroup 10 GiB | 3.9 s | 202, 202 (pp64) | 6.1, 6.1 | 2.55 M |
+| same with upstream's advice (populate, sequential) and no read-ahead | cgroup 10 GiB | 12.0 s | 6.3, 6.3 (pp64) | 0.14, 0.15 | 120 k |
+| auto (streams) | cgroup 6 GiB | 0.9 s | 15.8, 16.4 (pp64) | 5.6, 5.6 | 2.4 k, 3.0 k |
+| fit_stream on (streams although RAM is enough) | none | 1.0 s | 375, 386 (pp256) | 17.2, 17.5 | 353, 118 |
+
+The random advice is what makes streaming usable (upstream's
+`MAP_POPULATE` and sequential read-ahead thrash once the file does not fit),
+and the read-ahead doubles decode on top of it. When the model fits, streaming
+costs about 13% of decode on this host (no repacked kernels), which is why
+`auto` streams only when the host weights do not fit. Without a memory limit
+fit_stream measures once more at load (about 0.2 s) and changes nothing.
+Turning repacking off changes the CPU kernels used for the host weights, so
+streamed output is not bit-identical with a repacked load; the advice and the
+read-ahead are only hints.
+
+Through LocalAI's `llama-cpp` grpc-server (CPU build, same model, a
+`LoadModel` and one 128-token `Predict` with a 73-token prompt): without a
+limit and with `fit_stream` auto, the load result carries `memory_fit` with
+`status` `unchanged`, `streaming` false, and decode runs at 18.4 tokens per
+second (18.6 with an explicit `gpu_layers: 999`, `auto_layers` false). Under a
+10 GiB cgroup limit, auto reports `status` `adjusted`, `streaming` true,
+`load_mode` `mmap`, `repack` false, `no_host` true, 18167 MiB needed against
+10170 MiB available, and decodes at 10.8 tokens per second; with
+`fit_stream:off` the backend is killed and the load fails. `fit_stream:on`
+without a limit streams as well (14.1 tokens per second).
+
+MoE cache on NVIDIA Thor (sm_110, unified memory, `llama-bench`-like probe
+with 512 prompt and 128 generated tokens of varied token ids), Ornith 1.5
+35B-A3B Q8_0 (37.8 GB), context 8192, fit target 90 GiB so that the fit must
+keep experts in host memory (9 layers without a cache; no real out-of-memory
+case exists on this 122 GB host):
+
+| Setting | Layers with experts in host memory | Decode t/s (3 runs) |
+|---|---|---|
+| no cache (`fit_stream` off) | 9 | 26.2, 26.8, 26.4 |
+| `fit_stream` auto: reserves 1536 MiB and fits again | 11 | 33.6, 33.6, 32.2 |
+| explicit `moe_cache_mib` 2048 | 12 | 38.5, 42.3 |
+| explicit `moe_cache_mib` 8192 | 19 | 38.4, 38.2 |
+
+A cache set after the fit, from the memory the fit left free, would be almost
+empty: the fit fills each GPU up to its margin (233 MiB left here). That is
+why 0061 reserves the cache and fits again. A model that fits (Qwen3-8B
+Q4_K_M, 37 of 37 layers on the GPU) is not touched by `auto`: same layers,
+prompt 1277 and decode 40.0 t/s with `fit_stream` off, 1279 and 40.2 with auto
+(3 runs each, within 1%).
+
+The three modes on a model that does not fit, with `LLAMA_LOCALAI_RAM_MIB=20000`
+(a 20000 MiB RAM budget) for the 37.8 GB model on Thor, 64 prompt and 16
+generated tokens:
+
+| Mode | CPU only | With the GPU (experts of 11 layers in host memory, 1536 MiB cache) |
+|---|---|---|
+| `off` | load refused: "model does not fit in memory and disk streaming is disabled (fit_stream: off): it needs 35834 MiB of host memory and 20000 MiB are available (2048 MiB are kept free)" | load refused (needs 35850 MiB) |
+| `auto` | streams (mmap, no repack, no host buffer): 6.7 t/s | streams: 27.5 t/s |
+| `on` | streams: 10.3 t/s | streams: 22.3 t/s |
+
+Not done: reading ahead the experts of layer l+1 from the choices of the
+previous token, the read-ahead in the MoE cache copy callback, a contiguous
+per-expert file layout and #33248 itself.
+
 ## Rules for 0008
 
 Scope: `common/` only. New files `common/gbnf-to-lark.{h,cpp}` (the
@@ -345,6 +617,293 @@ triggers (probe: `llguidance` next to `grammar_lazy` or `grammar_triggers` in
 emit llguidance grammars directly. If upstream changes `common_llg`, the
 tokenizer in `llguidance.cpp` or the grammar branch of `common_sampler_init`,
 re-port L2 to L5 from the anchors above.
+
+## Rules for 0014 (CUDA MMVQ weight staging before the PDL wait)
+
+Scope: the CUDA backend, NVIDIA Hopper and newer (the archs where ggml uses
+programmatic dependent launch, `GGML_CUDA_USE_PDL`). New file
+`ggml/src/ggml-cuda/localai-pdl-stage.cuh`; hooks in `mmvq.cu` and one field
+in `common.cuh`. HIP, MUSA and older archs compile to the upstream code.
+
+With PDL a kernel can be resident while the kernels before it still run;
+`ggml_cuda_pdl_sync()` makes it wait for them. Upstream `mul_mat_vec_q`
+waits before it touches any memory, weights included, and never triggers its
+successor early. With 0014, a block without MUL_MAT_ID ids computes its src0
+offset from the block index, prefetches all of its src0 rows (and the fused
+gate rows) into L2, then waits. After the main loop it calls
+`ggml_cuda_pdl_lc()`, so the next kernel can launch during the reduction and
+the store. Arithmetic and summation order are unchanged: results are
+bit-identical.
+
+Safety: the code before the wait can overlap any earlier kernel of the chain,
+not only the previous one (a kernel such as `quantize_q8_1` triggers its
+successor at its start). So it reads only tensors in a buffer with usage
+`GGML_BACKEND_BUFFER_USAGE_WEIGHTS`, which no kernel of the graph writes.
+A quantized KV cache or any compute tensor as src0 keeps the upstream order.
+The early trigger is safe because a dependent kernel still waits for the full
+completion of this one (`griddepcontrol.wait` semantics) before it reads dst,
+and the code before its own wait never writes.
+
+`LLAMA_LOCALAI_PDL_STAGE` (read once per process): `0` runs the upstream
+code, `1` (default) stages weights, `2` stages any src0. `2` exists for
+`test-backend-ops`, which does not allocate its tensors as weights. The model
+option `localai_pdl_stage` writes `1` (`true`) or `0` (`false`).
+
+| Hook | Anchor (grep) | What it does |
+|---|---|---|
+| P1 | `localai_pdl_stage` in `ggml_cuda_mm_fusion_args_device` (`common.cuh`) | One `int` field that carries the staging bits to the kernel. |
+| P2 | `localai_pdl_stage_mmvq` before `ggml_cuda_pdl_sync()` in `mul_mat_vec_q` (`mmvq.cu`) | The L2 prefetch of the block's rows, only without ids. |
+| P3 | `localai_pdl_stage_trigger` before `tmp_shared` in `mul_mat_vec_q` | The early launch trigger after the main loop. |
+| P4 | `fusion_local.localai_pdl_stage` in `ggml_cuda_mul_mat_vec_q` | Sets the bits from the buffer usage of src0 and of the fused gate. |
+| P5 | `#include "localai-pdl-stage.cuh"` at the top of `mmvq.cu` | |
+
+Upstream invariants it relies on. Check them after a bump:
+
+1. `mul_mat_vec_q` calls `ggml_cuda_pdl_sync()` once, before the first read
+   of ids, src1 or dst, and the channel and sample of src0 without ids are
+   `fastdiv(channel_dst, channel_ratio)` and `fastdiv(blockIdx.z,
+   sample_ratio)`.
+2. Every thread of the block reaches the line after the main K loop (no early
+   return before it), and nothing after it reads an input the next kernel
+   can write.
+3. Weight tensors live in buffers with usage
+   `GGML_BACKEND_BUFFER_USAGE_WEIGHTS` and no graph node writes them.
+4. Each PDL-launched kernel calls `ggml_cuda_pdl_sync()` before it reads the
+   output of an earlier kernel and writes nothing before it.
+
+Measured on NVIDIA Thor (sm_110) and GB10 (DGX Spark, sm_121), CUDA 13.0,
+the same binary with the switch off and on, alternated, 3 runs of
+`llama-bench -n 128 -p 0 -r 5 -fa 1`, medians (t/s; spread across runs
+under 1%):
+
+| Model | Thor off | Thor on | on/off | GB10 off | GB10 on | on/off |
+|---|---|---|---|---|---|---|
+| Qwen3-8B Q4_K_M | 40.58 | 43.12 | 1.063 | 46.93 | 53.32 | 1.136 |
+| gpt-oss-20b MXFP4 | 53.83 | 57.34 | 1.065 | 86.28 | 89.41 | 1.036 |
+| Ornith-1.5-35B-A3B Q8_0 (MoE) | 52.05 | 55.49 | 1.066 | 63.78 | 65.64 | 1.029 |
+
+The early trigger alone gave -0.9% to +1.3%, and a prefetch of only the first
+weight line of each thread gave +0.2% to +4.2%; the whole-row prefetch is
+what helps. In `test-backend-ops perf` a lone MUL_MAT (n 1 to 4) gets slower
+on Thor (geomean +7.8%, up to +23% for Q4_K with k = 4096) and is unchanged on
+GB10 (geomean -1.4%): with nothing running before the kernel, the prefetch
+only adds requests. In a graph the prefetch overlaps the kernels before the
+mat-vec. Upstream PDL as a whole gives +0.1% to +1.4% on these devices
+(`GGML_CUDA_PDL=0` against the default), so the gain comes from the staging,
+not from PDL itself.
+
+Drop it when the pin contains an equivalent: watch for MMVQ code before
+`ggml_cuda_pdl_sync()` or a `ggml_cuda_pdl_lc()` in the dense
+`mul_mat_vec_q`.
+
+## Rules for 0016 (CUDA MUL_MAT_ID with 2 to 8 tokens, expert read once)
+
+Scope: the CUDA backend. New file `ggml/src/ggml-cuda/localai-mmvq-moe-group.cuh`
+(kernel and host launch), one include and one dispatch branch in `mmvq.cu`.
+
+What upstream does at the pin, for `MUL_MAT_ID` with 2 to 24 tokens:
+
+- Few-row MMQ (`mmq-few.cu`) groups the tokens by expert: one CUDA block
+  per (expert, group of up to 8 of its tokens), so each expert is read once
+  per window. It covers Q8_0, Q3_K to Q6_K, IQ3_S, IQ4_NL and IQ4_XS. On GB10
+  it starts at 2 tokens (8 for IQ4_*), on other NVIDIA GPUs only above the
+  MMVQ limit (9 tokens on Ada and newer, `ggml_cuda_mmq_few_min_ncols`).
+- Everything else up to 8 tokens runs `mul_mat_vec_q_moe`: one warp per
+  (token, slot) pair, so an expert shared by several tokens is read once per
+  token. That is MXFP4 and the legacy types on GB10, and every type on Thor
+  and other NVIDIA GPUs.
+
+0016 replaces the second case: the grid keeps one CUDA block per pair and
+row block; the block of the first pair of an expert computes all pairs of
+that expert against one read of the expert rows, and the other blocks exit.
+
+It measured faster only for MXFP4 on GB10, so that is the default; the other
+cases run the upstream kernel. On Thor it was slower for every type (fewer
+SMs: the leader blocks leave too little parallelism), and on GB10 Q2_K and
+IQ4_XS lose too. `LLAMA_LOCALAI_MOE_GROUP_SMALL` (read once): unset = the
+default above, `0` = upstream everywhere, `1` = every supported type on every
+GPU (Q4_0 to Q8_0, MXFP4, Q2_K to Q6_K, IQ4_NL, IQ4_XS; not NVFP4, not the
+shared-expert fusion). The model option `localai_moe_group_small` writes `1`
+(`true`) or `0` (`false`); unset leaves the variable alone, so the default
+stays `auto`. The model editor shows that default as Auto.
+
+| Hook | Anchor (grep) | What it does |
+|---|---|---|
+| G1 | `localai_mul_mat_vec_q_moe_group_launch` before `Multi-token MUL_MAT_ID path` in `mul_mat_vec_q_switch_ncols_dst` (`mmvq.cu`) | Launches the grouped kernel and returns, or falls through to the upstream kernel. |
+| G2 | `#include "localai-mmvq-moe-group.cuh"` above `mul_mat_vec_q_switch_ncols_dst` | The header uses the type tables of `mmvq.cu` (`get_vec_dot_q_cuda`, `get_vdr_mmvq`), so it is included after them. |
+
+Upstream invariants it relies on. Check them after a bump:
+
+1. `mul_mat_vec_q_switch_ncols_dst` sends `ids && ncols_dst > 1` to
+   `mul_mat_vec_q_moe_launch`, with the same strides (`stride_col_y` per
+   token, `stride_channel_y` per slot, dst `[row, slot, token]`).
+2. The MMVQ dot products `vec_dot_*_q8_1(vx, y, kbx, iqs)` and
+   `get_vdr_mmvq` keep their signatures.
+3. The fusion struct fields `gate`, `x_bias`, `gate_bias`, `glu_op`,
+   `glu_limit` mean what they mean in `mul_mat_vec_q_moe`; with
+   `shared_up`, `x_scale` or `gate_scale` set the upstream kernel runs.
+4. `ggml_cuda_mmq_few_min_ncols` still leaves MXFP4 out of few-row MMQ.
+   If upstream adds MXFP4 there, GB10 no longer reaches 0016 and the patch
+   can go.
+
+Measured with the switch off (`0`) and on (`1`), same binary, alternated,
+2 runs, `llama-batched-bench -npp 128 -ntg 64`, decode t/s (spread under 1%):
+
+| Model, device | 2 seq | 4 seq | 8 seq |
+|---|---|---|---|
+| gpt-oss-20b MXFP4, GB10, off / on | 132.0 / 133.0 | 198.5 / 211.5 | 256.8 / 288.4 |
+| Ornith 35B-A3B Q8_0, GB10, off / on | 99.7 / 99.5 | 149.4 / 149.3 | 211.0 / 211.4 |
+| gpt-oss-20b MXFP4, Thor, off / on | 107.3 / 72.5 | 132.2 / 92.2 | 137.0 / 104.1 |
+| Ornith 35B-A3B Q8_0, Thor, off / on | 97.6 / 82.8 | 134.0 / 103.7 | 183.5 / 121.2 |
+
+Ornith on GB10 does not change because few-row MMQ already takes its Q8_0
+experts. Single-stream decode does not change (one token never reaches the
+kernel). `test-backend-ops -o MUL_MAT_ID` and `-o MUL_MAT_ID_FUSION` pass
+with the switch on (`1`) on Thor, GB10 and, for an earlier tree, ROCm
+gfx1151. A rewrite with the tokens as compile-time columns was faster than
+this kernel on Thor for gpt-oss but still slower than upstream (verify-window
+proxy `llama-perplexity -ub 8`: 14.2 s upstream, 18.1 s grouped), so it was
+not kept.
+
+Drop it when the pin contains an equivalent: few-row MMQ for MXFP4, or an
+expert-grouped MMVQ MoE path.
+
+## Rules for 0040 (HIP Q6_K on MMQ on RDNA3.5)
+
+Scope: the HIP build of `ggml-cuda`, RDNA3.5 GPUs (gfx115x, for example
+Radeon 8060S). New file `ggml/src/ggml-cuda/localai-rdna35-q6k.cuh` (the
+switch), one include and one branch in `mmq.cu`.
+
+Upstream `ggml_cuda_should_use_mmq` sends a Q6_K weight with more than 256
+columns (`ne11`, the tokens of the micro-batch) to dequantize-to-F16 plus a
+hipBLAS GEMM on RDNA3.5. Up to 512 columns, MMQ (int8 WMMA) is faster on
+that GPU. That covers the default micro-batch of 512: the Q6_K tensors of a
+Q4_K_M model (half of `ffn_down` and `attn_v`) and every weight of a Q6_K
+model. From 1024 columns hipBLAS is faster again, so the patch stops at 512.
+
+`LLAMA_LOCALAI_RDNA35_Q6K_MMQ=0` (read once per process) restores the
+upstream choice. It is on by default: it passes `test-backend-ops -o MUL_MAT`
+(the stock cases, and the model's own Q6_K shapes with 512 columns through
+`--test-file`) and is faster on every model it touches at micro-batch 512,
+with no change elsewhere.
+
+| Hook | Anchor (grep) | What it does |
+|---|---|---|
+| Q1 | `localai-rdna35-q6k.cuh` in `mmq.cu` | Include of the switch. |
+| Q2 | `LocalAI: patch 0040` in `mmq.cu` | In the RDNA3/RDNA4_M branch of `ggml_cuda_should_use_mmq`, `case GGML_TYPE_Q6_K`: on RDNA3.5 with the switch on, return `ne11 <= 512`. |
+
+Upstream invariants it relies on. Check them after a bump:
+
+1. `ggml_cuda_should_use_mmq(type, cc, ne11, n_experts)` has an
+   `amd_wmma_available(cc)` branch with a per-type `switch` that returns
+   `ne11 <= 256` for Q6_K on RDNA3.5.
+2. `GGML_CUDA_CC_IS_RDNA3_5(cc)` exists in `common.cuh`.
+
+Measured on Radeon 8060S (gfx1151, ROCm 7.2.4), pin `75bfc7de2e`, the same
+binary with the switch off and on, alternated, 4 to 6 pairs, warm, medians
+of the paired ratio (llama-bench, `-ngl 99`):
+
+| Model | Run | off (t/s) | on (t/s) | on/off |
+|---|---|---|---|---|
+| Qwen3-8B Q6_K | pp512 | 889 | 962 | +8.3% |
+| Qwen3-8B Q6_K | pp1024, `-ub 1024` (all columns) | 1067 | 969 | -9.2% (why the patch stops at 512) |
+| Qwen3-8B Q4_K_M | pp512 / pp2048 | 1292 / 1253 | 1322 / 1282 | +2.5% / +2.3% |
+| Llama-3.1-8B Q4_K_M | pp512 / pp2048 | 1310 / 1265 | 1338 / 1297 | +2.3% / +2.5% |
+| Qwen3-8B Q4_K_M | pp2048, `-ub 2048` (all columns) | 1273 | 1249 | -1.9% (why the patch stops at 512) |
+| all | tg128, pp256 `-ub 256` | | | 0% |
+
+Drop it when the pin changes the RDNA3.5 Q6_K case of
+`ggml_cuda_should_use_mmq` (no open upstream pull request does this at the
+pin), after a new A/B at micro-batch 512 and 1024.
+
+## Rules for 0041 (HIP flash attention without GQA on RDNA3.5)
+
+Scope: the HIP build of `ggml-cuda`, RDNA3.5 GPUs. New file
+`ggml/src/ggml-cuda/localai-rdna35-fa.cuh` (the switch), an include and a
+branch in `fattn.cu`, and one condition in `fattn-mma-f16.cuh`.
+
+Upstream uses the WMMA flash attention kernel on RDNA only when the GQA
+optimization applies (two or more query heads per K/V head). A model with one
+query head per K/V head (OLMoE and other MHA models) runs prompt attention on
+the generic tile kernel, which on gfx1151 took about twice as long as the
+Vulkan backend for the same op. The kernel's `ncols2 == 1` variants are not
+compiled for AMD WMMA upstream. The patch compiles them on RDNA3.5 for head
+sizes up to 128 (an `#if defined(RDNA3_5)` around the device-code guard; other
+architectures keep the upstream guard, so their binaries do not grow) and
+selects the WMMA kernel for prompts of more than 8 tokens when: no GQA, a
+mask, no ALiBi, head size 64 or 128 for K and V, F16 K and V, KV length a
+multiple of `FATTN_KQ_STRIDE`. Decode and GQA models keep the upstream
+kernels.
+
+`LLAMA_LOCALAI_RDNA35_FA_WMMA_NOGQA=0` (read once per process) restores the
+upstream kernel choice; the extra device code stays in the binary. It is on
+by default: it passes all 4466 `test-backend-ops -o FLASH_ATTN_EXT` cases
+with the switch on, and was faster on both MHA models measured, with no
+change on GQA models or decode.
+
+| Hook | Anchor (grep) | What it does |
+|---|---|---|
+| F1 | `localai-rdna35-fa.cuh` in `fattn.cu` | Include of the switch. |
+| F2 | `LocalAI: patch 0041` in `fattn.cu` | In `ggml_cuda_get_best_fattn_kernel`, just above the "AMD WMMA is faster than the tile kernel" branch: return `BEST_FATTN_KERNEL_MMA_F16` under the conditions above. |
+| F3 | `LocalAI: patch 0041` in `fattn-mma-f16.cuh` | In `flash_attn_ext_f16`, the `AMD_WMMA_AVAILABLE` guard that skips `ncols2 == 1` keeps those variants for DKQ <= 128 when `RDNA3_5` is defined. |
+
+Upstream invariants it relies on. Check them after a bump:
+
+1. `ggml_cuda_get_best_fattn_kernel` computes `gqa_ratio`, `max_bias`,
+   `n_kv` and `cc` before the AMD WMMA branch, and that branch is still gated
+   on `gqa_opt_applies`. If upstream opens WMMA to `gqa_ratio == 1`, drop the
+   patch.
+2. `ggml_cuda_flash_attn_ext_mma_f16_switch_ncols2` picks `ncols2 = 1` when
+   the GQA optimization does not apply, and `switch_ncols1` reaches the
+   `ncols1 = 16/32/64` instances for prompts.
+3. `RDNA3_5` is defined in `vendors/hip.h` for gfx1150 to gfx1153.
+
+Measured on Radeon 8060S, same binary switch off and on, alternated, 4 to 5
+pairs, warm, medians of the paired ratio:
+
+| Model | Run | off (t/s) | on (t/s) | on/off |
+|---|---|---|---|---|
+| OLMoE-1B-7B Q8_0 (MHA) | pp512 / pp2048 | 4383 / 3980 | 4422 / 4194 | +1.9% / +6.2% |
+| OLMoE-1B-7B Q8_0 | tg64 at depth 2048 | 114.3 | 114.3 | 0% |
+| Qwen3-8B Q4_K_M (GQA) | pp512, tg64 | | | 0% (not selected) |
+| OLMoE-1B-7B Q8_0 | `llama-batched-bench` 512+128, 1 / 8 sequences, prompt | 4371 / 4212 | 4349 / 4322 | -0.2% / +2.8% (6 pairs, spread about 5%) |
+
+Drop it when the pin runs MHA prompt attention on the WMMA kernel for
+RDNA3.5 (no open upstream pull request does this at the pin; check every
+change to the AMD WMMA branch of `ggml_cuda_get_best_fattn_kernel`).
+
+### 0040 and 0041 together
+
+Same binary, both switches off against the defaults (both on), 4 pairs:
+
+| Model | pp512 | pp2048 | tg128 |
+|---|---|---|---|
+| Qwen3-8B Q6_K | +8.7% (894 -> 971) | +10.1% (873 -> 961) | 0% |
+| Qwen3-8B Q4_K_M | +3.6% (1256 -> 1307) | +2.1% (1252 -> 1278) | 0% |
+| Llama-3.1-8B Q4_K_M | +3.4% (1273 -> 1327) | +2.6% (1261 -> 1293) | 0% |
+| OLMoE-1B-7B Q8_0 | +4.0% (4309 -> 4481) | +4.0% (3997 -> 4158) | 0% |
+| OLMoE-1B-7B Q4_K_M | +2.9% (4272 -> 4375) | +5.5% (3891 -> 4099) | 0% |
+
+`test-backend-ops` with the defaults: MUL_MAT 2815/2815, MUL_MAT_ID
+1097/1097, FLASH_ATTN_EXT 4466/4466, GET_ROWS 239/239.
+
+AMD ideas measured on the same GPU and not carried (do not add them back
+without new numbers):
+
+- 4-byte loads from 2-byte aligned Q8_0/Q6_K/Q4_0 blocks in `get_int_b2`
+  (the decode idea behind repacked "Q8_0 planes"): OLMoE Q8_0 and Qwen3-8B
+  decode and prompt unchanged (within 0.3%). Decode is not bound by load
+  instructions here.
+- rocBLAS through hipBLASLt (`ROCBLAS_USE_HIPBLASLT=1`): +1.0% to +1.3%
+  prompt on Qwen3-8B Q4_K_M before 0040. With 0040 the Q6_K GEMMs no longer
+  reach hipBLAS at micro-batch 512, so the remaining hipBLAS calls (the F32
+  MoE router, small) do not pay for a patch. Users can still set the
+  variable.
+- The ggml-cuda kernels built for gfx1151 with ROCm 7.2.4 were checked for
+  the LDS wait the compiler can drop before a barrier
+  (llvm/llvm-project#220357, not in the ROCm 7.2.4 compiler): no barrier is
+  reachable with an LDS store in flight (0 of 19901 barriers, with 0040 and
+  0041). Re-check after a ROCm or pin bump.
 
 ## Rules for 0070 (Metal MUL_MAT_ID with few tokens)
 

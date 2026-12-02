@@ -73,6 +73,7 @@ func New(opts ...config.AppOption) (*Application, error) {
 	// had their say.
 	if options.Threads == 0 {
 		options.Threads = xsysinfo.DefaultThreads()
+		options.ThreadsAutoDetected = true
 	}
 
 	trace.ConfigureBackendTracePersistence(options.DataPath)
@@ -475,6 +476,7 @@ func New(opts ...config.AppOption) (*Application, error) {
 	// it starts after distributed wiring. It does not depend on the chats.
 	application.initNotifications()
 	application.announceOperations()
+	application.announceMemoryEvictions()
 	// The chats service needs the cluster message bus, so it starts after distributed wiring.
 	if err := application.initStudioFiles(); err != nil {
 		return nil, err

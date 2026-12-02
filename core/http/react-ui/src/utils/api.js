@@ -121,6 +121,9 @@ export const modelsApi = {
     options,
   ),
   listV1: () => fetchJSON(API_CONFIG.endpoints.modelsList),
+  // The live cold load of a model in distributed mode: phase, node, progress
+  // and the phase budget. 404 when no load runs.
+  loadStatus: (id) => fetchJSON(API_CONFIG.endpoints.modelLoadStatus(id)),
   listNativeCapabilities: () => fetchJSON('/v1/models/capabilities'),
   listCapabilities: () => fetchJSON(API_CONFIG.endpoints.modelsCapabilities),
   listAliases: () => fetchJSON(API_CONFIG.endpoints.modelsAliases),
@@ -524,7 +527,7 @@ function draftQuery(model, agentId, switches) {
   const q = new URLSearchParams()
   if (model) q.set('model', model)
   if (agentId) q.set('agent_id', agentId)
-  for (const k of ['addons_off', 'builtins_off', 'builtins_on']) {
+  for (const k of ['addons_off', 'mcp_off', 'builtins_off', 'builtins_on']) {
     if (switches?.[k]?.length) q.set(k, switches[k].join(','))
   }
   // The connections enabled for each add-on: one addon:binding pair per binding.
@@ -568,6 +571,14 @@ export const chatAddonsApi = {
   // The connections the chat may use for an add-on that runs with a credential
   // (binding IDs); an empty list clears the choice. The answer is the add-on list.
   setConnections: (chat, addon, connections) => fetchJSON(`/api/chats/${enc2(chat)}/connections`, { method: 'PUT', body: JSON.stringify({ addon, connections }) }),
+}
+
+// Where the data of a chat can go (local, tools or remote) and why. A chat
+// that does not exist yet is read with the model, the agent and the switches
+// of the composer.
+export const chatReachApi = {
+  get: (chat) => fetchJSON(`/api/chats/${enc2(chat)}/reach`),
+  draft: (model, agentId, switches) => fetchJSON(`/api/chats/draft/reach${draftQuery(model, agentId, switches)}`),
 }
 
 // The built-in bash on this machine: the answer to the card that asks before a
@@ -1223,6 +1234,7 @@ export const agentCollectionsApi = {
   entryContent: (name, entry, userId) => fetchJSON(`/api/collections/${enc(name)}/entries/${encodeURIComponent(entry)}${userQ(userId)}`),
   search: (name, query, maxResults, userId) => postJSON(`/api/collections/${enc(name)}/search${userQ(userId)}`, { query, max_results: maxResults }),
   reset: (name, userId) => postJSON(`/api/collections/${enc(name)}/reset${userQ(userId)}`),
+  remove: (name, userId) => fetchJSON(`/api/collections/${enc(name)}${userQ(userId)}`, { method: 'DELETE' }),
   deleteEntry: (name, entry, userId) => fetchJSON(`/api/collections/${enc(name)}/entry/delete${userQ(userId)}`, { method: 'DELETE', body: JSON.stringify({ entry }), headers: { 'Content-Type': 'application/json' } }),
   sources: (name, userId) => fetchJSON(`/api/collections/${enc(name)}/sources${userQ(userId)}`),
   addSource: (name, url, interval, userId) => postJSON(`/api/collections/${enc(name)}/sources${userQ(userId)}`, {
