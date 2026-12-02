@@ -116,6 +116,20 @@ var _ = Describe("the studio add-ons", func() {
 		want, err := os.ReadFile(fixture)
 		Expect(err).ToNot(HaveOccurred())
 		Expect(entry).To(Equal(string(want)), "the stored form of a held change changed: run with UPDATE_FIXTURES=1 and check the web chat still draws its card")
+
+		// The same change after the person confirmed it in the browser: the
+		// entry the host notes in the chat (NoteApplied → RecordOutputResult),
+		// with the operation ID of the held change, so the card draws it as
+		// applied. tests/unit/chatchange.test.mjs reads both files.
+		confirmed := "addon__tracker__update-item: confirmed\n" + addontools.AppliedOutputResult("tracker", "update-item", res.Proposal.ID, res.Proposal.ResourceID, json.RawMessage(`{"ok":true}`))
+		Expect(len(confirmed)).To(BeNumerically("<=", 2048+len("addon__tracker__update-item: confirmed\n")))
+		const confirmedFixture = "../http/react-ui/tests/unit/fixtures/held-change-confirmed-entry.txt"
+		if os.Getenv("UPDATE_FIXTURES") != "" {
+			Expect(os.WriteFile(confirmedFixture, []byte(confirmed), 0o644)).To(Succeed())
+		}
+		wantConfirmed, err := os.ReadFile(confirmedFixture)
+		Expect(err).ToNot(HaveOccurred())
+		Expect(confirmed).To(Equal(string(wantConfirmed)), "the stored form of a confirmed change changed: run with UPDATE_FIXTURES=1")
 	})
 
 	DescribeTable("tells the model who can confirm a held change",
@@ -133,7 +147,7 @@ var _ = Describe("the studio add-ons", func() {
 		Entry("web chat, connection only proposes", "", "write_mode_propose",
 			[]string{"for the user to confirm", "because the connection is set to ask", "Review and confirm", "Nothing has been changed"}, []string{"cannot be confirmed from this chat", "Add-ons page"}),
 		Entry("messaging chat, the tool always asks", addontools.SurfaceMessaging, "approval_always",
-			[]string{"for the owner", "in the web UI", "cannot be confirmed from this chat", "because this tool always asks first"}, []string{"for the user to confirm", "Add-ons page"}),
+			[]string{"for the owner", "in the web UI, on the Add-ons page", "cannot be confirmed from this chat", "because this tool always asks first"}, []string{"for the user to confirm"}),
 		Entry("messaging chat, a rule of the host", addontools.SurfaceMessaging, "held_by_host",
 			[]string{"waiting for the owner"}, []string{"because"}),
 	)
