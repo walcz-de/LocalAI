@@ -34,14 +34,19 @@ int main() {
 
     // One switch per patch that has a variable.
     const struct { const char * option; const char * env; const char * patch; } expected[] = {
+        { "localai_mmq_stream_k_order",   "LLAMA_LOCALAI_MMQ_STREAM_K_ORDER",   "0010" },
+        { "localai_fa_ncols2",            "LLAMA_LOCALAI_FA_NCOLS2",            "0012" },
         { "localai_pdl_stage",            "LLAMA_LOCALAI_PDL_STAGE",            "0014" },
+        { "localai_mmq_few_start",        "LLAMA_LOCALAI_MMQ_FEW_START",        "0015" },
         { "localai_moe_group_small",      "LLAMA_LOCALAI_MOE_GROUP_SMALL",      "0016" },
         { "localai_drop_page_cache",      "LLAMA_LOCALAI_DROP_PAGE_CACHE",      "0020" },
         { "localai_fast_sample",          "LLAMA_LOCALAI_FAST_SAMPLE",          "0021" },
+        { "localai_graph_arenas",         "LLAMA_LOCALAI_GRAPH_ARENAS",         "0022" },
         { "localai_rdna35_q6k_mmq",       "LLAMA_LOCALAI_RDNA35_Q6K_MMQ",       "0040" },
         { "localai_rdna35_fa_wmma_nogqa", "LLAMA_LOCALAI_RDNA35_FA_WMMA_NOGQA", "0041" },
         { "localai_metal_moe_fewrow",     "LLAMA_LOCALAI_METAL_MOE_FEWROW",     "0070" },
         { "localai_metal_fa_gqa",         "LLAMA_LOCALAI_METAL_FA_GQA",         "0071" },
+        { "localai_moe_stream",           "LLAMA_LOCALAI_MOE_STREAM",           "0082" },
     };
     for (const auto & e : expected) {
         const auto * sw = find_patch_switch(e.option);

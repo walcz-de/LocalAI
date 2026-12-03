@@ -131,9 +131,10 @@ var flags = []es.Flag{
 	},
 	{
 		Key: "prefill_budget", Target: es.TargetOption, Path: "options", Option: "prefill_budget",
-		Type: es.TypeString, Default: "auto with paged serving, 0 without", Group: GroupServing, LocalAIOnly: true,
-		Doc: "Prompt tokens read per step while other requests generate, so a long prompt does not stall them. " +
-			"A number, 0 to turn it off, or auto to follow the load: the whole batch while at most one stream decodes, less as more streams decode. A number also caps a long prompt that runs alone.",
+		Type: es.TypeString, Min: es.F64(0), Default: "auto with paged serving, 0 without", Group: GroupServing, LocalAIOnly: true,
+		Named: []es.Named{{Value: "auto", Word: "auto", Aliases: []string{"adaptive"}}, {Value: "0", Word: "off"}},
+		Doc: "Prompt tokens read per step while chats run: smaller steps keep running chats smooth but make long prompts slower. " +
+			"Auto follows the load (the whole batch while at most one stream decodes, less as more streams decode), Off reads prompts in whole batches, Fixed sets the step to a number. A number also caps a long prompt that runs alone.",
 		OptionAliases: []string{"max_prefill_tokens"},
 	},
 	{
@@ -351,6 +352,11 @@ var flags = []es.Flag{
 		Doc: "With the MoE expert cache: share of cache misses the CPU computes instead of copying the experts to the GPU.",
 	},
 	{
+		Key: "moe_cache_host_mib", Target: es.TargetOption, Path: "options", Option: "moe_cache_host_mib",
+		CLI: []string{"--moe-cache-host-mib"}, Type: es.TypeInt, Min: es.F64(0), Default: "0", Group: GroupAdvanced,
+		Doc: "With the MoE expert cache: MiB of pinned RAM the experts are read into from the model file, which then is not loaded. Disk streaming sets it by itself.",
+	},
+	{
 		Key: "lazy_mode", Target: es.TargetOption, Path: "options", Option: "lazy_mode",
 		CLI: []string{"-lzm", "--lazy-mode"}, Type: es.TypeEnum, Enum: []string{"auto", "on", "off"}, Default: "auto", Group: GroupAdvanced,
 		OptionAliases: []string{"lazy-mode", "lzm"},
@@ -485,6 +491,15 @@ var flags = []es.Flag{
 		Doc: "Pick each request's draft length at every step from the measured acceptance and step time, up to the most draft tokens. Drafting stops while it does not pay. " +
 			"Helps a draft model on chat and prose; can be slower with n-gram drafting on code edits at 4 or more parallel requests. " +
 			"When not set, it is on for a draft model (draft-simple, draft-eagle3) and off for n-gram, MTP, DFlash and DSpark drafting.",
+	},
+	{
+		Key: "spec_vocab_trim", Target: es.TargetOption, Path: "options", Option: "spec_vocab_trim",
+		Type: es.TypeEnum, Enum: []string{"auto", "off", "16384", "32768", "49152", "65536"}, Default: "auto", Group: GroupSpeculative, LocalAIOnly: true,
+		Doc: "How many token ids the MTP head scores for each drafted token. Without a shortlist the head scores the whole vocabulary, which on a model with a vocabulary of about 250,000 tokens is the largest weight a drafting step reads. " +
+			"A shortlist of the most common ids makes the step cheaper. The model still checks every drafted token over the whole vocabulary, so the output does not change: only how many drafts are accepted can change. " +
+			"Auto (the default) picks the size from the vocabulary and keeps whichever of the shortlist and the full head is faster on the running server. " +
+			"Off scores the whole vocabulary. A number is the size of the shortlist. " +
+			"Also takes a number not in this list, or the path of a file of token ids (a JSON array, or one id per line), in the model options.",
 	},
 	{
 		Key: "spec_n_max", Target: es.TargetOption, Path: "options", Option: "spec_n_max",

@@ -48,6 +48,7 @@
     "on": "Ligado",
     "off": "Desligado",
     "auto": "Automático",
+    "fixed": "Fixo",
     "reset": "Redefinir {{name}}",
     "groups": {
       "memory": "Memória",
@@ -109,6 +110,7 @@
       "options_fit_params_min_ctx": "Contexto mínimo de ajuste",
       "options_n_cpu_ffn": "Camadas FFN densas na CPU",
       "options_moe_cache_cpu_share": "Parte da CPU no cache MoE",
+      "options_moe_cache_host_mib": "Camada de host do cache MoE (MiB)",
       "options_lazy_mode": "Carregamento sob demanda",
       "options_split_mode": "Divisão entre várias GPUs",
       "options_device": "Dispositivos",
@@ -133,6 +135,7 @@
       "options_spec_n_max": "Máx. de tokens de rascunho",
       "options_spec_n_min": "Mín. de tokens de rascunho",
       "options_spec_p_min": "Probabilidade mínima do rascunho",
+      "options_spec_vocab_trim": "Vocabulário do rascunho",
       "options_spec_p_split": "Probabilidade de ramificação",
       "options_draft_gpu_layers": "Camadas do rascunho na GPU",
       "options_draft_threads": "Threads do rascunho",
@@ -161,14 +164,19 @@
       "options_spec_lookup_cache_dynamic": "Arquivo de cache n-gram dinâmico",
       "draft_model": "Arquivo do modelo rascunho",
       "options_spec_max_streams": "Pausar o rascunho acima de N fluxos",
+      "options_localai_mmq_stream_k_order": "Ordem dos blocos da matmul do prompt no CUDA",
+      "options_localai_fa_ncols2": "Preenchimento de cabeças na atenção do prompt no CUDA",
       "options_localai_pdl_stage": "Pré-busca de pesos no CUDA",
+      "options_localai_mmq_few_start": "Início da matmul de poucas linhas no CUDA",
       "options_localai_moe_group_small": "Especialistas MoE compartilhados no CUDA",
             "options_localai_drop_page_cache": "Liberar o cache de páginas após o carregamento",
             "options_localai_fast_sample": "Amostragem rápida",
+            "options_localai_graph_arenas": "Um grafo por formato de lote",
       "options_localai_rdna35_q6k_mmq": "Matmul quantizado Q6_K no ROCm",
       "options_localai_rdna35_fa_wmma_nogqa": "Atenção do prompt sem GQA no ROCm",
       "options_localai_metal_moe_fewrow": "Especialistas MoE compartilhados no Metal",
       "options_localai_metal_fa_gqa": "Atenção de decodificação GQA no Metal",
+      "options_localai_moe_stream": "Motor de streaming MoE",
       "options_spec_adaptive": "Tamanho de rascunho adaptativo"
     },
     "choices": {
@@ -515,7 +523,11 @@
           "options_spec_p_min": {
             "label": "Limite de aceitação",
             "hint": "A cabeça interrompe o rascunho quando está menos segura que este valor, de 0 a 1."
-          }
+          },
+                    "options_spec_vocab_trim": {
+                        "label": "Vocabulário do rascunho",
+                        "hint": "Quantos identificadores de token a cabeça MTP pontua para cada token proposto. Auto escolhe uma lista curta dos identificadores comuns e mantém a mais rápida entre a lista curta e o vocabulário completo. Off pontua todos os identificadores. O modelo ainda confere cada token proposto sobre o vocabulário completo, então a saída não muda."
+                    }
         }
       },
       "streams": {
@@ -596,14 +608,19 @@
       "localai_patches": "As mudanças próprias do LocalAI no llama.cpp. Cada uma só funciona no hardware indicado e não faz nada em outro. Recomendado deixa cada patch no seu padrão; llama.cpp original desliga todos, para comparar. A mudança vale a partir do próximo carregamento do modelo."
     },
     "fieldHints": {
+      "options_localai_mmq_stream_k_order": "Processamento do prompt: quando uma matmul quantizada tem mais tiles do que blocos da GPU, os tiles de coluna são percorridos no laço externo, para que os blocos que leem as mesmas linhas de pesos as compartilhem na L2. Backport de um pull request aberto do llama.cpp. Automático usa só no GB10, onde o processamento do prompt ficou de 2% a 13% mais rápido com micro-batch 256 e 512. Ligado usa em qualquer GPU NVIDIA, onde medições publicadas em placas dedicadas mostram perdas. Desligado executa o código original. Os resultados diferem levemente entre as duas ordens.",
+      "options_localai_fa_ncols2": "Processamento do prompt a partir de 32 tokens para modelos cujos grupos de cabeças exigem muito preenchimento (por exemplo, 5 ou 6 cabeças query por cabeça KV): a flash attention escolhe a largura de tile com menos preenchimento. Backport de um pull request aberto do llama.cpp. Automático usa só no GB10, onde o processamento do prompt do Qwen3-14B ficou de 11% a 13% mais rápido. Ligado usa em qualquer GPU NVIDIA, onde o autor relata alguns tamanhos de batch e máscaras com cerca de metade da velocidade em uma placa dedicada. Desligado executa o código original.",
       "options_localai_pdl_stage": "O kernel mat-vec quantizado busca seus pesos antecipadamente na L2 antes de esperar o kernel anterior. Decodificação de 3% a 14% mais rápida no GB10 e cerca de 6% no Thor, com resultados idênticos.",
-      "options_localai_moe_group_small": "Modelos MoE com 2 a 8 tokens por passo: cada especialista é lido uma vez para todos os tokens enviados a ele. Automático usa isso só para especialistas MXFP4 no GB10, onde o gpt-oss-20b decodificou de 6,5% a 12,3% mais rápido com 4 a 8 fluxos. Ligado usa para todos os tipos compatíveis em qualquer GPU, o que foi mais lento no Thor. Desligado usa o código original.",
-            "options_localai_drop_page_cache": "Em uma GPU que compartilha memória com a CPU, um modelo lido do arquivo deixa uma segunda cópia dos pesos no cache de páginas. Esta opção descarta essa cópia durante o carregamento, então os pesos ocupam a memória uma só vez e cabe um modelo ou um contexto maior. Desativada por padrão: ative quando a memória for o limite. O carregamento leva cerca de um segundo a mais a cada 5 a 12 GB, e carregar o mesmo modelo de novo lê o arquivo do disco outra vez.",
+      "options_localai_mmq_few_start": "Com 2 a 8 tokens por passo (sequências em decodificação ou uma janela de verificação), as matmuls quantizadas passam do kernel mat-vec para o kernel MMQ de poucas linhas no número de colunas que mediu mais rápido em cada GPU. GB10: Qwen3-8B e Llama-3.1-8B Q4_K_M decodificaram 4% mais rápido com 2 fluxos. Thor: 12% mais rápido com 2 fluxos e 28% com 3.",
+      "options_localai_moe_group_small": "Modelos MoE com 2 a 8 tokens por passo: cada especialista é lido uma vez para todos os tokens enviados a ele. Automático usa isso só para especialistas MXFP4/Q5_0 no GB10, onde o gpt-oss-20b decodificou de 6,5% a 12,3% mais rápido com 4 a 8 fluxos. Ligado usa para todos os tipos compatíveis em qualquer GPU, o que foi mais lento no Thor. Desligado usa o código original.",
+            "options_localai_drop_page_cache": "Em uma GPU que compartilha memória com a CPU, um modelo lido do arquivo deixa uma segunda cópia dos pesos no cache de páginas. Esta opção descarta essa cópia durante o carregamento, então os pesos ocupam a memória uma só vez e cabe um modelo ou um contexto maior. A velocidade não muda. Carregar o mesmo modelo de novo lê o arquivo do disco outra vez.",
             "options_localai_fast_sample": "A amostragem pega os maiores logits direto da linha de saída em vez de montar e ordenar uma lista de candidatos sobre todo o vocabulário. Os tokens amostrados são os mesmos. Decodificação de 2,7% a 3,8% mais rápida no GB10 com Qwen3-8B em 1 e 8 fluxos; no Thor a diferença fica dentro do ruído.",
+            "options_localai_graph_arenas": "Os passos de decodificação e de verificação especulativa mantêm o grafo de cada formato de lote em vez de reconstruí-lo sempre que muda o número de fluxos ou de tokens propostos. Backport de um pull request aberto do llama.cpp. Com um modelo de rascunho, decodificação de 5% a 8% mais rápida no GB10 com Qwen3-8B; decodificação simples e MTP iguais ou mais rápidas.",
       "options_localai_rdna35_q6k_mmq": "Pesos Q6_K com 257 a 512 tokens de prompt usam o kernel de matmul quantizado em vez de uma desquantização e um matmul do hipBLAS. Processamento do prompt de 8,7% a 10,1% mais rápido para um modelo Q6_K de 8B no Strix Halo.",
       "options_localai_rdna35_fa_wmma_nogqa": "Modelos sem atenção de consulta agrupada (GQA), como o OLMoE, executam a atenção do prompt no kernel WMMA de flash attention. Processamento do prompt de 2% a 6% mais rápido para o OLMoE no Strix Halo.",
       "options_localai_metal_moe_fewrow": "Modelos MoE com especialistas Q8_0: de 8 a 31 tokens enviados ao mesmo especialista compartilham uma única leitura dos pesos dele. O OLMoE decodificou de 1,5 a 1,7 vez mais rápido com 8 a 16 sequências.",
       "options_localai_metal_fa_gqa": "A atenção de decodificação lê cada elemento K/V uma vez para todas as cabeças de consulta de um grupo GQA, a partir de um KV de 4096 tokens. Até 1,10 vez mais rápido com contexto de 32K.",
+      "options_localai_moe_stream": "Quando um modelo MoE não cabe na memória, seus especialistas ficam no arquivo do modelo e o cache MoE guarda os que estão em uso. Os prompts leem cada especialista uma vez a cada 4096 tokens com várias threads, em vez de uma falha de página por vez. No GB10 os prompts foram de 1,6 a 1,7 vez mais rápidos que com os especialistas na CPU a partir do mapeamento e de 2,5 a 5 vezes mais rápidos que desligado, com a mesma saída e metade do pico de RAM. Desligado lê todo o mapeamento como antes.",
       "options_fit_stream": "O que fazer quando o modelo não cabe na memória do sistema. Automático lê os especialistas do SSD apenas quando o modelo não cabe na memória. Ligado sempre os lê do SSD. Desligado recusa carregar esse modelo, com um erro claro, em vez de ler do SSD. O padrão da instância inteira é a variável de ambiente LOCALAI_FIT_STREAM, e esta configuração tem prioridade sobre ela. O streaming só lê do SSD e nunca grava nele."
     },
     "hardware": "Muda apenas {{hardware}}. Em outro hardware esta configuração não faz nada.",

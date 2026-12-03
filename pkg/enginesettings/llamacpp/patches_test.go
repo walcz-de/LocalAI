@@ -26,10 +26,16 @@ func readBackendFile(name string) string {
 // notSwitches are LLAMA_LOCALAI variables a patch reads that do not turn the
 // patch on or off, with the reason. They have no switch in the editor.
 var notSwitches = map[string]string{
-	"LLAMA_LOCALAI_FIT_STREAM":       "the instance default of the disk streaming mode; the model option fit_stream sets the field, which wins",
-	"LLAMA_LOCALAI_RAM_MIB":          "overrides the RAM budget of disk streaming, to test a model that does not fit",
-	"LLAMA_LOCALAI_STREAM_MADV":      "turns off the mapping advice of disk streaming, for A/B tests",
-	"LLAMA_LOCALAI_EXPERT_READAHEAD": "turns off the expert read-ahead of disk streaming, for A/B tests",
+	"LLAMA_LOCALAI_FIT_STREAM":             "the instance default of the disk streaming mode; the model option fit_stream sets the field, which wins",
+	"LLAMA_LOCALAI_RAM_MIB":                "overrides the RAM budget of disk streaming, to test a model that does not fit",
+	"LLAMA_LOCALAI_STREAM_MADV":            "turns off the mapping advice of disk streaming, for A/B tests",
+	"LLAMA_LOCALAI_EXPERT_READAHEAD":       "turns off the expert read-ahead of disk streaming, for A/B tests",
+	"LLAMA_LOCALAI_MOE_STREAM_DIRECT":      "chooses direct I/O for the expert reads of MoE streaming (auto, on, off), for A/B tests",
+	"LLAMA_LOCALAI_MOE_STREAM_IO_THREADS":  "the number of reader threads of MoE streaming, for tuning",
+	"LLAMA_LOCALAI_MOE_STREAM_STAGING_MIB": "the size of the pinned staging buffers of MoE streaming, for tuning",
+	"LLAMA_LOCALAI_MOE_STREAM_PIECE_KIB":   "the largest single read of MoE streaming, for tuning",
+	"LLAMA_LOCALAI_MOE_STREAM_LOG":         "logs one line per expert upload of MoE streaming, for debugging",
+	"LLAMA_LOCALAI_MOE_STREAM_UBATCH":      "the prompt ubatch fit_stream sets for MoE streaming (0 keeps the configured one), for A/B tests",
 }
 
 var _ = Describe("the switches of the LocalAI llama.cpp patches", func() {
@@ -39,14 +45,19 @@ var _ = Describe("the switches of the LocalAI llama.cpp patches", func() {
 			got[s.Option] = s.Env
 		}
 		Expect(got).To(Equal(map[string]string{
+			"localai_mmq_stream_k_order":   "LLAMA_LOCALAI_MMQ_STREAM_K_ORDER",
+			"localai_fa_ncols2":            "LLAMA_LOCALAI_FA_NCOLS2",
 			"localai_pdl_stage":            "LLAMA_LOCALAI_PDL_STAGE",
+			"localai_mmq_few_start":        "LLAMA_LOCALAI_MMQ_FEW_START",
 			"localai_moe_group_small":      "LLAMA_LOCALAI_MOE_GROUP_SMALL",
 			"localai_drop_page_cache":      "LLAMA_LOCALAI_DROP_PAGE_CACHE",
 			"localai_fast_sample":          "LLAMA_LOCALAI_FAST_SAMPLE",
+			"localai_graph_arenas":         "LLAMA_LOCALAI_GRAPH_ARENAS",
 			"localai_rdna35_q6k_mmq":       "LLAMA_LOCALAI_RDNA35_Q6K_MMQ",
 			"localai_rdna35_fa_wmma_nogqa": "LLAMA_LOCALAI_RDNA35_FA_WMMA_NOGQA",
 			"localai_metal_moe_fewrow":     "LLAMA_LOCALAI_METAL_MOE_FEWROW",
 			"localai_metal_fa_gqa":         "LLAMA_LOCALAI_METAL_FA_GQA",
+			"localai_moe_stream":           "LLAMA_LOCALAI_MOE_STREAM",
 		}))
 	})
 
@@ -98,14 +109,14 @@ var _ = Describe("the switches of the LocalAI llama.cpp patches", func() {
 		Expect(engine.Schema().Groups).To(ContainElement(lc.GroupPatches))
 	})
 
-	It("has an Auto default only on the patch that picks by hardware and model", func() {
+	It("has an Auto default only on the patches that pick by hardware or model", func() {
 		auto := []string{}
 		for _, s := range lc.PatchSwitches {
 			if s.Default == lc.PatchAuto {
 				auto = append(auto, s.Option)
 			}
 		}
-		Expect(auto).To(Equal([]string{"localai_moe_group_small"}))
+		Expect(auto).To(Equal([]string{"localai_mmq_stream_k_order", "localai_fa_ncols2", "localai_moe_group_small"}))
 		// The editor shows a default that is on or off, or Auto.
 		for _, f := range engine.Schema().Flags {
 			if f.Group == lc.GroupPatches {

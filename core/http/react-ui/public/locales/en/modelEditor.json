@@ -48,6 +48,7 @@
         "on": "On",
         "off": "Off",
         "auto": "Auto",
+        "fixed": "Fixed",
         "reset": "Reset {{name}}",
         "groups": {
             "memory": "Memory",
@@ -109,6 +110,7 @@
             "options_fit_params_min_ctx": "Fit minimum context",
             "options_n_cpu_ffn": "Dense FFN layers on CPU",
             "options_moe_cache_cpu_share": "MoE cache CPU share",
+            "options_moe_cache_host_mib": "MoE cache host tier (MiB)",
             "options_lazy_mode": "Lazy loading",
             "options_split_mode": "Multi-GPU split",
             "options_device": "Devices",
@@ -133,6 +135,7 @@
             "options_spec_n_max": "Max draft tokens",
             "options_spec_n_min": "Min draft tokens",
             "options_spec_p_min": "Min draft probability",
+            "options_spec_vocab_trim": "Draft vocabulary",
             "options_spec_p_split": "Draft split probability",
             "options_draft_gpu_layers": "Draft GPU layers",
             "options_draft_threads": "Draft threads",
@@ -161,14 +164,19 @@
             "options_spec_lookup_cache_dynamic": "Dynamic n-gram cache file",
             "draft_model": "Draft model file",
             "options_spec_max_streams": "Pause drafting above N streams",
+            "options_localai_mmq_stream_k_order": "CUDA prompt matmul tile order",
+            "options_localai_fa_ncols2": "CUDA prompt attention head padding",
             "options_localai_pdl_stage": "CUDA weight prefetch",
+            "options_localai_mmq_few_start": "CUDA few-row matmul start",
             "options_localai_moe_group_small": "CUDA MoE expert sharing",
             "options_localai_drop_page_cache": "Free the page cache after load",
             "options_localai_fast_sample": "Fast sampling",
+            "options_localai_graph_arenas": "Graph per batch shape",
             "options_localai_rdna35_q6k_mmq": "ROCm Q6_K quantized matmul",
             "options_localai_rdna35_fa_wmma_nogqa": "ROCm prompt attention without GQA",
             "options_localai_metal_moe_fewrow": "Metal MoE expert sharing",
             "options_localai_metal_fa_gqa": "Metal GQA decode attention",
+            "options_localai_moe_stream": "MoE streaming engine",
             "options_spec_adaptive": "Adaptive draft length"
         },
         "choices": {
@@ -515,6 +523,10 @@
                     "options_spec_p_min": {
                         "label": "Acceptance threshold",
                         "hint": "The head stops a draft when it is less sure than this, from 0 to 1."
+                    },
+                    "options_spec_vocab_trim": {
+                        "label": "Draft vocabulary",
+                        "hint": "How many token ids the MTP head scores for each drafted token. Auto picks a shortlist of the common ids and keeps whichever of the shortlist and the full vocabulary is faster. Off scores every id. The model still checks every drafted token over the full vocabulary, so the output does not change."
                     }
                 }
             },
@@ -596,14 +608,19 @@
             "localai_patches": "LocalAI's own changes to llama.cpp. Each one works only on the hardware it names and does nothing elsewhere. Recommended leaves each patch to its own default; Upstream llama.cpp turns them all off, to compare. A change applies the next time the model loads."
         },
         "fieldHints": {
+            "options_localai_mmq_stream_k_order": "Prompt processing: when a quantized matmul has more tiles than GPU blocks, the column tiles are walked outermost, so blocks that read the same weight rows share them in L2. Backport of an open llama.cpp pull request. Auto runs it only on GB10, where prompt processing was 2% to 13% faster at micro-batch 256 and 512. On runs it on every NVIDIA GPU, where published runs on discrete cards show losses. Off runs the upstream code. Results differ slightly between the two orders.",
+            "options_localai_fa_ncols2": "Prompt processing from 32 tokens up for models whose attention head groups pad badly (5 or 6 query heads per KV head, for example): flash attention picks the tile width with the least padding. Backport of an open llama.cpp pull request. Auto runs it only on GB10, where Qwen3-14B prompt processing was 11% to 13% faster. On runs it on every NVIDIA GPU, where its author reports some batch sizes and masks at about half speed on a discrete card. Off runs the upstream code.",
             "options_localai_pdl_stage": "The quantized mat-vec kernel prefetches its weights into L2 before it waits for the previous kernel. Decode 3% to 14% faster on GB10 and about 6% on Thor, with identical results.",
-            "options_localai_moe_group_small": "MoE models with 2 to 8 tokens in a step: each expert is read once for all the tokens routed to it. Auto runs it only for MXFP4 experts on GB10, where gpt-oss-20b decoded 6.5% to 12.3% faster with 4 to 8 streams. On runs it for every supported type on every GPU, which was slower on Thor. Off runs the upstream code.",
-            "options_localai_drop_page_cache": "On a GPU that shares memory with the CPU, a model that is read from its file leaves a second copy of the weights in the page cache. This drops that copy while the model loads, so the weights take their memory once and a bigger model or context fits. Off by default: turn it on when memory is the limit. Loading takes about a second longer per 5 to 12 GB, and loading the same model again reads the file from disk.",
+            "options_localai_mmq_few_start": "With 2 to 8 tokens in a step (decoding sequences or a verify window), quantized matmuls move from the mat-vec kernel to the few-row MMQ kernel at the column count that measured fastest on each GPU. GB10: Qwen3-8B and Llama-3.1-8B Q4_K_M decoded 4% faster with 2 streams. Thor: 12% faster with 2 streams and 28% with 3.",
+            "options_localai_moe_group_small": "MoE models with 2 to 8 tokens in a step: each expert is read once for all the tokens routed to it. Auto runs it only for MXFP4/Q5_0 experts on GB10, where gpt-oss-20b decoded 6.5% to 12.3% faster with 4 to 8 streams. On runs it for every supported type on every GPU, which was slower on Thor. Off runs the upstream code.",
+            "options_localai_drop_page_cache": "On a GPU that shares memory with the CPU, a model that is read from its file leaves a second copy of the weights in the page cache. This drops that copy while the model loads, so the weights take their memory once and a bigger model or context fits. Speed does not change. Loading the same model again reads the file from disk.",
             "options_localai_fast_sample": "Sampling takes the largest logits straight from the output row instead of building and sorting a candidate list over the whole vocabulary. The sampled tokens are the same. Decode 2.7% to 3.8% faster on GB10 with Qwen3-8B at 1 and 8 streams; on Thor the change is within noise.",
+            "options_localai_graph_arenas": "Decode and speculative verify steps keep the graph of each batch shape instead of rebuilding it whenever the number of streams or drafted tokens changes. Backport of an open llama.cpp pull request. With a draft model, decode 5% to 8% faster on GB10 with Qwen3-8B; plain and MTP decode unchanged or faster.",
             "options_localai_rdna35_q6k_mmq": "Q6_K weights with 257 to 512 prompt tokens use the quantized matmul kernel instead of a dequantize and a hipBLAS matmul. Prompt processing 8.7% to 10.1% faster for a Q6_K 8B model on Strix Halo.",
             "options_localai_rdna35_fa_wmma_nogqa": "Models without grouped-query attention, such as OLMoE, run prompt attention on the WMMA flash attention kernel. Prompt processing 2% to 6% faster for OLMoE on Strix Halo.",
             "options_localai_metal_moe_fewrow": "MoE models with Q8_0 experts: 8 to 31 tokens routed to the same expert share one read of its weights. OLMoE decoded 1.5 to 1.7x faster at 8 to 16 sequences.",
             "options_localai_metal_fa_gqa": "Decode attention reads each K/V element once for all query heads of a GQA group, from a KV of 4096 tokens. Up to 1.10x faster at a 32K context.",
+            "options_localai_moe_stream": "When a MoE model does not fit in memory, its experts stay in the model file and the MoE cache holds the ones in use. Prompts read each expert once per 4096 tokens with several threads instead of one page fault at a time. On GB10 prompts ran 1.6x to 1.7x faster than experts on the CPU from the mapping and 2.5x to 5x faster than off, with the same output and half the peak RAM. Off streams the whole mapping as before.",
             "options_fit_stream": "What to do when the model does not fit in system memory. Auto reads the experts from the SSD only when the model does not fit in memory. On always reads them from the SSD. Off refuses to load such a model, with a clear error, instead of reading from the SSD. The default of the whole instance is the environment variable LOCALAI_FIT_STREAM, and this setting wins over it. Streaming only reads from the SSD and never writes to it."
         },
         "hardware": "Changes only {{hardware}}. Elsewhere this setting does nothing.",

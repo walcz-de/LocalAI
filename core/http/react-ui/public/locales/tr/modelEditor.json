@@ -48,6 +48,7 @@
         "on": "Açık",
         "off": "Kapalı",
         "auto": "Otomatik",
+        "fixed": "Sabit",
         "reset": "Sıfırla: {{name}}",
         "groups": {
             "memory": "Bellek",
@@ -102,6 +103,7 @@
             "options_fit_params_min_ctx": "Sığdırma için en küçük bağlam",
             "options_n_cpu_ffn": "CPU'daki yoğun FFN katmanları",
             "options_moe_cache_cpu_share": "MoE önbelleğinin CPU payı",
+            "options_moe_cache_host_mib": "MoE önbelleği ana bellek katmanı (MiB)",
             "options_lazy_mode": "Tembel yükleme",
             "options_split_mode": "Çoklu GPU bölme",
             "options_device": "Cihazlar",
@@ -126,6 +128,7 @@
             "options_spec_n_max": "En çok taslak token",
             "options_spec_n_min": "En az taslak token",
             "options_spec_p_min": "En düşük taslak olasılığı",
+            "options_spec_vocab_trim": "Taslak sözlüğü",
             "options_spec_p_split": "Taslak bölme olasılığı",
             "options_draft_gpu_layers": "Taslak GPU katmanları",
             "options_draft_threads": "Taslak iş parçacıkları",
@@ -161,14 +164,19 @@
             "options_prompt_cache_disk_shared": "Paylaşılan disk önbelleği",
             "options_prompt_cache_disk_low_free_mib": "Disk önbelleği düşük boş alan (MiB)",
             "options_prompt_cache_disk_critical_free_mib": "Disk önbelleği kritik boş alan (MiB)",
+            "options_localai_mmq_stream_k_order": "CUDA istem matmul döşeme sırası",
+            "options_localai_fa_ncols2": "CUDA istem dikkatinde head dolgusu",
             "options_localai_pdl_stage": "CUDA ağırlık ön yüklemesi",
+            "options_localai_mmq_few_start": "CUDA az satırlı matmul başlangıcı",
             "options_localai_moe_group_small": "CUDA MoE uzman paylaşımı",
             "options_localai_drop_page_cache": "Yüklemeden sonra sayfa önbelleğini boşalt",
             "options_localai_fast_sample": "Hızlı örnekleme",
+            "options_localai_graph_arenas": "Toplu iş biçimi başına graf",
             "options_localai_rdna35_q6k_mmq": "ROCm Q6_K nicemlenmiş matmul",
             "options_localai_rdna35_fa_wmma_nogqa": "ROCm GQA'sız istem dikkati",
             "options_localai_metal_moe_fewrow": "Metal MoE uzman paylaşımı",
             "options_localai_metal_fa_gqa": "Metal GQA çözümleme dikkati",
+            "options_localai_moe_stream": "MoE akış motoru",
             "options_spec_adaptive": "Uyarlanabilir taslak uzunluğu"
         },
         "choices": {
@@ -376,6 +384,10 @@
                     "options_spec_p_min": {
                         "label": "Kabul eşiği",
                         "hint": "Başlık bu değerden daha az eminse taslağı keser, 0 ile 1 arası."
+                    },
+                    "options_spec_vocab_trim": {
+                        "label": "Taslak sözlüğü",
+                        "hint": "MTP başlığının önerilen her token için kaç token kimliğini puanladığı. Auto, yaygın kimliklerden kısa bir liste seçer ve kısa liste ile tam sözlükten hangisi daha hızlıysa onu kullanır. Off tüm kimlikleri puanlar. Model önerilen her tokeni yine tam sözlük üzerinden doğrular, bu yüzden çıktı değişmez."
                     }
                 }
             },
@@ -596,14 +608,19 @@
             "localai_patches": "LocalAI'nin llama.cpp üzerindeki kendi değişiklikleri. Her biri yalnızca adı geçen donanımda çalışır, başka yerde hiçbir şey yapmaz. Önerilen, her yamayı kendi varsayılanına bırakır; Orijinal llama.cpp karşılaştırmak için hepsini kapatır. Değişiklik model bir sonraki yüklendiğinde geçerli olur."
         },
         "fieldHints": {
+            "options_localai_mmq_stream_k_order": "İstem işleme: nicemlenmiş bir matmul'da GPU bloklarından çok döşeme olduğunda sütun döşemeleri en dış döngüde gezilir; böylece aynı ağırlık satırlarını okuyan bloklar bu satırları L2'de paylaşır. Açık bir llama.cpp pull request'inin backport'udur. Otomatik yalnızca GB10'da çalıştırır; orada istem işleme 256 ve 512 micro-batch ile %2 ila %13 daha hızlıydı. Açık, her NVIDIA GPU'da çalıştırır; ayrık kartlarda yayımlanan ölçümler kayıp gösteriyor. Kapalı, upstream kodunu çalıştırır. İki sıranın sonuçları biraz farklıdır.",
+            "options_localai_fa_ncols2": "Head grupları çok dolgu gerektiren modellerde (örneğin KV head başına 5 veya 6 query head) 32 token ve üzeri istem işleme: flash attention en az dolgulu döşeme genişliğini seçer. Açık bir llama.cpp pull request'inin backport'udur. Otomatik yalnızca GB10'da çalıştırır; orada Qwen3-14B istem işlemesi %11 ila %13 daha hızlıydı. Açık, her NVIDIA GPU'da çalıştırır; yazarı ayrık bir kartta bazı batch boyutlarının ve maskelerin yaklaşık yarı hızda olduğunu bildiriyor. Kapalı, upstream kodunu çalıştırır.",
             "options_localai_pdl_stage": "Nicemlenmiş mat-vec çekirdeği, önceki çekirdeği beklemeden önce ağırlıklarını L2'ye önceden yükler. GB10'da çözümleme %3 ile %14 arasında, Thor'da yaklaşık %6 daha hızlı; sonuçlar aynı.",
-            "options_localai_moe_group_small": "Adım başına 2 ila 8 token'lı MoE modelleri: her uzman, kendisine yönlendirilen tüm token'lar için bir kez okunur. Otomatik bunu yalnızca GB10'daki MXFP4 uzmanlar için çalıştırır; gpt-oss-20b orada 4 ila 8 akışta %6,5 ile %12,3 arasında daha hızlı çözümledi. Açık bunu her GPU'da desteklenen her tür için çalıştırır, bu Thor'da daha yavaştı. Kapalı orijinal kodu çalıştırır.",
-            "options_localai_drop_page_cache": "CPU ile bellek paylaşan bir GPU'da dosyadan okunan bir model, ağırlıkların ikinci bir kopyasını sayfa önbelleğinde bırakır. Bu ayar, model yüklenirken o kopyayı atar; böylece ağırlıklar belleği yalnızca bir kez kullanır ve daha büyük bir model ya da bağlam sığar. Varsayılan olarak kapalı: bellek sınır olduğunda açın. Yükleme her 5 ila 12 GB için yaklaşık bir saniye uzar ve aynı modeli yeniden yüklemek dosyayı diskten tekrar okur.",
+            "options_localai_mmq_few_start": "Adım başına 2 ila 8 token olduğunda (çözümlenen diziler veya bir doğrulama penceresi), nicemlenmiş matmul'lar her GPU'da en hızlı ölçülen sütun sayısında mat-vec çekirdeğinden az satırlı MMQ çekirdeğine geçer. GB10: Qwen3-8B ve Llama-3.1-8B Q4_K_M 2 akışta %4 daha hızlı çözümledi. Thor: 2 akışta %12, 3 akışta %28 daha hızlı.",
+            "options_localai_moe_group_small": "Adım başına 2 ila 8 token'lı MoE modelleri: her uzman, kendisine yönlendirilen tüm token'lar için bir kez okunur. Otomatik bunu yalnızca GB10'daki MXFP4/Q5_0 uzmanlar için çalıştırır; gpt-oss-20b orada 4 ila 8 akışta %6,5 ile %12,3 arasında daha hızlı çözümledi. Açık bunu her GPU'da desteklenen her tür için çalıştırır, bu Thor'da daha yavaştı. Kapalı orijinal kodu çalıştırır.",
+            "options_localai_drop_page_cache": "CPU ile bellek paylaşan bir GPU'da dosyadan okunan bir model, ağırlıkların ikinci bir kopyasını sayfa önbelleğinde bırakır. Bu ayar, model yüklenirken o kopyayı atar; böylece ağırlıklar belleği yalnızca bir kez kullanır ve daha büyük bir model ya da bağlam sığar. Hız değişmez. Aynı modeli yeniden yüklemek dosyayı diskten tekrar okur.",
             "options_localai_fast_sample": "Örnekleme, tüm sözlük üzerinde bir aday listesi oluşturup sıralamak yerine en büyük logitleri doğrudan çıktı satırından alır. Örneklenen tokenler aynıdır. GB10'da Qwen3-8B ile 1 ve 8 akışta çözümleme %2,7 ile %3,8 daha hızlı; Thor'da fark gürültü içinde kalıyor.",
+            "options_localai_graph_arenas": "Çözümleme ve spekülatif doğrulama adımları, akış ya da taslak token sayısı her değiştiğinde grafı yeniden kurmak yerine her toplu iş biçiminin grafını saklar. Açık bir llama.cpp pull request'inin backport'u. Taslak modelle GB10'da Qwen3-8B çözümlemesi %5 ile %8 daha hızlı; düz ve MTP çözümleme aynı ya da daha hızlı.",
             "options_localai_rdna35_q6k_mmq": "257 ila 512 istem token'lı Q6_K ağırlıkları, nicemlemeyi geri açıp hipBLAS matmul çalıştırmak yerine nicemlenmiş matmul çekirdeğini kullanır. Strix Halo'da 8B'lik bir Q6_K modeli için istem işleme %8,7 ile %10,1 arasında daha hızlı.",
             "options_localai_rdna35_fa_wmma_nogqa": "OLMoE gibi gruplanmış sorgu dikkati (GQA) olmayan modeller, istem dikkatini WMMA flash attention çekirdeğinde çalıştırır. Strix Halo'da OLMoE için istem işleme %2 ile %6 arasında daha hızlı.",
             "options_localai_metal_moe_fewrow": "Q8_0 uzmanlı MoE modelleri: aynı uzmana yönlendirilen 8 ila 31 token, ağırlıklarının tek bir okumasını paylaşır. OLMoE, 8 ila 16 dizide 1,5 ila 1,7 kat daha hızlı çözümledi.",
             "options_localai_metal_fa_gqa": "Çözümleme dikkati, 4096 tokenlık KV'den itibaren her K/V öğesini bir GQA grubunun tüm sorgu başlıkları için bir kez okur. 32K bağlamda 1,10 kata kadar daha hızlı.",
+            "options_localai_moe_stream": "Bir MoE modeli belleğe sığmadığında uzmanları model dosyasında kalır ve MoE önbelleği kullanılanları tutar. İstemler her uzmanı 4096 tokende bir kez, tek tek sayfa hatası yerine birkaç iş parçacığıyla okur. GB10'da istemler, uzmanların eşlemeden CPU'da çalıştığı duruma göre 1,6 ila 1,7 kat, kapalıya göre 2,5 ila 5 kat daha hızlı çalıştı; çıktı aynı kaldı, en yüksek RAM kullanımı yarıya indi. Kapalı, önceki gibi tüm eşlemeyi okur.",
             "options_fit_stream": "Model sistem belleğine sığmadığında ne yapılacağı. Otomatik, uzmanları yalnızca model belleğe sığmadığında SSD'den okur. Açık, uzmanları her zaman SSD'den okur. Kapalı, böyle bir modeli SSD'den okumak yerine açık bir hata vererek yüklemeyi reddeder. Tüm örneğin varsayılanı LOCALAI_FIT_STREAM ortam değişkenidir ve bu ayar onun önüne geçer. Akış yalnızca SSD'den okur, hiçbir zaman yazmaz."
         },
         "hardware": "Yalnızca {{hardware}} üzerinde değişiklik yapar. Başka yerde bu ayar hiçbir şey yapmaz.",

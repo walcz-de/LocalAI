@@ -82,6 +82,7 @@
 #include "grammar_engine.h"
 #include "parallel_params.h"
 #include "serving_policy.h"
+#include "draft_vocab_policy.h"
 #include "slot_cache.h"
 #include "prompt_cache_policy.h"
 #include "load_progress.h"
@@ -865,6 +866,9 @@ static void params_parse(server_context& /*ctx_server*/, const backend::ModelOpt
     // model did not say: decided after the passthrough flags, from the
     // drafter types (serving_policy::resolve_spec_adaptive).
     std::optional<bool> spec_adaptive;
+    // Draft vocabulary trim (draft_vocab_policy.h, patches/0018 and 0019):
+    // auto, off, a size or a list file. Unset means auto.
+    std::optional<draft_vocab_policy::option> spec_vocab_trim;
     int fit_stream = -1; // unset: the llama.cpp default (auto)
     // Order of waiting requests and the per-request prefill cap (serving_policy.h).
     std::optional<bool> admission_order;
@@ -1110,6 +1114,13 @@ static void params_parse(server_context& /*ctx_server*/, const backend::ModelOpt
                 fit_stream = *v;
             } else {
                 SRV_WRN("fit_stream: ignoring invalid value '%s' (expected auto, on or off)\n", optval_str.c_str());
+            }
+        } else if (!strcmp(optname, "spec_vocab_trim")) {
+            draft_vocab_policy::option o;
+            if (draft_vocab_policy::parse(optval_str, o)) {
+                spec_vocab_trim = o;
+            } else {
+                SRV_WRN("spec_vocab_trim: ignoring invalid value '%s' (expected auto, off, a number of token ids or a file name)\n", optval_str.c_str());
             }
         } else if (!strcmp(optname, "spec_adaptive")) {
             if (const auto v = llama_grpc::parse_switch(optval_str)) {
@@ -1663,6 +1674,23 @@ static void params_parse(server_context& /*ctx_server*/, const backend::ModelOpt
                     params.moe_cache_size = *bytes;
 #else
                     SRV_WRN("%s", "moe_cache_mib: this llama.cpp build has no MoE cache, ignoring\n");
+#endif
+                }
+            }
+        } else if (!strcmp(optname, "moe_cache_host_mib")) {
+            // Host tier of the MoE cache (patches/0080, upstream --moe-cache-host-mib): the routed
+            // experts stay in the model file and are read into this much pinned RAM on demand.
+            // Needs a device tier (moe_cache_mib, or the one fit_stream reserves). Whole MiB, 0
+            // (off) by default, and fit_stream sizes it when it streams.
+            if (optval != NULL) {
+                const auto bytes = llama_grpc::parse_moe_cache_bytes(optval_str);
+                if (!bytes) {
+                    SRV_WRN("moe_cache_host_mib: ignoring invalid value '%s' (expected a non-negative integer in MiB)\n", optval_str.c_str());
+                } else {
+#if LOCALAI_HAS_MOE_CACHE_HOST
+                    params.moe_cache_host_size = *bytes;
+#else
+                    SRV_WRN("%s", "moe_cache_host_mib: this llama.cpp build has no MoE cache host tier, ignoring\n");
 #endif
                 }
             }
@@ -2361,6 +2389,15 @@ static void params_parse(server_context& /*ctx_server*/, const backend::ModelOpt
 #endif
     }
 
+#if LOCALAI_HAS_MOE_CACHE_HOST
+    // the host tier feeds the device tier: without one (set here or reserved by the fit) it would
+    // leave the experts in the file with nothing to cache them
+    if (params.moe_cache_host_size > 0 && params.moe_cache_size == 0 && !params.fit_params) {
+        SRV_WRN("%s", "moe_cache_host_mib: needs moe_cache_mib when the memory fit is off, ignoring\n");
+        params.moe_cache_host_size = 0;
+    }
+#endif
+
 #if LOCALAI_HAS_SPEC_ADAPTIVE
     {
         // A --spec-adaptive / --no-spec-adaptive passthrough flag has already
@@ -2400,6 +2437,47 @@ static void params_parse(server_context& /*ctx_server*/, const backend::ModelOpt
 #else
     if (spec_adaptive.value_or(false)) {
         SRV_WRN("%s", "spec_adaptive: this llama.cpp build has no adaptive draft length, ignoring\n");
+    }
+#endif
+
+#if LOCALAI_HAS_SPEC_VOCAB_TRIM
+    {
+        // The model option, else a --spec-draft-vocab passthrough flag (already in vocab_file), else
+        // draft_vocab_policy::default_mode.
+        // Auto trims the head of an MTP drafter only; the shortlist size comes from the vocabulary when the
+        // draft context is created, and the server keeps the faster of the shortlist and the full head.
+        auto & draft = params.speculative.draft;
+        const bool mtp = std::find(params.speculative.types.begin(), params.speculative.types.end(),
+                                   COMMON_SPECULATIVE_TYPE_DRAFT_MTP) != params.speculative.types.end();
+        draft_vocab_policy::option o = spec_vocab_trim.value_or(draft_vocab_policy::option{});
+        if (o.m == draft_vocab_policy::mode::unset) {
+            o.m = draft.vocab_file.empty() ? draft_vocab_policy::default_mode : draft_vocab_policy::mode::file;
+        }
+        switch (o.m) {
+            case draft_vocab_policy::mode::off:
+                draft.vocab_file.clear(); // the model option wins over a passthrough flag
+                break;
+            case draft_vocab_policy::mode::size:
+                draft.vocab_trim = o.size;
+                break;
+            case draft_vocab_policy::mode::file:
+                if (!o.path.empty()) {
+                    draft.vocab_file = o.path;
+                }
+                break;
+            case draft_vocab_policy::mode::automatic:
+                draft.vocab_auto = mtp && draft.vocab_file.empty();
+                if (draft.vocab_auto) {
+                    SRV_INF("%s", "spec_vocab_trim: auto (a shortlist of the vocabulary for the MTP head when it pays; set spec_vocab_trim:off to turn it off)\n");
+                }
+                break;
+            default:
+                break;
+        }
+    }
+#else
+    if (spec_vocab_trim && spec_vocab_trim->m != draft_vocab_policy::mode::off && spec_vocab_trim->m != draft_vocab_policy::mode::automatic) {
+        SRV_WRN("%s", "spec_vocab_trim: this llama.cpp build has no draft vocabulary trim, ignoring\n");
     }
 #endif
 
@@ -3342,6 +3420,10 @@ public:
         in.stream.ram_avail_mib    = fit.ram_avail_mib;
         in.stream.streaming        = fit.streaming;
         in.stream.reasons          = fit.reasons;
+#endif
+#if LOCALAI_HAS_MOE_STREAM
+        in.stream.moe_cache_host_mib = fit.moe_cache_host_mib;
+        in.stream.n_ubatch           = fit.n_ubatch;
 #endif
         const int n_dev = llama_model_n_devices(model);
         for (int i = 0; i < n_dev; i++) {
