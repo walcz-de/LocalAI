@@ -410,6 +410,7 @@ func applyNodeHardwareDefaults(opts *pb.ModelOptions, node *BackendNode, backend
 		Vendor:            node.GPUVendor,
 		ComputeCapability: node.GPUComputeCapability,
 		VRAM:              usableVRAM,
+		UnifiedMemory:     node.UnifiedMemory,
 	}
 	if opts.BatchManaged && config.IsManagedPhysicalBatch(int(opts.NBatch)) {
 		// Gate the raised batch on the selected node's per-device VRAM at this
@@ -594,7 +595,7 @@ func (r *SmartRouter) scheduleAndLoadPhases(ctx context.Context, backendType, tr
 	client := r.buildClientForAddr(node, backendAddr, parallel)
 
 	// Load the model on the remote node
-	var memoryFit []byte
+	var memoryFit, engineDefaults []byte
 	if loadOpts != nil {
 		xlog.Info("Loading model on remote node", "node", node.Name, "model", modelName, "addr", backendAddr,
 			"payloadBytes", payloadBytes, "loadBudget", loadTimeout)
@@ -652,6 +653,7 @@ func (r *SmartRouter) scheduleAndLoadPhases(ctx context.Context, backendType, tr
 			return nil, fmt.Errorf("loading model %s on node %s: %s%s", modelName, node.Name, res.Message, r.outOfMemoryHint(node, res.Message))
 		}
 		memoryFit = model.MemoryFitFromLoadMetadata(res.Metadata)
+		engineDefaults = model.EngineDefaultsFromLoadMetadata(res.Metadata)
 	}
 
 	// Record the model as loaded on this node (specific replica slot). From
@@ -666,6 +668,7 @@ func (r *SmartRouter) scheduleAndLoadPhases(ctx context.Context, backendType, tr
 	lifecycleSettled = true
 	r.recordReplicaSize(ctx, node.ID, trackingKey, replicaIndex, r.replicaSize(ctx, placed, modelOpts))
 	r.recordReplicaFitReport(ctx, node.ID, trackingKey, replicaIndex, memoryFit)
+	r.recordReplicaEngineDefaults(ctx, node.ID, trackingKey, replicaIndex, engineDefaults)
 
 	// Store load metadata for future replica scale-ups by the reconciler.
 	// Writes both per-replica (NodeModel.model_opts_blob) for backward compat

@@ -316,18 +316,20 @@ section for the keys above. It edits `gpu_layers`, `tensor_split`, `main_gpu`
 and `context_size` and nothing else.
 
 - **CPU only** writes `gpu_layers: 0`.
-- **Auto** leaves `gpu_layers` unset. LocalAI then sends `99999999` to the
-  backend. The `llama-cpp` backend reads it as "not set" and lets llama.cpp's
+- **Auto** leaves `gpu_layers` unset. LocalAI keeps it unset in the loaded
+  configuration too, and sends the backend its "not set" value (`99999999`). The
+  `llama-cpp` backend reads it as "not set" and lets llama.cpp's
   memory fit choose how many layers go to the GPU and which MoE experts stay in
   system memory, unless the model turns off `fit_params` (see [GPU auto-fit](#gpu-auto-fit-mode)).
   Other backends offload every layer. It is the recommended choice,
   **Auto (recommended)**. For a loaded model on Auto, a line under the choice
-  says what the fit decided, for example "Auto: 30/40 layers on the GPU,
-  experts of 10 layers in system memory", when the server reports it
+  says what the fit decided, for example "Placement chosen by llama.cpp: 30 of
+  40 layers on the GPU, experts of 10 layers in system memory", when the server reports it
   (`loaded_models[].memory_fit` in [`GET /system`]({{%relref "/reference/system-info#memory-fit" %}})).
   When the fit gave up or could not measure the model, the line says so and
   shows the reason llama.cpp gave. There is no line when the fit is off or the
-  model was loaded with a `gpu_layers` value.
+  model was loaded with a `gpu_layers` value. While a `llama-cpp` model on Auto
+  is not loaded, the section says to load it to see where llama.cpp places it.
 - **Custom** writes the number you enter. **All layers** writes `999`, which
   forces every layer onto the GPU and keeps the fit from placing layers
   (`99999999`, the value LocalAI sends when the key is unset, means Auto for
@@ -391,7 +393,6 @@ For a mixture-of-experts (MoE) model, you can keep expert weights in system RAM 
 
 ```yaml
 backend: llama-cpp
-gpu_layers: 99999999
 context_size: 4096
 options:
   - cpu_moe:true
@@ -411,7 +412,6 @@ To speed up decoding when experts stay in host memory, you can add a GPU cache f
 
 ```yaml
 backend: llama-cpp
-gpu_layers: 99999999
 context_size: 4096
 options:
   - cpu_moe:true
@@ -432,7 +432,6 @@ You can let the CPU compute a share of the misses from the host experts instead,
 
 ```yaml
 backend: llama-cpp
-gpu_layers: 99999999
 context_size: 4096
 options:
   - cpu_moe:true
