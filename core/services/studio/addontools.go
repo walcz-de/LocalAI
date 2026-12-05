@@ -48,6 +48,10 @@ type AddonTool struct {
 	// enabled for the chat (see Connectors.ConnectionsOf); until then a chat
 	// does not offer it.
 	Credentialed bool
+	// Effects are what the tool declares it does (contract.EffectSends and
+	// the others). A tool that acts and declares none counts as one that may
+	// send or delete.
+	Effects []string
 	// OwnerData is true for a tool of an add-on that keeps the owner's own
 	// data. Its write tools are held to tools.write, which the owner and the
 	// paired senders of a messaging chat have without a tick.
@@ -66,6 +70,10 @@ type AddonTool struct {
 	// contract.ToolDefinition.Deferred). A tool that shadows a built-in one is
 	// never deferred.
 	Deferred bool
+	// ChatFiles is true for a write tool that saves files into the chat's
+	// folder (see contract.ToolDefinition.ChatFiles): the chat lists the
+	// files a call saved on its card, as it does for a command.
+	ChatFiles bool
 }
 
 // AddonTools is the add-on broker as the chats see it. Both calls run as the
@@ -486,6 +494,9 @@ func (s *Service) addonToolsHeld(ctx context.Context, a workspace.Actor, rec ses
 		}
 		run := func(ctx context.Context, args json.RawMessage) (string, error) {
 			return s.d.AddonTools.Call(ctx, a.Principal, a.ChatID, name, args)
+		}
+		if d.ChatFiles {
+			run = s.withSavedFiles(a, run)
 		}
 		if d.ResourceScoped {
 			run = s.agentResourceRun(a, run)

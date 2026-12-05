@@ -158,7 +158,10 @@
     "unavailable": "Los complementos no están disponibles ahora. Inténtalo de nuevo en un momento.",
     "unknownOutcome": "No se pudo confirmar el resultado. Comprueba el estado antes de volver a intentarlo.",
     "busy": "El servidor de complementos está ocupado y no respondió a tiempo. Inténtalo de nuevo en un momento.",
-    "needsNewerHost": "Este complemento necesita un LocalAI más reciente. Actualiza LocalAI y vuelve a intentarlo. No se instaló nada."
+    "needsNewerHost": "Este complemento necesita un LocalAI más reciente. Actualiza LocalAI y vuelve a intentarlo. No se instaló nada.",
+    "requiredByDeployment": "Este servidor requiere este complemento. No se cambió nada.",
+    "identityChanged": "Este archivo viene de otra biblioteca, canal o firmante que el complemento instalado o con datos en este servidor. Desinstálelo y borre antes sus datos.",
+    "incompatibleData": "Esta versión no puede leer los datos que el complemento tiene en este servidor."
   },
   "installed": {
     "disabled": "Desactivado",
@@ -556,7 +559,8 @@
       "auth": "Inicia sesión de nuevo.",
       "denied": "Solo los administradores pueden hacerlo, desde su propia sesión del navegador.",
       "network": "No se pudo contactar con el servicio de complementos.",
-      "unavailable": "El servicio de complementos no está disponible."
+      "unavailable": "El servicio de complementos no está disponible.",
+      "required_by_deployment": "Este servidor requiere este complemento, así que sus datos solo se pueden purgar cuando necesitan recuperación."
     }
   },
   "updates": {
@@ -820,6 +824,10 @@
     }
   },
   "hostAccess": {
+    "credentialHosts": {
+      "body": "Este complemento pide definir el usuario y la contraseña de estos registros:",
+      "title": "Contraseñas de registros"
+    },
     "addonsTitle": "Complementos",
     "approve": {
       "action": "Aprobar y actualizar",
@@ -905,6 +913,7 @@
     "emptyTitle": "No hay ningún complemento instalado",
     "errors": {
       "approval_required": "Este complemento necesita acceso al host. Apruébalo en el cuadro de instalación del navegador.",
+      "unsigned_not_acknowledged": "No se instaló nada. Revise el complemento de nuevo y confirme que confía en él.",
       "approval_stale": "El paquete cambió desde que lo viste. Revisa la nueva lista y aprueba de nuevo.",
       "blocked_by_policy": "La política del administrador bloquea una operación que este complemento necesita. No se cambió nada.",
       "locked_by_deployment": "El acceso al host está bloqueado. No puedes cambiarlo aquí.",
@@ -914,6 +923,7 @@
       "revision_conflict": "El acceso al host cambió en otro lugar. Se volvió a leer la página. Revísala e inténtalo de nuevo."
     },
     "family": {
+      "credentials": "Credenciales de registros",
       "connector": "Conectores",
       "egress": "Comprobaciones de red",
       "finetune": "Ajuste fino",
@@ -1029,7 +1039,7 @@
   "file": {
     "button": "Instalar desde un archivo",
     "checking": "Comprobando el archivo…",
-    "pick": "Elegir un archivo zip de un complemento",
+    "pick": "Elija un zip de complemento o un paquete firmado",
     "rejected": "No se aceptó el archivo.",
     "gone": "El archivo ya no está. Un archivo se conserva una hora después de subirlo. Súbelo de nuevo.",
     "installTitle": "¿Instalar {{name}} desde un archivo?",
@@ -1040,6 +1050,8 @@
     "upgraded": "{{name}} ahora ejecuta la versión {{version}}.",
     "unsignedTitle": "Archivo local, sin firma",
     "unsignedNotice": "Nadie firma este archivo, así que LocalAI no puede saber quién lo creó. Instálalo solo si confías en su origen.",
+    "unsignedControlAck": "Confío en este archivo y quiero darle este control.",
+    "unsignedControlNotice": "Nada firma este archivo, por lo que LocalAI no puede saber quién lo creó. Pide el control de esta instancia, incluidas sus credenciales de descarga.",
     "unsignedShort": "Archivo local, sin firma",
     "badge": "Archivo local, sin firma",
     "sourceValue": "Archivo local, sin firma",
@@ -1060,7 +1072,16 @@
     },
     "progress": "Instalando {{name}} desde un archivo. Se ejecuta en segundo plano.",
     "failedTitle": "Falló la instalación de {{name}} desde un archivo",
-    "failedHint": "El archivo se conserva una hora. Elija Reintentar para usarlo de nuevo."
+    "failedHint": "El archivo se conserva una hora. Elija Reintentar para usarlo de nuevo.",
+    "signed": {
+      "title": "Archivo firmado",
+      "signer": "Firmante",
+      "issuer": "Identificado mediante",
+      "library": "Dirección de la biblioteca",
+      "official": "La biblioteca oficial de LocalAI",
+      "newLibrary": "La firma se ha comprobado. No cubre la dirección de la biblioteca, que es lo que declara el archivo. Este servidor no tiene la biblioteca {{library}}: una instalación completada la añade. La biblioteca sirve entonces solo los complementos que instale desde sus archivos, en este caso sus actualizaciones, que deben venir de este firmante. Para explorarla, añádala usted: quítela de las bibliotecas y añádala de nuevo.",
+      "knownLibrary": "La firma se ha comprobado. Este servidor ya tiene la biblioteca {{library}}, de la que vienen las actualizaciones posteriores."
+    }
   },
   "notice": {
     "enableFailedTitle": "No se pudo activar {{name}}",
@@ -1409,5 +1430,71 @@
     "supporting": "Un chat o un agente propuso estos cambios. Todavía no se ha cambiado nada: revisa cada uno y confírmalo o cancélalo.",
     "connection": "con {{name}}",
     "expires": "caduca {{time}}"
+  },
+  "required": {
+    "note": "Este servidor requiere este complemento, así que no se puede desactivar ni quitar.",
+    "noPurge": "Este servidor requiere este complemento, así que sus datos solo se pueden purgar cuando necesitan recuperación.",
+    "restoreRestarts": "El complemento se detiene para la restauración y vuelve a iniciarse."
+  },
+  "setupPage": {
+    "bar": "Esta es la página de configuración de este servidor {{appName}}. Puede salir y terminar más tarde.",
+    "skip": "Omitir por ahora"
+  },
+  "delegation": {
+    "title": "Tus elecciones para este complemento",
+    "intro": "Este complemento pide actuar por ti cuando no lo usas. Elige qué puede usar. Solo ve los nombres, y puedes detenerlo en cualquier momento.",
+    "connection": "Conexión por la que puede escribirte",
+    "model": "Modelo que puede usar por ti",
+    "none": "Ninguno",
+    "noConnections": "Aún no tienes conexiones. Añade una en Chats > Conexiones.",
+    "modelNote": "Sus llamadas cuentan para tu uso y tu cuota.",
+    "agent": "Agente que puede ejecutar por ti",
+    "agentTools": "Herramientas que puede usar en estas ejecuciones",
+    "agentToolsNote": "Solo se ejecutan las herramientas que marques. Las que solo leen empiezan marcadas; una herramienta que puede escribir, enviar o gastar queda desactivada hasta que la marques. Una herramienta que añadas al agente después queda desactivada hasta que la marques aquí.",
+    "toolWrites": "puede escribir o actuar",
+    "noTools": "Este agente no tiene herramientas.",
+    "noAgents": "Aún no tienes agentes guardados. Crea uno en Agentes.",
+    "agentGone": "El agente elegido ya no existe, así que sus ejecuciones se rechazan. Elige otro o ninguno.",
+    "reconfirm": "Algo cambió desde tu elección: las herramientas del agente o lo que puede hacer. Sus ejecuciones solo conservan lo que confirmaste. Revisa las herramientas y guarda de nuevo.",
+    "toolsChanged": "Estas herramientas cambiaron y ahora están desactivadas:",
+    "stale": "El agente cambió mientras esta página estaba abierta: sus herramientas o lo que puede hacer. No se guardó nada. Revisa las herramientas y guarda de nuevo.",
+    "agentNote": "Se ejecuta como tú, con el modelo y las instrucciones del agente. Sus ejecuciones cuentan para tu uso y tu cuota y aparecen en el historial del agente, donde puedes detenerlas.",
+    "save": "Guardar",
+    "stop": "Detener",
+    "saved": "Guardado.",
+    "loadFailed": "No se pudieron cargar tus elecciones.",
+    "saveFailed": "No se pudieron guardar tus elecciones.",
+    "ownSession": "Abre esta página en tu propia sesión del navegador para cambiar tus elecciones.",
+    "note": {
+      "off": "Esta conexión está apagada: los mensajes esperan hasta que la enciendas.",
+      "noChat": "Esta conexión aún no tiene un chat para notificaciones: configura uno antes de que el complemento pueda escribirte."
+    }
+  },
+  "blocked": {
+    "label": "Compartido contigo en complementos que no puedes usar",
+    "shared_one": "{{owner}} compartió contigo {{count}} elemento.",
+    "shared_other": "{{owner}} compartió contigo {{count}} elementos.",
+    "someone": "Alguien",
+    "fix": "No tienes acceso a este complemento; pídeselo a un administrador."
+  },
+  "manual": {
+    "title": "Editor no verificado",
+    "question": "No hay ninguna entrada verificada en el registro de transparencia. ¿Permitir solo este archivo?",
+    "metadata": "ID y versión indicados en el archivo",
+    "expires": "La revisión caduca el",
+    "required": "obligatorio",
+    "optional": "opcional",
+    "hosts": "Hosts para los que se solicitan credenciales",
+    "approve": "Aprobar estos permisos",
+    "install": "Confirmar instalación",
+    "cancel": "Cancelar",
+    "allow": "Permitir este archivo una sola vez",
+    "installed": "El archivo ya está instalado.",
+    "cancelled": "Revisión cancelada.",
+    "missing": "El resultado de esta revisión ya no está disponible. Comprueba los complementos instalados antes de realizar cualquier acción.",
+    "unknown": "El resultado no está confirmado. Consulta el estado de la revisión; no vuelvas a enviar la solicitud.",
+    "stale": "Esta revisión ya no es válida. Vuelve a revisar el archivo.",
+    "strict": "La política de despliegue exige un editor verificado.",
+    "refused": "No se ha podido verificar este archivo."
   }
 }

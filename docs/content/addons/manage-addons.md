@@ -246,7 +246,7 @@ writes keep the operation identity and outcome-unknown rule of the lifecycle act
 | `catalog-search` | read | `text`, `kind` (`addon` by default, `backend` or `all`), `sourceId`, `offset`, `limit` (at most 100) | `{releases, total, failed}`; only releases for the owner's configured target platform are listed, and `total` counts that set. `failed` is present when a library could not be read (see below) |
 | `catalog-details` | read | request `addonId`; `sourceId`, `version` | `{release, installed}`; `installed` is `null` or `{version, generation, enabled}` |
 | `catalog-sources` | read | none | `{sources}`; each source has `refresh` once the owner fetched it |
-| `addons-installed` | read | none | `{addons}`, the installed view below |
+| `addons-installed` | read | none | `{addons}`, the installed view below; `preinstallFailures` when entries of a [preinstall file]({{% relref "/addons/install-and-update#preinstall-add-ons" %}}) failed |
 | `catalog-source-save` | write | one source: `id`, `name`, `url`, `enabled`, `policy`, `authReference`; `removed: true` deletes it | the stored source |
 | `catalog-source-refresh` | write | `sourceId` | `{sourceId, count, checkedAt, lastSuccess}` |
 | `upgrade` | write | `sourceId`, `version` | the operation status |
@@ -297,6 +297,9 @@ never reads a failed check as current. See
 collected in this release, so the page has no log view; the `state` and `restarts` fields
 are the health evidence it shows.
 
+An add-on that the [preinstall file]({{% relref "/addons/install-and-update#required-add-ons" %}}) requires
+cannot be turned off, removed or purged.
+
 Uninstalling stops the addon and removes its package from use. Its data, identity and
 grants are kept, so a later install of the same addon picks them up. The page says so
 before it submits the uninstall.
@@ -316,7 +319,11 @@ for the add-on's resources, makes its pending proposals invalid, drains the work
 admitted (bounded), stops the add-on and copies its data: every SQLite file is written
 with `VACUUM INTO`, so the write-ahead log is part of the copy and the copy holds no log
 of its own. Scratch directories named `exports` and `tmp` are not copied, and symbolic
-links are never followed. The owner's access state (resources and shares), the proposals
+links are never followed. The cache folders that the installed package declares in
+`data.cache` (see [Cache folders]({{% relref "/addons/contract-reference/manifest#cache-folders" %}}))
+are not copied, hashed or counted either: they hold files the add-on makes again, such as
+unpacked trees or copies of its programs, so a backup and the time the add-on is stopped for
+it do not grow with them. The backup `manifest.json` lists them under `cache`. The owner's access state (resources and shares), the proposals
 of the add-on and the conversation selections are copied beside it.
 
 Ordinary files are copied sparsely so holes in files such as Sandbox VM disks do not
@@ -335,7 +342,7 @@ it renamed into place and flushed. A backup that fails, is cancelled or does not
 leaves nothing behind, and the add-on is started again if it was meant to run.
 
 The free space is checked before anything is copied: it must be at least the allocated
-size of the data plus a margin of 16 MiB or a tenth of the data. A backup that does not fit
+size of the data (without the cache folders) plus a margin of 16 MiB or a tenth of the data. A backup that does not fit
 answers `503` with the type `insufficient_storage` and changes nothing.
 
 Retention is explicit: the owner keeps `BackupKeep` backups per add-on (default three)
@@ -372,7 +379,10 @@ recorded before it runs:
 A failure at any step before the publication is undone. When the data was not touched,
 the old generation runs again. When the candidate began to migrate and the format is the
 same, the verified backup is put back before the old generation starts, and what the
-candidate left is kept as a recovery copy. When the migration changes the data format and
+candidate left is kept as a recovery copy. The cache folders of the backup come back
+empty, never with what the candidate left in them, and the old generation fills them
+again. The cache that was there before the upgrade stays in the recovery copy until it is
+purged. When the migration changes the data format and
 fails, the add-on stays unavailable in the state `needs-recovery`: the previous package
 is retained and so is the verified backup, but the previous package cannot read data the
 new one began to change, so nothing starts it. The administrator restores the backup or
@@ -386,7 +396,8 @@ Add-ons without data keep the plain upgrade and start the candidate as before.
 ### Restore
 
 `POST /api/addons/{id}/recovery/restore` restores one backup. The add-on must not be
-running, and the request carries the add-on ID typed as `confirm`. The backup must
+running, except a [required add-on]({{% relref "install-and-update#required-add-ons" %}}) that is
+on, which LocalAI stops for the restore and starts again. The request carries the add-on ID typed as `confirm`. The backup must
 belong to the add-on named in the route: a backup of another add-on is refused with
 `invalid_request` before anything is touched. The backup is verified before anything changes. Its files are staged beside the data and swapped in
 atomically; the data they replace stays as a recovery copy, named `previous-<id>`, until
@@ -433,7 +444,10 @@ recorded before it starts and finished by the owner after a crash. It touches no
 add-on and removes the owner's records of the add-on's resources only when `data` is in
 the scope. Purging the data also removes the OAuth client an administrator approved for
 the add-on. An uninstall keeps that client, so a reinstall needs no new approval.
-Purging the data clears `needs-recovery`.
+Purging the data clears `needs-recovery`. A purge of a
+[required add-on]({{% relref "install-and-update#required-add-ons" %}}) is refused with
+`required_by_deployment`, except a purge of its data only while it needs recovery. The
+add-on does not have to be off for that purge.
 
 ### Routes and rules
 

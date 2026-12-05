@@ -45,7 +45,8 @@
     },
     "ui": {
       "title": "Apariencia",
-      "lede": "Cómo se ve LocalAI para ti. Los cambios se muestran al momento; Guardar los conserva."
+      "lede": "Cómo se ve LocalAI para ti. Los cambios se muestran al momento; Guardar los conserva.",
+      "browserLede": "El aspecto de LocalAI en este navegador. Un cambio se aplica al momento y se guarda aquí."
     },
     "shortcuts": {
       "title": "Atajos",
@@ -241,8 +242,25 @@
         }
       },
       "ui": {
-        "theme": {
+        "palette": {
           "label": "Tema",
+          "help": "Los colores de la interfaz. Cada tema tiene un modo oscuro y uno claro.",
+          "options": {
+            "localai": "LocalAI",
+            "graphite": "Grafito",
+            "paper": "Papel",
+            "black": "Negro",
+            "high-contrast": "Alto contraste",
+            "terminal": "Terminal",
+            "dusk": "Atardecer",
+            "neon": "Neón",
+            "nord": "Nord",
+            "dracula": "Dracula",
+            "solarized": "Solarized"
+          }
+        },
+        "theme": {
+          "label": "Modo",
           "help": "Sistema sigue la configuración de tu dispositivo.",
           "options": {
             "dark": "Oscuro",
@@ -562,7 +580,7 @@
   },
   "discovery": {
     "ex": {
-      "title": "Haz LocalAI tuyo",
+      "title": "Haz {{appName}} tuyo",
       "lede": "Dilo en un chat. El asistente lo guarda, y puedes cambiarlo o deshacerlo.",
       "hide": "Ocultar",
       "hiddenToast": "Ejemplos ocultos.",
@@ -664,8 +682,8 @@
       "new": "Avisos de novedades",
       "newHint": "Una breve etiqueta «Nuevo» en la barra lateral la primera vez que aparece algo.",
       "examples": "Ejemplos en Home",
-      "examplesShown": "Las tarjetas «Haz LocalAI tuyo» se muestran en Home mientras te quede algo por probar.",
-      "examplesHidden": "Ocultaste las tarjetas «Haz LocalAI tuyo».",
+      "examplesShown": "Las tarjetas «Haz {{appName}} tuyo» se muestran en Home mientras te quede algo por probar.",
+      "examplesHidden": "Ocultaste las tarjetas «Haz {{appName}} tuyo».",
       "showExamples": "Mostrar los ejemplos de nuevo",
       "examplesBack": "Los ejemplos han vuelto a Home.",
       "dismissed": "Lo que el asistente aprendió",
@@ -683,7 +701,10 @@
     "trashCount_other": "{{count}} elementos en la papelera"
   },
   "trash": {
-    "empty": "La papelera está vacía.",
+    "loadMore": "Cargar más",
+    "previewFailed": "No se pudo cargar la vista previa de la eliminación.",
+    "empty": "No hay elementos para restaurar.",
+    "nothingToPurge": "No hay nada que eliminar permanentemente.",
     "restore": "Restaurar",
     "emptyAll": "Vaciar la papelera",
     "purge": "Eliminar definitivamente",

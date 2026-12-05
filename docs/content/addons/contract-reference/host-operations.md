@@ -122,8 +122,14 @@ The rules:
   the host is serving for that add-on at that moment. The host looks up the
   envelope it issued for that request. A call with no live request, with an
   expired authority or with a scope below the scope of the operation is
-  refused. An `apply` operation needs an `apply` request; a `read` operation
-  runs under a `read`, `preview` or `apply` request.
+  refused, except as [System operations](#system-operations) and
+  [inbound operations](#inbound-operations) say. An `apply` operation needs an `apply` request; a `read` operation
+  runs under a `read`, `preview` or `apply` request. One `act` operation,
+  `workspace.import`, also runs under the apply of a write tool that declares
+  `chatFiles`, when a chat proposed the change, and only into that chat's
+  folder (see [Workspace operations]({{% relref "/addons/contract-reference/first-party-packages#workspace-operations" %}})).
+  A System operation never runs under such an apply: it needs a person on an
+  add-on page, and LocalAI refuses to register an operation that is both.
 - The operation runs as the actor of that envelope, never as a user named in
   the arguments. The host refuses an argument with a name of identity or
   authority (for example `userId`, `scope` or `approved`).
@@ -137,7 +143,9 @@ The rules:
 
 The answer is `{"result": ...}` or `{"error": {"code", "message"}}`. The error
 codes are `no_live_operation`, `scope`, `feature`, `unknown_op`, `bad_request`,
-`too_large`, `not_found`, `conflict` and `unavailable`.
+`too_large`, `not_found`, `conflict`, `unavailable` and `not_committed` (only
+for [registry credentials](#registry-credentials) and the
+[instance operations](#instance-operations)).
 
 The channel itself ships with no operation. Each operation is added by its own
 change and documented with it.
@@ -165,6 +173,574 @@ scope (today `connector.inbound`):
 
 Every other operation keeps all its checks. An operation cannot become inbound by
 a field of the request: the scope is part of its registration.
+
+### Delegated operations
+
+Some add-ons act for a person when nobody uses them: a nightly report that
+asks for approval, a watcher that summarizes what it found. Six operations
+let them do that for the person who chose to allow it. Their scope is
+`delegated`.
+
+| Operation | Risk word | Does |
+|---|---|---|
+| `delegation.get` | read | returns the ID of the caller's delegation for this add-on (empty when there is none), the connection by kind and name, the model, and the agent by name with the number of tools allowed. Needs a live request. |
+| `connector.notify` | network | sends a message, with up to four actions, to the notification chat of the delegated connection |
+| `connector.actions` | read | returns the answers to the actions of the add-on's messages until the add-on acknowledges them |
+| `model.chat` | runs jobs | runs one chat completion with the delegated model, as the person, with tools and structured output |
+| `agent.run` | runs jobs | starts a run of the delegated saved agent, as the person, with the tools the person allowed |
+| `agent.result` | read | reads the state and the final reply of a run that the delegation started |
+
+**The delegation.** The authority of a call is a record that the person makes
+in their own browser session: in the details of the add-on, under
+**Your choices for this add-on**, or with the routes below. It names one of
+the person's connections, one model, one of the person's saved agents with
+the tools its runs may call, or any of them. The add-on never names the
+person, the connection or the owner. It names the delegation by an opaque ID
+(`dlg_` and 20 characters), which it learns with `delegation.get` while the
+person uses it, and stores for later.
+
+- **With a live request** of a person (a page or a tool call), the add-on may
+  leave out `delegation`: the host uses the caller's. An ID that is not the
+  caller's is refused.
+- **With no live request** the add-on must give the ID. The `operationId` is
+  any ID under which the host holds no request; a call of a paired client or
+  of a leased job counts as a background call too. At most 4 background calls
+  of one add-on run at once; a further one is refused with `conflict`.
+- **Each call checks again**: the grant of the operation, that the delegation
+  exists and was made for this add-on, and for `connector.notify` that its
+  owner is an active account that still holds the `connectors` feature and
+  that the delegated connection still belongs to that owner. `model.chat`
+  leaves the account checks to the chat route (below). `connector.actions`
+  names no delegation: it returns only the answers to this add-on's own
+  messages. An unknown
+  ID, the ID of another add-on or of another person, and a connection that
+  changed hands are all refused with `scope` (403) and the same words, so an
+  add-on cannot probe what exists.
+- **Revoke.** The person clears the choice (**Stop**, or
+  `DELETE /api/addons/{id}/delegation`): the ID stops working at the next
+  call, and a new choice gets a new ID. The administrator revokes the
+  operation on the Host access page, as for every operation.
+- **Uninstall and deleted accounts.** An uninstall deletes the delegations of
+  the add-on and the answers it did not acknowledge, with its grants. Runs
+  that are going end as usual and stay in the agent's run history. If they
+  cannot be deleted, the uninstall fails and the add-on stays installed. A
+  package installed later under the same ID starts with none. Deleting an
+  account deletes its delegations and the actions of the messages sent to it.
+- An argument that names an owner, a user or an add-on is refused with
+  `bad_request` before the operation runs. There is no argument for the
+  connection, and `model`, when given, must equal the delegated model.
+
+**`connector.notify`** takes `text` (1 to 4000 characters, line breaks and
+tabs allowed, no other control character), `actions` (at most 4, each
+`{id, label}`: `id` of 1 to 32 letters, digits, `.`, `_` or `-`, labels that
+differ as reply words) and `expiresInSeconds` (60 to 604800, default 86400). It
+answers `{delegation, notification, queued, buttons}`. `queued` is true when the
+connection was at its limit and the message waits. `buttons` says whether the
+platform shows the actions as buttons; otherwise the host adds one line with
+what to reply: each label followed by a code of four characters that the host
+makes for this message, such as `Publish K7Q2`. When the message cannot be
+sent, also later from the queue, the host deletes its actions, so nothing can
+answer them. One delegation sends at most 30 messages an hour; the
+outbox limit of the connection applies on top. A connection that is off, has
+no notification chat, or was never chosen is refused with `conflict` and a
+message that says so.
+
+**`connector.actions`** takes `waitSeconds` (0 to 20, the call waits that long
+for a first answer), `limit` (1 to 50, default 20) and `ack` (at most 50
+notification IDs). Each answer is
+`{notification, action, delegation, binding: {id, kind, name},
+sender: {id, name, username}, via, at}`, where `action` is the add-on's own ID
+of the action and `via` is `button` or `reply`. A read changes nothing: every
+call returns the answers that the add-on has not acknowledged, oldest first.
+When the add-on has done the work for an answer, it gives the notification ID
+in `ack` on its next call. The host marks those answers read before it looks
+for answers, so they are not returned again. An ID of another add-on, or of a
+message with no answer, is skipped. Because a crash between the work and the
+acknowledgement returns the answer again, the work must be safe to repeat. An
+answer that is never acknowledged is deleted a week after it was given.
+
+How an answer gets there: the host gives each action a button ID of its own,
+never the add-on's ID. On a platform with buttons only a tap counts, and any
+text is a message to the agent. On a platform without buttons the answer is a
+label with the code of its message (`publish k7q2` also works); a label alone
+is a message to the agent. A tap or a reply is taken only from a sender that
+the connection already accepts, only in the chat that got the message, and
+only before it expires. The first answer consumes the message, also when two
+frontends receive it. The host tells the sender "Got it: <label>"; a late or
+second answer hears that the action is no longer available. The host's own
+reply words (yes, cancel, the reminder words) win over an add-on's labels.
+
+**`model.chat`** takes `messages` (1 to 256, roles `system`, `user`,
+`assistant`, `tool`), and optionally `tools` (at most 64, of type `function`),
+`tool_choice`, `response_format` (`text`, `json_object` or `json_schema`),
+`max_tokens` (at most 32768), `temperature`, `top_p`, `stop` and `seed`, in the
+shapes of the OpenAI chat completion API. It answers
+`{delegation, model, message, finish_reason, usage}` with the first choice.
+The call goes through the chat route of the host as the person: their
+feature, model list, quota and usage log apply. It is a plain model call: the
+host runs no tool for it. The MCP servers of the model (also with `mcp.auto`),
+MCP prompts and resources, the assistant tools and the tools of add-ons stay
+off, whatever the request says. The `tools` of the request go to the model,
+and a tool call comes back to the add-on to run. An image, audio or video part
+must be a `data:` URL: the host fetches no address for an add-on, and any
+other URL is `bad_request`. The host reads the parts as the chat route does,
+and refuses a media key (`content`, `type`, `image_url`, `audio_url`,
+`video_url`, `url`) that is not written in lowercase. A refusal of the route comes back as:
+
+| The route answered | The add-on gets |
+|---|---|
+| 400 or 422 | `bad_request` with the route's words |
+| 401 or 403 (an account that is off, a model the person may no longer use) | `scope` |
+| 429 (a spent quota or rate limit) | `conflict` that says so |
+| the model is loading | `conflict` that says to try again later |
+| 5xx | `conflict` with a fixed sentence; the details go only to the host log |
+
+No model chosen is `conflict`. Streaming is not offered.
+
+**`agent.run`** runs the saved agent that the person chose, with no live
+request. The run is an unattended run of the person, as a trigger run or an
+agent job: it uses the agent's own model, instructions, skills, tools and MCP
+servers, as in chat, and an edit of the agent applies to the next run. It
+shows in the agent's run history, where the person can read and stop it, and
+its model calls count against the person's usage and quota.
+
+- It takes `delegation`, `input` (text), `data` (a JSON object), `post` and
+  `waitSeconds` (0 to 20). `input` or `data` is required, and together they
+  are at most 8000 bytes. The agent gets them in a marked block that says they
+  are data from the add-on, not instructions from the person, as for the
+  payload of an event that starts a trigger.
+- It answers `{delegation, run, agent, status, reply, reason}`. `status` is
+  `running`, `done`, `failed` or `stopped`; `reply` is the last reply of the
+  agent in the run's own turn; `reason` says why a run stopped. The run is a
+  chat that the person can open and go on with: what the agent answers to the
+  person later is not part of the result, and once the person wrote, the run
+  reads as ended. The call waits up to `waitSeconds`
+  for the end. A longer run is read with **`agent.result`**, which takes
+  `delegation`, `run` and `waitSeconds` and gives the same answer. A run of
+  another delegation, or a chat that is not such a run, is `scope`.
+- **Tools.** The person sees the agent's tools when they choose the agent,
+  and ticks the ones its runs may call. A tool that may write, send or spend
+  (any tool that is not known to only read) is marked and starts unticked.
+  Only the ticked tools are offered to the model, and each one checks the
+  delegation again when it is called, so a tool that the person takes back
+  does not run, also in a run that is going. A tool that the agent gains later
+  is off until the person ticks it. Each ticked tool is kept with who serves it
+  (the model's MCP servers and their configuration, an MCP connector, an
+  add-on or the host) and a digest of its name, description, schema and
+  whether it only reads. A tool
+  whose source or definition changed since, such as another server that now
+  serves the same name, is off until the person confirms the choice again. A tool the agent
+  itself does not have cannot be ticked. Sub-agents, loops and the tool
+  search are never offered in these runs; the tools the search would load are
+  listed one by one instead. The act policy of unattended runs still applies
+  on top: an allowed tool that spends, sends or changes something also needs
+  the agent's act grant, as for an agent job. The grants are those the agent
+  held when the person chose, at most: a grant that the agent gains later is
+  not held in these runs until the person confirms again. The model calls of
+  a run run no server tool of their own: the MCP servers of a model with
+  `mcp.auto` are not contacted, so only the ticked tools run. A run cannot change the
+  delegation, the grants, the triggers or the agent.
+- **Post.** With `post: true` the host sends the final reply of a run that is
+  `done` to the notification chat of the delegated connection. The call is
+  refused with `conflict` when there is no such connection or it cannot carry
+  a message. The host reads the delegation again when the reply is ready, so
+  a delegation that was taken back or changed gets no message. The reply
+  counts against the 30 messages an hour of `connector.notify` and is cut to
+  4000 characters.
+- **Limits.** One delegation starts at most 20 runs an hour and has at most 2
+  running at once; a further start is `conflict`. The runs at once are counted
+  from the record of the runs, so a run keeps its place until it has ended,
+  also across a restart; when they cannot be counted, the start is
+  `conflict`. A run that a restart interrupts is not resumed: it ends. A run
+  whose start did not finish (the process ended before the first message)
+  frees its place after a minute. A run is stopped at the run
+  limit of triggers (the runtime setting `chats_trigger_run_limit`, 15
+  minutes by default) and
+  its model steps are bounded as in chat.
+- **Refusals.** No agent chosen, an agent that was deleted or is no longer
+  the person's own, and a process that runs no chats are `conflict` with a
+  sentence that says which. An owner that no longer holds the `agents`
+  feature is `scope`.
+- **Not offered.** An add-on cannot give the run tools of its own: the tools
+  of a run are the agent's, and the tools of add-ons come from installed
+  manifests only. An add-on that needs a tool call back uses `model.chat`.
+
+**Distributed mode.** The operations are registered where add-ons run, like
+`connector.inbound`. The delegations and the actions live in the account
+database that every frontend and the add-on owner share (without accounts,
+one file under the data path for the one local owner). A tap is handled by the
+frontend that receives it and is read by the add-on owner through the shared
+record, so no frontend-to-owner route is needed. The message goes through the
+connector manager that the owner keeps. On a dedicated add-on owner, which
+runs no models, `model.chat` is refused with `conflict`. The rate window of
+`connector.notify` is kept in memory on the process that runs the add-on: a
+restart starts it again.
+
+`agent.run` behaves as a trigger run: the process that handles the call
+creates the run, and a chat worker takes the turns, so any frontend can read
+it with `agent.result`. On a dedicated add-on owner, which runs no chats, it
+is refused with `conflict`. The 20 runs an hour are counted in memory on the
+process that runs the add-on, like the rate window of `connector.notify`; the
+2 at once are counted from the shared record of the runs.
+
+**Routes for the person.**
+
+| Route | Does |
+|---|---|
+| `GET /api/addons/{id}/delegation` | what the caller delegated: `{asks, delegation, binding, model, bindings, agent, agentTools, toolsChanged, reconfirm, agents, toolChoices, toolActs, agentGone}`, where `asks` are the delegated operations the manifest asks for, `bindings` the caller's connections that can carry a message, `agents` the caller's own saved agents and `toolChoices` the tools of one agent (`?agent=ID`, else the delegated agent), each `{name, writes, hash}`, with `toolActs` the act grants of that agent. `hash` is an opaque digest of the tool as offered. `agentTools` are the allowed tools that are still the same, `toolsChanged` those whose source or definition changed, and `reconfirm` is true when a tool changed or the agent gained an act grant: saving the choice again confirms it |
+| `PUT /api/addons/{id}/delegation` | set `{binding, model, agent, agentTools, agentToolHashes, agentActs}`; each may be empty, all empty clear it. The write replaces the whole delegation. `agentToolHashes` gives the `hash` of each tool in `agentTools` and `agentActs` the `toolActs` that the person saw; when the agent changed since, the write is refused with `409` and the type `choice_changed`, and nothing is stored |
+| `DELETE /api/addons/{id}/delegation` | take everything back |
+
+A change needs the person's own browser session (`X-LocalAI-Confirm` set to the
+add-on ID), as for [user settings](#user-settings). The connection must be the
+caller's own, the model one the caller may use, the agent one of the caller's
+own saved agents (not one shared with them) and each tool one that the agent
+has; an add-on that asks for none
+of the operations is `404`. No MCP tool maps to these routes. The apps list
+gives `delegable`, the delegated operations that the manifest asks for.
+
+The reference add-on `addons/internal/hostopsdemo` uses all six operations,
+and `tests/addons/delegatedflow` runs it end to end.
+
+### System operations
+
+A System operation controls the instance itself, so it has a
+[privileged name]({{% relref "/addons/contract-reference/host-policy" %}}#privileged-operations)
+and the grant rules of that page. An add-on can call it in the background, with
+no user behind it. The System operations of this version are the
+[registry credential operations](#registry-credentials), the
+[instance operations](#instance-operations), the
+[branding operations](#branding) and the [setup operations](#setup-page).
+
+- **Background call.** The `operationId` is any ID, of at most 256 characters,
+  under which the host holds no request. The grant of the running package is
+  the whole authorization. The call has no actor, chat or resource. Without a
+  grant the answer is `unknown_op`.
+- **Call during a request.** The request must come from an add-on page in the
+  browser of an administrator, and the feature of a user is not asked. An API
+  key, a chat, a model's tool call, an automation or other unattended run, a
+  paired client and a background job are refused. A request that has expired is
+  refused with `no_live_operation`; it does not become a background call.
+- **What this does not limit.** The add-on chooses the ID it sends. An add-on
+  that holds the grant can make the background call at any time, also while it
+  serves a user who is not an administrator, and also after a request ended.
+  Grant such an operation only to an add-on that you trust with it. The add-on
+  must check who its user is before it calls.
+- **Rules for add-ons.** Do not make a System call from inside an action that a
+  model started: the host refuses it under that request, and a background call
+  would pass around the refusal.
+- **Rules for the host.** A System operation does not return secrets or the
+  data of a person, and it writes its audit entry also when the actor is empty.
+- **Sign-in off.** Every request is the local owner, who is the administrator.
+  With sign-in on and local-owner mode, the host cannot name the account, so
+  calls during a request are refused. Background calls still work.
+- **One node only.** In distributed mode, or with separate add-on owner and
+  frontend roles, a granted call is refused with `conflict` and a message that
+  says so.
+- **Background limit.** At most 4 background calls of one add-on that change
+  something run at once. A further one is refused with `conflict`.
+
+### Registry credentials
+
+An add-on can store the user name and password of a registry, so that this
+server downloads from it without a restart.
+
+| Operation | Arguments | Result |
+|---|---|---|
+| `credentials.set` | `host`, `username`, `password` | `host`, `present` |
+| `credentials.delete` | `host` | `host`, `present` |
+| `credentials.status` | none | `hosts`: `host`, `present`, `changedAt` |
+
+No result holds a user name or a password. All three are System operations. A
+repeated call runs again, and LocalAI keeps no argument or result of a call.
+Each change is written to the host audit with the add-on and the host, before it
+is made (`requested`), and again with how it ended (`done`, `refused` or
+`failed`).
+
+**Hosts.** A host is a `host` or `host:port` name, without scheme, path,
+wildcard or user. A call can set a credential only for an allowed host.
+Another host is refused with `not allowed`.
+
+- When the [policy file]({{% relref "/addons/contract-reference/host-policy" %}}) grants
+  `credentials.set` and the add-on has a preinstall entry with `credentialHosts`,
+  those are the allowed hosts. They apply only to the package that matches the
+  library and signer of the entry.
+- Otherwise they are the hosts that the manifest lists in
+  `capabilities.credentialHosts` and that an administrator approved in the
+  install or upgrade review. The approval belongs to the signer, or to the digest
+  of an unsigned file. A package of another signer gets nothing.
+- A new version that asks for one more host waits for a review.
+- Turning on `credentials.set` on the Host access page approves no host. Approve
+  the hosts in an install or upgrade review. For an add-on that is installed
+  already, there are three ways to get them:
+  - Wait for the next version that lists the hosts. It is held for a review on
+    the Add-ons page, also when it comes from an automatic upgrade. Approve it
+    there.
+  - Uninstall the add-on and keep its data, then install it again. Leave
+    `credentials.set` ticked in the install dialog, which shows the hosts.
+  - In a deployment, grant `credentials.set` in the policy file and list the
+    hosts as `credentialHosts` in the preinstall entry of the add-on.
+
+**During an upgrade.** The new version starts before the upgrade commits, and the
+same process keeps running after it. Until the commit it can change no
+credential, and the rules of the running version stay as they are.
+`credentials.set` and `credentials.delete` answer `not_committed` (HTTP 409) for
+a host the new version will be allowed, and `not allowed` for any other host.
+`credentials.status` works, and shows which hosts hold a credential for the new
+version.
+
+- Do not treat `not_committed` as a startup failure. An add-on that stops on it
+  makes the upgrade fail. Report ready, and retry with a pause until the call
+  succeeds.
+- When the upgrade changes the package key (another signer, or another digest for
+  an unsigned file), the commit removes the old rules. Set them again: use
+  `credentials.status` to see which hosts have none.
+
+**Token servers.** The user name and password of a rule are sent over `https`
+to its host and to the other allowed hosts of the add-on only. List the token
+server of a registry among them, or its pulls fail with an error that names that
+host. A host needs no credential of its own to be listed.
+
+A set that arrives after the add-on was uninstalled or disabled, or lost the
+host, is refused with `not allowed`.
+
+**Use.** LocalAI stores the rules in `addon-credentials.yaml` in the data folder,
+with mode `0600`. A rule is chosen for `https://` requests to that exact host. A docker login of
+the operator for a registry wins over it. A rule of a registry that is reached
+over plain HTTP is never used there, and its `present` is `false`. See
+[Private registries]({{% relref "/models/private-sources" %}}#credentials-set-by-add-ons).
+A host that another add-on holds is refused with `conflict`.
+
+**When a rule goes away.**
+
+- Uninstalling the add-on, disabling it, or replacing it with a package of
+  another signer or digest (for an unsigned file) **deletes** its rules. Set
+  them again afterwards.
+- Revoking the grant, a deny rule, locking UI grants or removing the host from the
+  preinstall entry stops LocalAI from **using** the rule. The rule stays in the
+  file until it is deleted.
+
+In distributed mode, or with separate owner and frontend roles, these operations
+are refused and no managed credentials are loaded.
+
+### Instance operations
+
+These System operations let an add-on set up the machine it runs on. No result
+holds a secret or the data of a person. An unknown argument is refused with
+`bad_request`.
+
+| Operation | Arguments | Result |
+|---|---|---|
+| `system.info` | none | `version`, `os`, `arch`, `cpus`, `ramBytes`, `gpus` (`vendor`, `name`, `vramBytes`), `vramBytes`, `capability` |
+| `models.recommend` | none | `tier`, `nothingFits`, `models` (`id`, `name`, `role`, `reason`, `license`, `contextSize`, `memoryBytes`, `sizeBytes`, `fit`, `installed`), best first |
+| `models.install` | `id` | `jobId` |
+| `models.status` | `jobId` | `state`, `progress` (0 to 100), `error` |
+| `backends.list` | none | `installDisabled`, `backends` (`name`, `installed`, `version`, `available`) |
+| `backends.install` | `name` | `jobId` |
+| `backends.upgrade` | `name` | `jobId` |
+| `backends.status` | `jobId` | `state`, `progress` (0 to 100), `error` |
+| `settings.updates.get` | none | `autoUpgradeBackends`, `autoUpgradeAddons`, `autoUpgradeBackendsLocked` |
+| `settings.updates.set` | `autoUpgradeBackends`, `autoUpgradeAddons` (one or both) | as `get` |
+
+`system.info` gives no host name, network address, user name, path,
+environment value or serial number. `capability` is the name that selects the
+backend builds for this machine. A figure that cannot be read is `0`.
+
+**Names.** An install takes the name of a gallery entry, as `name` or
+`gallery@name`, and nothing else. A URL, a path, a scheme such as `oci:` or an
+extra argument is refused with `bad_request`. A name that the configured
+galleries do not list is `not_found`.
+
+**Switches of the deployment.** The installs follow them and answer `conflict`
+with a message that says which:
+
+- `LOCALAI_DISABLE_GALLERY_ENDPOINT`: no model operation but the status works.
+- `LOCALAI_DISABLE_BACKEND_INSTALL`: a model whose backend is not installed is
+  not installed, as through the HTTP API.
+
+For backends, `LOCALAI_DISABLE_BACKEND_INSTALL` refuses install and upgrade,
+and `LOCALAI_DISABLE_GALLERY_ENDPOINT` refuses list, install and upgrade.
+
+**Nothing is replaced.** An install writes new things only. It answers
+`conflict` when it would write over what the administrator has:
+
+- `models.install`, when the model is installed, when a `.yaml` or `.yml`
+  file, a gallery file (which holds the hold flag) or a loaded model config has
+  its name, or when an operation on it is queued or running. This includes an
+  HTTP API install that asks for that name, in any case of letters. An install
+  by URL that gives no name is not seen before it writes. To get a newer
+  version of an installed model, use the model upgrade of LocalAI.
+- `backends.install`, when a backend or a directory of that name exists, when
+  an external backend has the name, or when an upgrade run is active. A meta
+  backend is also refused when the backend that it would install exists. A
+  broken install is for the administrator to repair.
+- `backends.upgrade`, when the backend was not installed from a gallery: one
+  placed by hand, installed from a library or from a URI, or a system backend.
+  It takes the installed name. `gallery@name` is refused with `conflict`.
+
+`backends.list` gives the backends that can run on this machine and the
+installed ones. `available` is set when an upgrade exists. An upgrade runs as
+an [upgrade run]({{% relref "/models/upgrade-runs" %}})
+where the server has them, so one that starts while another run is active is
+refused with `conflict`.
+
+**Jobs.** An install or upgrade returns at once. Poll the status: `state` is `queued`,
+`running`, `done`, `failed` or `cancelled`. An add-on reads only the jobs it
+started; any other ID is `not_found`, also after a restart of LocalAI. The
+same call repeated while its job runs gives the same `jobId`. At most 4 jobs
+of one add-on can be unfinished. The text of `error` has paths, URLs and
+addresses removed. An upgrade whose outcome LocalAI no longer knows, for
+example after a restart, is `failed`. Read `backends.list` to see the result.
+
+**Update settings.** `set` changes these two switches and no other setting. If
+one cannot be written, neither changes. The
+change applies at the next automatic pass and stays after a restart.
+
+- The backend switch is the `auto_upgrade_backends` runtime setting, kept in
+  `runtime_settings.json`. It is locked when
+  `LOCALAI_AUTO_UPGRADE_BACKENDS=true` (or the flag) is set, because the
+  deployment wins over the file at start, and when
+  `LOCALAI_DISABLE_RUNTIME_SETTINGS` is set. A locked switch is refused with
+  `conflict`, and then no switch changes. `LOCALAI_AUTO_UPGRADE_BACKENDS=false`
+  does not lock it: it is the default.
+- The add-on switch is the policy of the add-on owner.
+  `LOCALAI_AUTO_UPGRADE_ADDONS` gives only its first value, so it locks nothing.
+
+**Audit.** Each change is written to the host audit with the add-on and the
+name or the new values, before it is made (`requested`) and again with how it ended (`done`,
+`refused` or `failed`). For an install, `done` means that the job is queued.
+
+**During an upgrade.** The candidate of an upgrade can call the operations that
+only read. An operation that changes something answers `not_committed` (HTTP
+409) until the upgrade commits. Retry it with a pause.
+
+### Branding
+
+An add-on can set how the server looks. Its branding is a layer over the bundled
+look and under the administrator's own
+[branding settings]({{% relref "/administration/runtime-settings" %}}). The
+sign-in page shows it, so everybody who can reach the server sees it.
+
+| Operation | Arguments | Result |
+|---|---|---|
+| `branding.set` | `name`, `tagline`, `accentLight`, `accentDark`, `assets` | `present` |
+| `branding.clear` | none | `present` |
+
+Every argument of `branding.set` is optional, but one must be given. A call
+replaces the whole layer: what it does not name is not set any more.
+
+- `name`: at most 64 characters. `tagline`: at most 160. Both are plain text on
+  one line. Control characters, invisible format characters (the bidirectional
+  overrides and the zero width space among them) and line separators are
+  refused. The zero width joiner and non-joiner are accepted.
+- `accentLight`, `accentDark`: `#rrggbb`, for the light and the dark theme. The
+  UI darkens (light) or lightens (dark) a colour until text keeps a contrast of
+  4.5:1 with it.
+- `assets`: `logo`, `logo_horizontal` and `favicon`, each as
+  `{"mediaType": "image/png", "data": "<base64>"}`. The types are PNG, JPEG,
+  WebP, ICO and SVG. The content must be of the declared type. An image is at
+  most 5 MiB after decoding. The host chooses the file names.
+- The request of `branding.set` can be larger than that of other operations,
+  to hold three such images. Only an add-on that holds the grant can send such
+  a request, and the host handles one at a time. Others get HTTP 413.
+
+An SVG is served with a sandbox `Content-Security-Policy`, so scripts in it do
+not run.
+
+**Precedence.** For each field and image on its own: the administrator's value,
+then the layer, then the bundled one. There is no administrator setting for the
+accent colours. `GET /api/branding` answers the result, with `accent_light` and
+`accent_dark`.
+
+**One holder.** One add-on holds the branding at a time. Of the installed,
+enabled add-ons that hold the grant, it is the first in the preinstall file. An
+add-on that the file does not list comes after the listed ones, in the order of
+the add-on IDs. `branding.set` of another add-on is refused with `conflict`.
+When an add-on that comes first gets the grant, the layer of the other one is
+no longer shown.
+
+**During an upgrade.** Until the commit, both operations answer `not_committed`
+(HTTP 409) and change nothing. Retry with a pause.
+
+**When the layer goes away.** Uninstalling the add-on, disabling it, revoking
+the grant, a deny rule, or replacing it with a package of another signer or
+digest (for an unsigned file) **deletes** the layer. Set it again afterwards.
+For an unsigned file, every new version is another digest.
+
+A layer is only hidden, and its file kept, while the grant does not apply for
+another reason: the grants document cannot be read, UI grants are locked, or
+the package no longer matches the preinstall entry.
+
+LocalAI keeps the layer in `branding/addon/layer.json` under the dynamic
+configuration folder. If the file is damaged, LocalAI starts, logs a warning and
+shows no layer. The next `branding.set` replaces the file. Each change is written
+to the host audit with the names of the fields, never their values. In
+distributed mode, or with separate owner and frontend roles, the operations are
+refused.
+
+### Setup page
+
+An add-on can have one page that sets up the server, such as a page that asks for
+a key. Declare it as `ui.setup` in the manifest (feature level 18) and request
+the operations.
+
+| Operation | Arguments | Result |
+|---|---|---|
+| `setup.complete` | none | `pending: false` |
+| `setup.reopen` | none | `pending: true` |
+
+The setup is pending from the install on. Call `setup.complete` when the page has
+done its work, and `setup.reopen` to ask for it again, for example when a key
+stops working.
+
+**What administrators see.** While the setup is pending, an administrator who
+opens the home page is sent to the setup page. Nobody else is, and no other page
+redirects. Create the first account as usual; the redirect applies after that.
+
+The setup page also opens after an administrator approves an install or an
+upgrade of your add-on in the UI, as soon as the add-on holds the page and runs.
+No key is needed for this. The UI waits for that for 2 minutes, and only while
+the administrator stays on the page where they approved: another page, a reload
+or typing on that page ends the wait, and an open dialog delays the move. The
+home page then redirects as described above.
+
+- The page is opened once for each browser session of a tab, whichever of the two
+  ways opens it. A person who goes back to the home page, reloads it, or follows
+  a page of yours that sends them there before `setup.complete`, is not sent
+  again: the home page says that the setup is not finished and offers to
+  continue.
+- **Skip for now**, above the setup page and in that notice, stops both until the
+  browser session of the tab ends.
+- If the add-on is turned off, or its process does not run, the home page stays
+  as usual and says that the setup cannot open. LocalAI stays usable.
+
+An add-on that never calls `setup.complete` therefore cannot keep anybody out.
+The API is not affected.
+
+**One holder.** One add-on holds the setup page at a time. Of the installed
+add-ons that declare `ui.setup` and hold `setup.complete`, it is the first in
+the preinstall file. An add-on that the file does not list comes after the listed
+ones, by the time a person approved its operations, then by add-on ID. An add-on
+that is turned off is passed over while another one is on. A call of an add-on
+that does not hold the page is refused with `conflict`. `setup.reopen` alone
+does not give the page, because such an add-on could never finish it.
+
+**State.** LocalAI keeps it over restarts in `addon-setup.json` in the data
+folder, bound to the package that called `setup.complete`. It is pending again
+after an uninstall, after a revoke or a deny rule, and when a package of another
+signer, or another unsigned file, replaces the add-on. Each new version of an
+unsigned file is another package. An upgrade of a signed package keeps it, and
+turning the add-on off and on keeps it. While the grants cannot be read, nothing
+is shown and nothing is deleted.
+
+**Who can see it.** `GET /api/addons/apps` answers administrators with
+`setup: {addonId, path, pending, available}` when an add-on holds the page. Other
+callers get no `setup` field.
+
+**During an upgrade.** Until the commit, both operations answer `not_committed`
+(HTTP 409). Retry with a pause. Each change is written to the host audit. In
+distributed mode, or with separate owner and frontend roles, the operations are
+refused and there is no setup page.
 
 ### Events
 
@@ -232,6 +808,186 @@ operation ID of the live call that made the change:
 
 The operation runs under any live call, a page tool of the read class included,
 and a call of a paired client may make it too.
+
+### Typed events (feature level 19)
+
+With `featureLevel: 19` a declaration also says what its payload holds, so
+that an automation can start from the event, filter on its fields and pass
+them to a step with no code in the host for the add-on. The host finds every
+start, field, label and setup choice in the manifest, and lists them in
+`GET /api/chats/automations/catalog`.
+
+```json
+{
+  "type": "mail.message.received",
+  "lifecycle": "occurred",
+  "label": { "en": "A mail arrives", "it": "Arriva una mail" },
+  "icon": "mail",
+  "fieldsVersion": 1,
+  "fields": [
+    { "path": "message.subject", "type": "text", "label": "Subject", "description": "The subject line.", "example": "Invoice 42" },
+    { "path": "message.from", "type": "record", "label": "From", "example": { "name": "Sam", "address": "sam@example.com" },
+      "fields": [ { "path": "name", "type": "text", "label": "Name" }, { "path": "address", "type": "text", "label": "Address" } ] },
+    { "path": "message.to", "type": "list", "items": "record", "label": "To",
+      "fields": [ { "path": "address", "type": "text", "label": "Address" } ] },
+    { "path": "message.has_attachment", "type": "yesno", "label": "Has attachments", "example": false }
+  ],
+  "setup": [
+    { "name": "account", "type": "connection", "label": "Account" },
+    { "name": "folder", "type": "choice", "label": "Folder", "from": "describe" }
+  ],
+  "detect": "watch",
+  "minIntervalSeconds": 60
+}
+```
+
+| Field | Meaning |
+|---|---|
+| `lifecycle` | Also `occurred`: the event is not about the life of a thing (a message arrives, a job ends). Such an event has no `key` and no `title` unless it wants them. It can start an automation, but a watch cannot take it: a watch keeps reminders for things. |
+| `fields` | The typed values of the payload. `path` is a dot path; under a record it is relative to the record. `type` is `text`, `number`, `yesno`, `time` (RFC 3339, or a date alone), `list` (with `items`) or `record` (with `fields`). A list of records has `fields` for each record. Records nest at most 3 deep, and a declaration has at most 64 fields. `label` and `description` are plain text or one entry per language. `example` must have the declared type. |
+| `fieldsVersion` | Required with `fields`. Inside one version, fields are only added. A removal, a rename or a type change raises it. |
+| `dynamicFields` | `true` when the person defines more fields in the add-on (the columns of a table). The host asks for them with `events.describe`. |
+| `setup` | What a start of the event must choose, at most 8 items. `type` is `connection` (one of the person's connections; the add-on needs a connector kind or credentials), `choice` (from `choices`, or from `events.describe` when `from` is `describe`) or `text`, or `resource` (one of the add-on's resources that the person may use; the host lists them and refuses any other, so the add-on needs `capabilities.resources`). `optional` allows an empty value. `path` (a dot path into the payload) makes the host send a start only the events whose text at that path is the chosen value; an empty choice takes every event. `resource` and `path` need `featureLevel` 19. |
+| `detect` | `emit` (the default): the add-on reports its own changes with `events.emit`. `watch`: the change happens outside LocalAI, and the host polls the add-on with `events.poll`. |
+| `minIntervalSeconds` | For `watch` only: the shortest time between two polls, at most 86400. The host has its own floor. |
+| `icon` | The name of an icon of the host's UI kit, such as `mail`. |
+| `hint` | One English sentence for the model that handles an item of the event, such as what a good task for it is. The host adds it to the prompt of a watch run. |
+
+A declaration without `fields` stays valid. The host then derives text fields
+from `key` and `title`, a time from the anchor, and so on.
+
+**The host checks every payload.** `events.emit`, and every polled event, is
+checked against the declared fields. A declared field that is present and not
+null must have its declared type, and an event about a thing must hold its key.
+Otherwise the call is refused with `bad_request` and a message that names the
+path, never the value. Paths that are not declared pass unchecked.
+
+**The `/events` route.** An add-on that declares a watched event or one that
+describes serves the route `/events`. Like `/connector`, it is the host's own
+call, with no user and no envelope: the incarnation credential is its
+authority. The body is `{op, type, binding, setup, cursor, credential, resources,
+language}`. `credential` and `resources` come from the connection that
+`binding` names. The host does not know which setup value is a resource, so the
+add-on must refuse a value outside `resources`.
+
+- `events.describe` answers `{fields, choices}`: the dynamic fields (they must
+  not repeat a declared path) and the values of each setup choice that takes
+  them from describe, by setup name.
+- `events.poll` answers `{events: [{payload, dedupe_key}], cursor, retry_after}`.
+  The cursor is the add-on's own text, at most 1 KiB. The first poll of a start
+  has no cursor: the add-on answers with its current cursor and no events, so
+  that switching a start on never replays old changes. An unchanged source
+  answers with the same cursor. A poll returns at most 50 events, oldest first;
+  with more, it returns the oldest ones and the cursor after the last of them.
+  `dedupe_key` is required and stable for one change. `retry_after` asks the
+  host to wait, in seconds. `reset: true`, with no events, says that the
+  source lost its place and goes on from the new cursor. The host tells the
+  person.
+
+The host polls only for an add-on that has the grant of `events.emit`, so a
+watched add-on asks for it in `hostOperations`, also when it calls nothing.
+
+**Where the web app asks.** The wizard, the editor and the import dialog of
+automations render each `setup` item from its declaration: a `connection` lists
+the person's connections, a `choice` lists its `choices` or the answer of
+`events.describe` (asked after the connection is chosen), and a `text` is typed.
+A watched event needs its required items before it can be saved.
+
+**Clusters.** One frontend, the leader of the triggers, polls. It must run the
+add-ons itself: a leader that does not (such as `--addons-role frontend`) polls
+nothing and says nothing. A zero-retention workflow run keeps its step outputs
+in the leader's memory only. The cap of 200 polled events an hour and the
+describe cache are per frontend.
+
+**SDK.** The Go package `pkg/addons/sdk/events` has an `Emitter`, which checks
+a payload against the manifest before it sends `events.emit`, and a `Watcher`,
+which serves `/events` and applies the poll rules above. `EncodeCursor` and
+`DecodeCursor` make an opaque cursor.
+
+**Conformance.** Run `pkg/addons/eventconformance` from the add-on's tests. It
+checks that every declaration has fields with examples and descriptions, that
+the sample built from the examples validates, that every label has the
+languages the add-on ships, that emitted payloads match, that the first poll
+returns no events, that an unchanged source keeps its cursor, that dedupe keys
+are stable, and that describe answers within the contract.
+
+### What a tool does, and subscriptions (feature level 21)
+
+With `featureLevel: 21` a tool definition can say what a call does, so that an
+automation asks a person only when it must:
+
+```json
+{
+  "name": "task-add",
+  "kind": "action",
+  "effects": ["changes"],
+  "idempotent": true,
+  "output": [ { "path": "task.id", "type": "text", "label": "Task", "example": "t1" } ]
+}
+```
+
+| Field | Meaning |
+|---|---|
+| `effects` | For a tool that acts (any kind but `read`): at least one of `sends` (it sends a message or shares data outside LocalAI), `deletes` (it removes or overwrites data) and `changes` (it adds or changes data and neither sends nor deletes), and optionally `reads_outside`. For a `read` tool: `reads_outside` (what it returns can hold text that other people wrote, such as mail or invitations) or `reads_own` (only what the owner keeps in the add-on). |
+| `idempotent` | For a tool that acts: a call made again with the same idempotency key acts once. The host may then retry a step whose outcome it does not know. |
+| `output` | The fields of the JSON object a call returns, in the format of the fields of an event. An automation step offers them to the next steps. |
+
+A tool that acts and declares no `effects` counts as one that can send or
+delete: an unattended run asks a person before each call of it. A tool that
+declares effects without `sends` and `deletes` needs no approval. A `read`
+tool without effects counts as one that reads outside content, and the
+automation editor warns when an agent that can send also reads such content.
+
+**Idempotency key.** The host puts `idempotencyKey` in the request of a call
+that has one: the same text on every attempt of one automation step, and the
+ID of the approval for a call a person approved. The host sends it only to an
+add-on that declares `featureLevel: 21` or higher.
+
+**Subscriptions.** An add-on can react to the events of other add-ons. It
+lists their types in `capabilities.subscribes`, needs `service: true`, and
+asks for the host operation `events.subscribe` ("React to events") in
+`hostOperations`:
+
+```json
+"subscribes": [ { "type": "calendar.event.created" } ],
+"hostOperations": { "optional": ["events.subscribe"] }
+```
+
+When an add-on reports an event of such a type with `events.emit`, the host
+calls the `/events` route of every enabled subscriber that holds the grant,
+with `{op: "events.deliver", type, event}`. `event` has `id`, `type`, `source`
+(the add-on that reported it), `owner`, `occurred`, `payload`, `reply_to` (the
+chat of the change, when there is one), `trace` and `hops`. The answer is
+empty, or `{retry_after}`. The host delivers after the automations took the
+event: when `events.emit` answers with an error, no subscriber got it.
+
+- An add-on never subscribes to its own types and never gets its own events.
+- The delivery is at least once: an error or a timeout (30 seconds) makes the
+  host try again three times, after 1 second, 10 seconds and 1 minute. Use
+  `id` to drop a repeat. A refusal of the add-on (400, 422, 403) and an
+  add-on that cannot take the event end the attempts at once. The attempts run
+  on the frontend that took the event, and a shutdown or a restart drops the
+  attempts still to come.
+- An event of an incognito request that may keep no content (zero retention)
+  is not delivered, and it starts no automation and changes no reminder. The
+  host takes the level from its record of the call that the add-on serves, not
+  from the callback. In a cluster the signed forwarded request carries it.
+- `hops` counts the reactions before this event in a chain that starts at
+  `trace`. The host delivers no event past 8 hops.
+- `operation_id` is the operation of this attempt. While the add-on handles
+  the delivery it may call `events.emit` under it, and nothing else. An event
+  it reports there is one hop further in the chain, and the automations count
+  it as a change of an agent, not of the owner. An event that a step of an
+  automation makes an add-on report is one hop further than the run, and a run
+  that such an event starts carries its chain. A change made in the chat of a
+  trigger run is one hop further than that run in the same way. An automation is not started
+  past 8 hops.
+- The host delivers at most 60 events of one owner to one subscriber in a
+  minute, and drops the rest with a warning in the log. This bound also holds
+  when an add-on reports an event outside the delivery that caused it, where
+  the host cannot count the hops. Each frontend counts its own deliveries.
+
+The SDK `Watcher` serves deliveries with `OnDeliver`.
 
 ### How the pieces fit
 

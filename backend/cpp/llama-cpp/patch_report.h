@@ -30,6 +30,7 @@
 
 #include <nlohmann/json.hpp>
 
+#include <cstdint>
 #include <cstdlib>
 #include <functional>
 #include <map>
@@ -108,11 +109,14 @@ inline report_rule report_rule_of(const std::string & option) {
         { "localai_drop_page_cache",      report_rule::integrated_gpu }, // 0020
         { "localai_fast_sample",          report_rule::every_backend  }, // 0021
         { "localai_graph_arenas",         report_rule::every_backend  }, // 0022
+        { "localai_split_gate",           report_rule::cuda           }, // 0024
+        { "localai_small_k_inclusive",    report_rule::cuda           }, // 0025
         { "localai_rdna35_q6k_mmq",       report_rule::cuda           }, // 0040 (HIP, through the CUDA report)
         { "localai_rdna35_fa_wmma_nogqa", report_rule::cuda           }, // 0041 (HIP, through the CUDA report)
         { "localai_metal_moe_fewrow",     report_rule::metal          }, // 0070
         { "localai_metal_fa_gqa",         report_rule::metal          }, // 0071
         { "localai_moe_stream",           report_rule::any_gpu        }, // 0082 and 0083
+        { "localai_moe_prefetch",         report_rule::any_gpu        }, // 0084
     };
     const auto it = rules.find(option);
     return it == rules.end() ? report_rule::unknown : it->second;
@@ -249,6 +253,23 @@ inline nlohmann::json build_engine_defaults(const std::vector<report_device> & d
     }
 
     return nlohmann::json{ { "devices", out_devices }, { "switches", out_switches } };
+}
+
+// prefill_budget_switch is the entry of the switches list for the prefill
+// budget of a load, so the model editor can say what its default resolved
+// to: "on" when a budget (adaptive or fixed) runs, "off" when prompts are read
+// in whole batches. detail is "auto" for the adaptive budget or the fixed
+// number of tokens. set_by is "model" when the model set prefill_budget.
+inline nlohmann::json prefill_budget_switch(int32_t budget, bool set_by_model) {
+    nlohmann::json sw = {
+        { "option", "prefill_budget" },
+        { "state", budget != 0 ? "on" : "off" },
+        { "set_by", set_by_model ? "model" : "default" },
+    };
+    if (budget != 0) {
+        sw["detail"] = budget < 0 ? std::string("auto") : std::to_string(budget);
+    }
+    return sw;
 }
 
 } // namespace llama_grpc

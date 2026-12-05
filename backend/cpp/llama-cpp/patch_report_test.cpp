@@ -82,6 +82,7 @@ int main() {
         EXPECT(state_of(r, "localai_mmq_stream_k_order") == "on");
         EXPECT(state_of(r, "localai_fa_ncols2") == "off");
         EXPECT(state_of(r, "localai_moe_stream") == "on");
+        EXPECT(state_of(r, "localai_moe_prefetch") == "on");
         EXPECT(find_switch(r, "localai_pdl_stage")->value("set_by", std::string()) == "default");
     }
 
@@ -95,6 +96,15 @@ int main() {
         EXPECT(llama_grpc::report_load_mapped("auto") == 1);
         EXPECT(llama_grpc::report_load_mapped("dio") == 0);
         EXPECT(llama_grpc::report_load_mapped("") == -1);
+    }
+
+    // Thor: the automatic choice of 0024 and 0025 is on, and the report says so.
+    {
+        const auto rep = nlohmann::json::parse(R"({"devices":[{"index":0,"name":"NVIDIA Thor","arch":"sm_110","integrated":false,
+            "switches":{"localai_split_gate":{"state":"on"},"localai_small_k_inclusive":{"state":"on"}}}]})");
+        const auto r = build_engine_defaults({{"CUDA0", "CUDA", "NVIDIA Thor", true}}, rep, {}, env_of({}));
+        EXPECT(state_of(r, "localai_split_gate") == "on");
+        EXPECT(state_of(r, "localai_small_k_inclusive") == "on");
     }
 
     // A discrete card: separate memory, 0020 not used.
@@ -149,6 +159,7 @@ int main() {
         EXPECT(state_of(r, "localai_graph_arenas") == "on");
         EXPECT(state_of(r, "localai_pdl_stage") == "not_used");
         EXPECT(state_of(r, "localai_moe_stream") == "not_used");
+        EXPECT(state_of(r, "localai_moe_prefetch") == "not_used");
         EXPECT(state_of(r, "localai_drop_page_cache") == "not_used");
     }
 
@@ -164,6 +175,22 @@ int main() {
         EXPECT(state_of(r, "localai_metal_fa_gqa") == "off");
         EXPECT(find_switch(r, "localai_metal_fa_gqa")->value("set_by", std::string()) == "environment");
         EXPECT(state_of(r, "localai_graph_arenas") == "on");
+    }
+
+    // The prefill budget entry: what the default resolved to, and who set it.
+    {
+        const auto off = llama_grpc::prefill_budget_switch(0, false);
+        EXPECT(off.value("option", std::string()) == "prefill_budget");
+        EXPECT(off.value("state", std::string()) == "off");
+        EXPECT(off.value("set_by", std::string()) == "default");
+        EXPECT(!off.contains("detail"));
+        const auto adaptive = llama_grpc::prefill_budget_switch(-1, false);
+        EXPECT(adaptive.value("state", std::string()) == "on");
+        EXPECT(adaptive.value("detail", std::string()) == "auto");
+        const auto fixed = llama_grpc::prefill_budget_switch(512, true);
+        EXPECT(fixed.value("state", std::string()) == "on");
+        EXPECT(fixed.value("set_by", std::string()) == "model");
+        EXPECT(fixed.value("detail", std::string()) == "512");
     }
 
     if (failures > 0) {

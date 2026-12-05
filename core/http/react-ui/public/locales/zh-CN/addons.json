@@ -158,7 +158,10 @@
     "unavailable": "附加组件暂时不可用，请稍后重试。",
     "unknownOutcome": "无法确认结果。请先检查状态,再重试。",
     "busy": "附加组件服务器正忙，未能及时响应。请稍后再试。",
-    "needsNewerHost": "此插件需要更新版本的 LocalAI。请更新 LocalAI 后重试。未安装任何内容。"
+    "needsNewerHost": "此插件需要更新版本的 LocalAI。请更新 LocalAI 后重试。未安装任何内容。",
+    "requiredByDeployment": "此服务器要求使用该扩展。未做任何更改。",
+    "identityChanged": "此文件的库、频道或签名者与本服务器上已安装或保留数据的插件不同。请先卸载并删除其数据。",
+    "incompatibleData": "此版本无法读取该插件在本服务器上的数据。"
   },
   "installed": {
     "disabled": "已关闭",
@@ -556,7 +559,8 @@
       "auth": "请重新登录。",
       "denied": "只有管理员才能在自己的浏览器会话中执行此操作。",
       "network": "无法连接到附加组件服务。",
-      "unavailable": "附加组件服务不可用。"
+      "unavailable": "附加组件服务不可用。",
+      "required_by_deployment": "此服务器要求使用该扩展，因此仅当其数据需要恢复时才能清除。"
     }
   },
   "updates": {
@@ -820,6 +824,10 @@
     }
   },
   "hostAccess": {
+    "credentialHosts": {
+      "body": "此插件请求为以下镜像仓库设置用户名和密码：",
+      "title": "镜像仓库密码"
+    },
     "addonsTitle": "插件",
     "approve": {
       "action": "批准并更新",
@@ -905,6 +913,7 @@
     "emptyTitle": "尚未安装插件",
     "errors": {
       "approval_required": "此插件需要主机访问。请在浏览器的安装对话框中批准。",
+      "unsigned_not_acknowledged": "未安装任何内容。请重新检查该附加组件，并确认您信任它。",
       "approval_stale": "自你查看以来软件包已变化。请查看新列表并重新批准。",
       "blocked_by_policy": "管理员策略禁止此插件所需的某项操作。未做任何更改。",
       "locked_by_deployment": "主机访问权限已锁定，无法在此更改。",
@@ -914,6 +923,7 @@
       "revision_conflict": "主机访问已在别处更改。页面已重新读取。请检查后重试。"
     },
     "family": {
+      "credentials": "镜像仓库凭据",
       "connector": "连接器",
       "egress": "网络检查",
       "finetune": "微调",
@@ -1029,7 +1039,7 @@
   "file": {
     "button": "从文件安装",
     "checking": "正在检查文件…",
-    "pick": "选择附加组件的 zip 文件",
+    "pick": "选择插件 zip 或已签名的包文件",
     "rejected": "文件未被接受。",
     "gone": "文件已不存在。文件在上传后保留一小时。请重新上传。",
     "installTitle": "从文件安装 {{name}}？",
@@ -1040,6 +1050,8 @@
     "upgraded": "{{name}} 现在运行 {{version}} 版本。",
     "unsignedTitle": "本地文件，未签名",
     "unsignedNotice": "没有人为此文件签名，因此 LocalAI 无法确定它由谁制作。只有在你信任其来源时才安装。",
+    "unsignedControlAck": "我信任此文件，并愿意授予它这一控制权。",
+    "unsignedControlNotice": "此文件没有任何签名，因此 LocalAI 无法判断它由谁制作。它请求控制此实例，包括其下载凭据。",
     "unsignedShort": "本地文件，未签名",
     "badge": "本地文件，未签名",
     "sourceValue": "本地文件，未签名",
@@ -1060,7 +1072,16 @@
     },
     "progress": "正在从文件安装 {{name}}。它在后台运行。",
     "failedTitle": "从文件安装 {{name}} 失败",
-    "failedHint": "文件会保留一小时。选择“重试”即可再次使用它。"
+    "failedHint": "文件会保留一小时。选择“重试”即可再次使用它。",
+    "signed": {
+      "title": "已签名文件",
+      "signer": "签名者",
+      "issuer": "登录提供方",
+      "library": "库地址",
+      "official": "LocalAI 官方库",
+      "newLibrary": "签名已验证。签名不包含库地址，该地址仅为文件自述。本服务器没有库 {{library}}：安装完成后会添加它。之后该库只提供您从其文件安装的插件，此处即这些插件的更新（必须来自该签名者）。如需浏览该库，请自行添加：从库列表中移除后重新添加。",
+      "knownLibrary": "签名已验证。本服务器已有库 {{library}}，之后的更新来自该库。"
+    }
   },
   "notice": {
     "enableFailedTitle": "无法打开 {{name}}",
@@ -1409,5 +1430,71 @@
     "supporting": "这些更改由聊天或智能体提出。目前尚未更改任何内容：请逐项检查后确认或取消。",
     "connection": "通过 {{name}}",
     "expires": "{{time}} 过期"
+  },
+  "required": {
+    "note": "此服务器要求使用该扩展，因此无法关闭或移除。",
+    "noPurge": "此服务器要求使用该扩展，因此仅当其数据需要恢复时才能清除。",
+    "restoreRestarts": "恢复期间扩展会停止，之后重新启动。"
+  },
+  "setupPage": {
+    "bar": "这是此 {{appName}} 服务器的设置页面。您可以离开，稍后再完成。",
+    "skip": "暂时跳过"
+  },
+  "delegation": {
+    "title": "你为此插件做的选择",
+    "intro": "此插件请求在你不使用它时代你执行操作。选择它可以使用的内容。它只能看到名称，你可以随时停止。",
+    "connection": "它可以给你发消息的连接",
+    "model": "它可以为你运行的模型",
+    "none": "无",
+    "noConnections": "你还没有连接。请在 聊天 > 连接 中添加。",
+    "modelNote": "它的调用计入你的用量和配额。",
+    "agent": "可以替你运行的智能体",
+    "agentTools": "这些运行中可以使用的工具",
+    "agentToolsNote": "只有勾选的工具会运行。只读的工具默认勾选；可以写入、发送或花费的工具在你勾选前保持关闭。之后添加到智能体的工具在你在此勾选前保持关闭。",
+    "toolWrites": "可写入或执行操作",
+    "noTools": "此智能体没有工具。",
+    "noAgents": "你还没有保存的智能体。请在“智能体”中创建一个。",
+    "agentGone": "你选择的智能体已不存在，因此其运行会被拒绝。请选择其他智能体或不选。",
+    "reconfirm": "自你选择以来有变化：智能体的工具或它被允许做的事。它的运行只保留你确认过的内容。请检查工具并再次保存。",
+    "toolsChanged": "以下工具已变化，现已关闭：",
+    "stale": "此页面打开期间智能体发生了变化：它的工具或它被允许做的事。没有保存任何内容。请检查工具并再次保存。",
+    "agentNote": "它以你的身份运行，使用智能体自己的模型和指令。运行计入你的用量和配额，并显示在智能体的运行记录中，你可以在那里停止它们。",
+    "save": "保存",
+    "stop": "停止",
+    "saved": "已保存。",
+    "loadFailed": "无法加载你的选择。",
+    "saveFailed": "无法保存你的选择。",
+    "ownSession": "请在你自己的浏览器会话中打开此页面来更改选择。",
+    "note": {
+      "off": "此连接已关闭：消息会等到你开启它。",
+      "noChat": "此连接还没有用于通知的聊天：请先设置一个，插件才能给你发消息。"
+    }
+  },
+  "blocked": {
+    "label": "在你无法使用的附加组件中与你共享的内容",
+    "shared_one": "{{owner}} 与你共享了 {{count}} 个项目。",
+    "shared_other": "{{owner}} 与你共享了 {{count}} 个项目。",
+    "someone": "某人",
+    "fix": "你无权使用此附加组件;请联系管理员。"
+  },
+  "manual": {
+    "title": "发布者未经验证",
+    "question": "透明度日志中没有已验证的记录。是否仅允许此文件？",
+    "metadata": "文件中声明的 ID 和版本",
+    "expires": "审核到期时间",
+    "required": "必需",
+    "optional": "可选",
+    "hosts": "请求使用凭据的主机",
+    "approve": "批准这些权限",
+    "install": "确认安装",
+    "cancel": "取消",
+    "allow": "仅本次允许此文件",
+    "installed": "文件已安装。",
+    "cancelled": "审核已取消。",
+    "missing": "此审核结果已无法查询。采取任何操作前，请先检查已安装的附加组件。",
+    "unknown": "结果尚未确认。请查看审核状态，不要重复提交请求。",
+    "stale": "此审核已失效。请重新审核文件。",
+    "strict": "部署策略要求发布者必须经过验证。",
+    "refused": "无法验证此文件。"
   }
 }

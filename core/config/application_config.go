@@ -26,12 +26,16 @@ import (
 // AddonConfig is startup-only deployment configuration. Authority is injected
 // by the embedding host and cannot be loaded from runtime settings.
 type AddonConfig struct {
-	Transport     *gateway.CarrierConfig `json:"-" yaml:"-"`
-	ListenAddress string
+	RequireVerifiedManualFiles bool
+	Transport                  *gateway.CarrierConfig `json:"-" yaml:"-"`
+	ListenAddress              string
 
 	// Frontend is set for the frontend role, also when add-ons are off. A
 	// frontend keeps no owner state, so it never opens the library store.
 	Frontend bool
+	// Unwritable is set when add-ons are off because LocalAI cannot write the
+	// add-on folder, not because the operator turned them off.
+	Unwritable bool
 	// DedicatedOwner has no implicit legacy policy source. Migration must name
 	// an explicitly selected owner configuration; frontend state is never imported.
 	DedicatedOwner bool
@@ -103,6 +107,9 @@ func WithAddons(c AddonConfig) AppOption {
 
 type ApplicationConfig struct {
 	chatSelection *chatSelectionState
+	// apiKeys keeps the API keys of each source apart, so that a change of
+	// one source never brings back or drops the keys of another.
+	apiKeys *apiKeySourcesState
 	// OfficialLibraries is the switch for the shipped default library sources
 	// of every kind. On by default; off keeps them listed but unread.
 	OfficialLibraries bool
@@ -134,6 +141,9 @@ type ApplicationConfig struct {
 	// authentication is off. Without it they are locked in that mode, since
 	// anyone who can reach the port could change them.
 	AddonHostUIGrantsWithoutAuth bool `json:"-" yaml:"-"`
+	// AddonPreinstall lists the add-ons to install at start from signed
+	// bundle files. Read once from the deployment file.
+	AddonPreinstall AddonPreinstall `json:"-" yaml:"-"`
 
 	// DiagnosticsRecorder is startup-only and local to this frontend process.
 	DiagnosticsRecorder *diagnostics.Recorder `json:"-" yaml:"-"`
@@ -448,6 +458,16 @@ type ApplicationConfig struct {
 	// SkipBindingCapsMigration keeps the one-time grant of the usual
 	// permissions to old connector bindings from running.
 	SkipBindingCapsMigration bool
+	// AutomationsSkipApprovals turns off the approvals of the automations
+	// (they are opt-in per step): a step whose approval is on runs at once, and the skip is written to the events of its run. Off by
+	// default. Runtime-toggleable via /api/settings
+	// (automations_skip_approvals) and read before each step, so a change
+	// applies to the next step.
+	AutomationsSkipApprovals bool
+	// AutomationsPollInterval is the operator's shortest time between two
+	// polls of one source of a watched add-on event; the host never polls more
+	// often than once a minute.
+	AutomationsPollInterval time.Duration
 	// AgentJobRetentionDays is how long finished agent jobs are kept. Zero
 	// means DefaultAgentJobRetentionDays.
 	AgentJobRetentionDays int
@@ -579,6 +599,13 @@ type ApplicationConfig struct {
 	// at startup or in a later runtime settings change, does not override it.
 	AdminOffByDeprecatedOption bool
 
+	// ExplicitSettings are the runtime settings (by JSON name) that the
+	// environment or a flag set, even to the default value. In distributed
+	// mode a security setting set there is a floor the cluster settings
+	// cannot lower on this frontend (see EnvClusterSettings); a value equal
+	// to the default cannot be told apart from an unset one otherwise.
+	ExplicitSettings []string
+
 	// Incognito is the setting incognito: allow (empty) or forbid. It decides
 	// whether web UI sessions may start incognito conversations. Read at each
 	// request, see IncognitoPolicy.
@@ -632,6 +659,11 @@ type ApplicationConfig struct {
 	// /api/branding/asset/:kind (binary uploads). All values optional; empty
 	// strings fall back to bundled LocalAI defaults.
 	Branding BrandingConfig
+
+	// BrandingLayer is what an add-on set under Branding; nil where add-ons
+	// cannot brand. Set once, before the HTTP server starts. See
+	// EffectiveBranding.
+	BrandingLayer BrandingLayerSource `json:"-" yaml:"-"`
 }
 
 const DefaultMaxConcurrentBackendRequests = 1024
@@ -640,7 +672,8 @@ const DefaultMaxConcurrentBackendRequests = 1024
 // Text fields are exposed via the public GET /api/branding endpoint so the
 // login page can read them before authentication. Binary asset filenames
 // (logo, horizontal logo, favicon) are stored as basenames; the actual files
-// live under {DynamicConfigsDir}/branding/.
+// live under {DynamicConfigsDir}/branding/. These are the administrator's
+// values; an add-on layer under them is merged by EffectiveBranding.
 type BrandingConfig struct {
 	InstanceName       string
 	InstanceTagline    string
@@ -800,6 +833,14 @@ func WithMachineTag(tag string) AppOption {
 func WithCors(b bool) AppOption {
 	return func(o *ApplicationConfig) {
 		o.CORS = b
+	}
+}
+
+// WithExplicitSettings records runtime settings (by JSON name) that the
+// environment or a flag set explicitly.
+func WithExplicitSettings(keys ...string) AppOption {
+	return func(o *ApplicationConfig) {
+		o.ExplicitSettings = append(o.ExplicitSettings, keys...)
 	}
 }
 
@@ -1040,6 +1081,22 @@ func WithOfficialLibraries(v bool) AppOption {
 
 func WithAutoUpgradeBackends(v bool) AppOption {
 	return func(o *ApplicationConfig) { o.AutoUpgradeBackends = v }
+}
+
+func WithAddonPreinstall(p AddonPreinstall) AppOption {
+	return func(o *ApplicationConfig) { o.AddonPreinstall = p }
+}
+
+// WithAutomationsPollInterval sets AutomationsPollInterval
+// (LOCALAI_AUTOMATIONS_POLL_INTERVAL).
+func WithAutomationsPollInterval(d time.Duration) AppOption {
+	return func(o *ApplicationConfig) { o.AutomationsPollInterval = d }
+}
+
+// WithAutomationsSkipApprovals sets AutomationsSkipApprovals
+// (LOCALAI_AUTOMATIONS_SKIP_APPROVALS).
+func WithAutomationsSkipApprovals(v bool) AppOption {
+	return func(o *ApplicationConfig) { o.AutomationsSkipApprovals = v }
 }
 
 func WithAutoUpgradeAddons(v bool) AppOption {

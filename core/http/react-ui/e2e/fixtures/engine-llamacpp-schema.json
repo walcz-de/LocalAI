@@ -297,8 +297,8 @@
         }
       ],
       "min": 0,
-      "default": "auto with paged serving, 0 without",
-      "doc": "Prompt tokens read per step while chats run: smaller steps keep running chats smooth but make long prompts slower. Auto follows the load (the whole batch while at most one stream decodes, less as more streams decode), Off reads prompts in whole batches, Fixed sets the step to a number. A number also caps a long prompt that runs alone.",
+      "default": "auto",
+      "doc": "Prompt tokens read per step while other chats generate: smaller steps keep those chats smooth but make long prompts slower. Auto (the default with paged serving) follows the load: the whole batch while at most one stream decodes, less as more streams decode, counting only the streams that were decoding when the oldest waiting long prompt arrived. Off reads prompts in whole batches, and is the default without paged serving. A number sets a fixed step, which also caps a long prompt that runs alone.",
       "group": "serving",
       "localai_only": true
     },
@@ -1216,8 +1216,25 @@
       "option": "spec_max_streams",
       "type": "int",
       "min": 0,
-      "default": "4",
-      "doc": "Drafting pauses while more than this many requests generate, and resumes when the count drops by a quarter. 0 never pauses.",
+      "default": "on Automatic 1 for MTP and 0 for other drafters, else 4",
+      "doc": "Drafting pauses while more than this many requests generate, and resumes when the count drops by a quarter. 0 never pauses. With spec_mode auto (the default) LocalAI drafts with MTP for one request at a time and leaves other drafters unpaused; set a higher number to let more requests draft, or spec_mode off to stop drafting.",
+      "group": "speculative",
+      "localai_only": true
+    },
+    {
+      "key": "spec_mode",
+      "target": "option",
+      "path": "options",
+      "option": "spec_mode",
+      "type": "enum",
+      "enum": [
+        "auto",
+        "adaptive",
+        "fixed",
+        "off"
+      ],
+      "default": "auto",
+      "doc": "How LocalAI uses the drafter. Auto (the default) is measured while serving: it keeps drafting or plain decoding, whichever is faster for the current load, and picks each draft length up to a limit. Adaptive always drafts and picks each draft length up to the most draft tokens. Fixed always drafts the most draft tokens, as llama.cpp does. Off does not draft, even with a drafter set.",
       "group": "speculative",
       "localai_only": true
     },
@@ -1227,8 +1244,8 @@
       "path": "options",
       "option": "spec_adaptive",
       "type": "bool",
-      "default": "on with a draft model, off otherwise",
-      "doc": "Pick each request's draft length at every step from the measured acceptance and step time, up to the most draft tokens. Drafting stops while it does not pay. Helps a draft model on chat and prose; can be slower with n-gram drafting on code edits at 4 or more parallel requests. When not set, it is on for a draft model (draft-simple, draft-eagle3) and off for n-gram, MTP, DFlash and DSpark drafting.",
+      "default": "unset",
+      "doc": "Older form of spec_mode: true is adaptive and false is fixed. spec_mode wins when both are set.",
       "group": "speculative",
       "localai_only": true
     },
@@ -1962,6 +1979,32 @@
       "hardware": "Every backend"
     },
     {
+      "key": "localai_split_gate",
+      "target": "option",
+      "path": "options",
+      "option": "localai_split_gate",
+      "type": "bool",
+      "default": "auto",
+      "doc": "Decode of models with short rows (small models): the mat-vec kernel reads the gate weights in a loop of their own. Backport of an open llama.cpp pull request, with identical results. Auto runs it only on Jetson Thor, where Qwen2.5 1.5B and 3B decoded 3% to 4% faster. On runs it on every GPU that has this kernel: on GB10 it changed nothing, and its author reports 11% to 21% on an RTX 3060, which LocalAI did not measure. Off runs the upstream code.",
+      "group": "localai_patches",
+      "localai_only": true,
+      "env": "LLAMA_LOCALAI_SPLIT_GATE",
+      "hardware": "NVIDIA CUDA and AMD ROCm (not RDNA)"
+    },
+    {
+      "key": "localai_small_k_inclusive",
+      "target": "option",
+      "path": "options",
+      "option": "localai_small_k_inclusive",
+      "type": "bool",
+      "default": "auto",
+      "doc": "Decode of models whose rows are exactly at the short-row limit (2048 values for Q4_K, for example): they also take the short-row mat-vec kernel. From an earlier revision of an open llama.cpp pull request, with identical results. Auto runs it only on Jetson Thor, where Qwen2.5-3B Q4_K_M decoded 18% faster and OLMoE 7% faster, or 22% and 18% together with the gate weight loop. On runs it on every GPU that has this kernel: on GB10 it was 1% to 3% slower. Off runs the upstream code.",
+      "group": "localai_patches",
+      "localai_only": true,
+      "env": "LLAMA_LOCALAI_SMALL_K_INCLUSIVE",
+      "hardware": "NVIDIA CUDA and AMD ROCm (not RDNA)"
+    },
+    {
       "key": "localai_rdna35_q6k_mmq",
       "target": "option",
       "path": "options",
@@ -2024,6 +2067,19 @@
       "group": "localai_patches",
       "localai_only": true,
       "env": "LLAMA_LOCALAI_MOE_STREAM",
+      "hardware": "Any GPU, for mixture-of-experts models that run partly from disk"
+    },
+    {
+      "key": "localai_moe_prefetch",
+      "target": "option",
+      "path": "options",
+      "option": "localai_moe_prefetch",
+      "type": "bool",
+      "default": "auto",
+      "doc": "While a layer of a streamed MoE model reads a prompt, the experts of the next layer that it used most are read from the disk, as many as the disk reads in that time, into 384 MiB of host memory taken from the device tier. On GB10, Jetson Thor and a 16 GB Apple M4, prompts read from the disk or under the memory fit ran 1.09x to 1.20x faster, and 0.99x to 1.06x with the model in the page cache, with the same output and decode within 2%. Auto reads ahead when the timing pays; true reads ahead always; false reads on demand.",
+      "group": "localai_patches",
+      "localai_only": true,
+      "env": "LLAMA_LOCALAI_MOE_PREFETCH",
       "hardware": "Any GPU, for mixture-of-experts models that run partly from disk"
     }
   ],
@@ -2346,22 +2402,24 @@
     },
     {
       "id": "draftChat",
-      "name": "Chat: draft model, adaptive",
-      "description": "A small draft model proposes tokens, and the adaptive draft length picks how many at each step.",
+      "name": "Chat: draft model",
+      "description": "A small draft model proposes tokens. The draft length is automatic: it is measured while serving.",
       "settings": {
-        "spec_adaptive": true
+        "spec_adaptive": null,
+        "spec_mode": null
       },
       "profile": true,
       "set": "drafting",
       "draft_mode": "model",
-      "best_for": "Chat and prose. Measured 22% to 59% faster than a fixed draft length."
+      "best_for": "Chat and prose."
     },
     {
       "id": "draftCode",
       "name": "Code editing: n-gram",
-      "description": "N-gram drafting proposes text that is already in the context. No extra model. The adaptive draft length stays off.",
+      "description": "N-gram drafting proposes text that is already in the context. No extra model. The draft length stays fixed.",
       "settings": {
-        "spec_adaptive": false,
+        "spec_adaptive": null,
+        "spec_mode": "fixed",
         "spec_type": "ngram-mod"
       },
       "profile": true,
@@ -2393,10 +2451,13 @@
         "localai_mmq_few_start": null,
         "localai_mmq_stream_k_order": null,
         "localai_moe_group_small": null,
+        "localai_moe_prefetch": null,
         "localai_moe_stream": null,
         "localai_pdl_stage": null,
         "localai_rdna35_fa_wmma_nogqa": null,
-        "localai_rdna35_q6k_mmq": null
+        "localai_rdna35_q6k_mmq": null,
+        "localai_small_k_inclusive": null,
+        "localai_split_gate": null
       },
       "profile": true,
       "set": "patches",
@@ -2416,10 +2477,13 @@
         "localai_mmq_few_start": false,
         "localai_mmq_stream_k_order": false,
         "localai_moe_group_small": false,
+        "localai_moe_prefetch": false,
         "localai_moe_stream": false,
         "localai_pdl_stage": false,
         "localai_rdna35_fa_wmma_nogqa": false,
-        "localai_rdna35_q6k_mmq": false
+        "localai_rdna35_q6k_mmq": false,
+        "localai_small_k_inclusive": false,
+        "localai_split_gate": false
       },
       "profile": true,
       "set": "patches",
@@ -2501,10 +2565,23 @@
     "off_type": "none",
     "streams": {
       "option": "spec_max_streams",
-      "default": "4 in builds with paged serving",
-      "doc": "Pause drafting while more than this many requests generate, and resume when the load drops. 0 never pauses."
+      "default": "on Automatic 1 for MTP and 0 for other drafters, else 4",
+      "fixed_default": "4",
+      "doc": "Pause drafting while more than this many requests generate, and resume when the load drops. 0 never pauses. Set a higher number to let more requests draft, or set spec_mode to off to stop drafting."
     },
-    "adaptive_key": "spec_adaptive",
+    "length": {
+      "key": "spec_mode",
+      "auto": "auto",
+      "off": "off",
+      "aliases": {
+        "automatic": "auto",
+        "none": "off"
+      },
+      "legacy_key": "spec_adaptive",
+      "legacy_true": "adaptive",
+      "legacy_false": "fixed",
+      "max_key": "spec_n_max"
+    },
     "modes": [
       {
         "id": "off",
@@ -2550,10 +2627,6 @@
         ],
         "needs": "mtp_head",
         "auto": true,
-        "set": {
-          "spec_n_max": 6,
-          "spec_p_min": 0.75
-        },
         "fields": [
           "spec_n_max",
           "spec_p_min",

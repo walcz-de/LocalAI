@@ -1,0 +1,127 @@
+// SPDX-License-Identifier: MIT
+package contract
+
+import (
+	"encoding/json"
+	"strings"
+
+	. "github.com/onsi/ginkgo/v2"
+	. "github.com/onsi/gomega"
+)
+
+var _ = Describe("Delegated host operations", func() {
+	It("checks the text, the actions and the expiry of a notify request", func() {
+		r := NotifyRequest{Text: "Build failed", Actions: []MessageAction{{ID: "retry", Label: "Retry"}, {ID: "ignore", Label: "Ignore"}}}
+		Expect(r.Validate()).To(Succeed())
+		Expect(r.ExpiresInSeconds).To(Equal(DefaultNotifyExpiry))
+
+		for _, bad := range []NotifyRequest{
+			{Text: ""},
+			{Text: "   "},
+			{Text: strings.Repeat("x", MaxNotifyText+1)},
+			{Text: "hidden‮text"},
+			{Text: "bell\x07"},
+			{Text: "ok", Delegation: "someone-else"},
+			{Text: "ok", Actions: []MessageAction{{ID: "a", Label: "Yes"}, {ID: "a", Label: "No"}}},
+			{Text: "ok", Actions: []MessageAction{{ID: "a", Label: "Yes"}, {ID: "b", Label: "yes!"}}},
+			{Text: "ok", Actions: []MessageAction{{ID: "a b", Label: "Yes"}}},
+			{Text: "ok", Actions: []MessageAction{{ID: strings.Repeat("a", MaxNotifyActionID+1), Label: "Yes"}}},
+			{Text: "ok", Actions: []MessageAction{{ID: "a", Label: ""}}},
+			{Text: "ok", Actions: make([]MessageAction, MaxMessageActions+1)},
+			{Text: "ok", ExpiresInSeconds: MinNotifyExpiry - 1},
+			{Text: "ok", ExpiresInSeconds: MaxNotifyExpiry + 1},
+		} {
+			Expect(bad.Validate()).To(HaveOccurred(), "%+v", bad)
+		}
+		ok := NotifyRequest{Text: "line one\nline two\ttab", Delegation: "dlg_abcdefghijklmnopqrst", ExpiresInSeconds: MinNotifyExpiry}
+		Expect(ok.Validate()).To(Succeed())
+	})
+
+	It("compares reply words without case, spaces or end punctuation", func() {
+		Expect(ReplyWord("  Snooze   Later! ")).To(Equal("snooze later"))
+		Expect(ReplyWord("OK.")).To(Equal("ok"))
+	})
+
+	It("bounds the wait and the limit of an actions request", func() {
+		r := ActionsRequest{}
+		Expect(r.Validate()).To(Succeed())
+		Expect(r.Limit).To(Equal(DefaultActionsLimit))
+		Expect((&ActionsRequest{WaitSeconds: MaxActionsWait + 1}).Validate()).To(HaveOccurred())
+		Expect((&ActionsRequest{Limit: MaxActionsLimit + 1}).Validate()).To(HaveOccurred())
+		Expect((&ActionsRequest{WaitSeconds: -1}).Validate()).To(HaveOccurred())
+	})
+
+	It("checks the outer shape of a chat request", func() {
+		msg := json.RawMessage(`{"role":"user","content":"hi"}`)
+		tool := json.RawMessage(`{"type":"function","function":{"name":"f","parameters":{"type":"object"}}}`)
+		Expect(ChatRequest{Messages: []json.RawMessage{msg}, Tools: []json.RawMessage{tool}, ResponseFormat: json.RawMessage(`{"type":"json_schema","json_schema":{"name":"x","schema":{"type":"object"}}}`)}.Validate()).To(Succeed())
+		Expect(ChatRequest{}.Validate()).To(HaveOccurred())
+		Expect(ChatRequest{Messages: []json.RawMessage{json.RawMessage(`{"role":"owner"}`)}}.Validate()).To(HaveOccurred())
+		Expect(ChatRequest{Messages: []json.RawMessage{json.RawMessage(`"text"`)}}.Validate()).To(HaveOccurred())
+		Expect(ChatRequest{Messages: []json.RawMessage{msg}, Tools: []json.RawMessage{json.RawMessage(`{"type":"code"}`)}}.Validate()).To(HaveOccurred())
+		Expect(ChatRequest{Messages: []json.RawMessage{msg}, ResponseFormat: json.RawMessage(`{"type":"xml"}`)}.Validate()).To(HaveOccurred())
+		Expect(ChatRequest{Messages: []json.RawMessage{msg}, MaxTokens: MaxChatTokens + 1}.Validate()).To(HaveOccurred())
+		Expect(ChatRequest{Messages: []json.RawMessage{msg}, Delegation: "x"}.Validate()).To(HaveOccurred())
+	})
+
+	It("takes media in a chat request only as data: URLs, so the host fetches nothing", func() {
+		part := func(p string) ChatRequest {
+			return ChatRequest{Messages: []json.RawMessage{json.RawMessage(`{"role":"user","content":[{"type":"text","text":"look"},` + p + `]}`)}}
+		}
+		Expect(part(`{"type":"image_url","image_url":{"url":"data:image/png;base64,AAAA"}}`).Validate()).To(Succeed())
+		Expect(part(`{"type":"input_audio","input_audio":{"data":"AAAA","format":"wav"}}`).Validate()).To(Succeed())
+		// A shape the route cannot read is refused too.
+		Expect(part(`{"type":"image_url","image_url":"https://example.com/a.png"}`).Validate()).To(HaveOccurred())
+		// The content key in another case is the content too.
+		Expect(ChatRequest{Messages: []json.RawMessage{json.RawMessage(`{"role":"user","content":"hi","CONTENT":[{"type":"image_url","image_url":{"url":"https://example.com/a.png"}}]}`)}}.Validate()).To(HaveOccurred())
+		for _, p := range []string{
+			`{"type":"image_url","image_url":{"url":"https://example.com/a.png"}}`,
+			`{"type":"image_url","image_url":{"url":"http://10.0.0.1/a.png"}}`,
+			`{"type":"image","image_url":{"url":"HTTPS://example.com/a.png"}}`,
+			`{"type":"audio_url","audio_url":{"url":"http://example.com/a.wav"}}`,
+			`{"type":"video_url","video_url":{"url":"file:///etc/passwd"}}`,
+			// Keys in another case, repeated keys, at each level: the
+			// route decodes them as encoding/json does.
+			`{"type":"image_url","IMAGE_URL":{"url":"https://example.com/a.png"}}`,
+			`{"type":"image_url","image_url":{"url":"data:image/png;base64,AAAA"},"Image_Url":{"url":"https://example.com/a.png"}}`,
+			`{"type":"image_url","Image_Url":{"url":"data:image/png;base64,AAAA"},"image_url":{"url":"https://example.com/a.png"}}`,
+			`{"type":"image_url","image_url":{"URL":"https://example.com/a.png"}}`,
+			`{"type":"image_url","image_url":{"url":"data:image/png;base64,AAAA","Url":"https://example.com/a.png"}}`,
+			`{"type":"image_url","image_url":{"url":"data:image/png;base64,AAAA"},"image_url":{"url":"https://example.com/a.png"}}`,
+			`{"TYPE":"Video_URL","Video_Url":{"uRl":"https://example.com/v.mp4"}}`,
+			`{"type":"text","audio_url":{"url":"https://example.com/a.wav"}}`,
+		} {
+			Expect(part(p).Validate()).To(MatchError(Or(ContainSubstring("data:"), ContainSubstring("must be written"))), p)
+		}
+	})
+
+	It("checks an agent run request and a poll", func() {
+		Expect(AgentRunRequest{Input: "summarize this"}.Validate()).To(Succeed())
+		Expect(AgentRunRequest{Data: json.RawMessage(`{"items":[1,2]}`), WaitSeconds: MaxAgentWait}.Validate()).To(Succeed())
+		Expect(AgentRunRequest{}.Validate()).To(HaveOccurred())
+		Expect(AgentRunRequest{Input: "   "}.Validate()).To(HaveOccurred())
+		Expect(AgentRunRequest{Input: strings.Repeat("x", MaxAgentInputBytes+1)}.Validate()).To(HaveOccurred())
+		Expect(AgentRunRequest{Input: strings.Repeat("x", MaxAgentInputBytes-5), Data: json.RawMessage(`{"a":1}`)}.Validate()).To(HaveOccurred())
+		Expect(AgentRunRequest{Data: json.RawMessage(`[1]`)}.Validate()).To(HaveOccurred())
+		Expect(AgentRunRequest{Data: json.RawMessage(`null`)}.Validate()).To(HaveOccurred())
+		Expect(AgentRunRequest{Input: "x", WaitSeconds: MaxAgentWait + 1}.Validate()).To(HaveOccurred())
+		Expect(AgentRunRequest{Input: "x", Delegation: "nope"}.Validate()).To(HaveOccurred())
+		Expect(AgentResultRequest{Run: "abc-123"}.Validate()).To(Succeed())
+		Expect(AgentResultRequest{}.Validate()).To(HaveOccurred())
+		Expect(AgentResultRequest{Run: "../x"}.Validate()).To(HaveOccurred())
+		Expect(AgentResultRequest{Run: "a", WaitSeconds: -1}.Validate()).To(HaveOccurred())
+		Expect(AgentResultRequest{Run: "a", Delegation: "x"}.Validate()).To(HaveOccurred())
+	})
+
+	It("knows the shape of a delegation ID", func() {
+		Expect(ValidDelegationID("dlg_abcdefghijklmnopqrst")).To(BeTrue())
+		Expect(ValidDelegationID("dlg_ABCDEFGHIJKLMNOPQRST")).To(BeFalse())
+		Expect(ValidDelegationID("user-1")).To(BeFalse())
+	})
+
+	It("keeps the argument names clear of identity and authority names", func() {
+		for _, name := range []string{"delegation", "text", "actions", "expiresInSeconds", "waitSeconds", "limit", "model", "messages", "tools", "tool_choice", "response_format", "max_tokens", "temperature", "top_p", "stop", "seed"} {
+			Expect(ForbiddenToolProperty(name)).To(BeFalse(), name)
+		}
+	})
+})

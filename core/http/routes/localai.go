@@ -283,7 +283,7 @@ func RegisterLocalAIRoutes(router *echo.Echo,
 	// exactly the client that needs it.
 	// Resolved per request, not at registration: distributed services are wired
 	// during startup and a snapshot taken here could be nil forever.
-	router.GET("/api/models/:id/load-status", localai.ModelLoadStatusEndpoint(func() nodes.LoadJobStore {
+	router.GET("/api/models/:id/load-status", localai.ModelLoadStatusEndpoint(cl, app.FailoverManager(), func() nodes.LoadJobStore {
 		if d := app.Distributed(); d != nil && d.Registry != nil {
 			return d.Registry
 		}
@@ -293,7 +293,7 @@ func RegisterLocalAIRoutes(router *echo.Echo,
 	// Cancel one load attempt. Admin only. It is deliberately not in the auth
 	// RouteFeatureRegistry: that registry meters modality use, and a cancel is
 	// management, not inference.
-	router.POST("/api/models/:id/load-cancel", localai.ModelLoadCancelEndpoint(func() *nodes.LoadCancelService {
+	router.POST("/api/models/:id/load-cancel", localai.ModelLoadCancelEndpoint(cl, func() *nodes.LoadCancelService {
 		if d := app.Distributed(); d != nil && d.Registry != nil {
 			return &nodes.LoadCancelService{Registry: d.Registry, Stopper: d.Unloader}
 		}

@@ -39,6 +39,7 @@ import (
 type RunCMD struct {
 	AddonHostPolicy              string `name:"addon-host-policy" env:"LOCALAI_ADDON_HOST_POLICY" help:"Absolute path to administrator host operation policy JSON, read once at startup. Empty disables environment policy" group:"addons"`
 	AddonHostOps                 string `name:"addon-host-ops" env:"LOCALAI_ADDON_HOST_OPS" help:"Add-ons that may call host operations, as a comma list of addon-id=operation-prefix. An add-on that is not listed gets no host operation channel. Empty gives none" group:"addons"`
+	AddonPreinstall              string `name:"addon-preinstall" env:"LOCALAI_ADDON_PREINSTALL" help:"Absolute path to a JSON file naming add-ons to install at start from signed bundle files, read once at startup. Single node only" group:"addons"`
 	AddonHostDeny                string `name:"addon-host-deny" env:"LOCALAI_ADDON_HOST_DENY" help:"Host operations no grant may enable, as a comma list of addon-id=operation (a prefix such as egress., an exact name or *). Use *=prefix for every add-on. Deny always wins over grants and is unioned with the deny rules of the policy file" group:"addons"`
 	AddonHostBlanket             string `name:"addon-host-blanket" env:"LOCALAI_ADDON_HOST_BLANKET" help:"Blanket approval of declared host operations at install and upgrade: off, official or any. When set, the UI shows it read-only. Unset leaves the choice to the administrator in the UI" group:"addons"`
 	AddonHostUIGrantsWithoutAuth bool   `name:"addon-host-ui-grants-without-auth" env:"LOCALAI_ADDON_HOST_UI_GRANTS_WITHOUT_AUTH" default:"false" help:"Let the UI change host grants although authentication is off. By default they are locked then, because anyone who can reach this server could change them" group:"addons"`
@@ -53,6 +54,7 @@ type RunCMD struct {
 	TrustedProxies               string `name:"trusted-proxies" env:"LOCALAI_TRUSTED_PROXIES" default:"" help:"Comma-separated IPs and CIDRs of reverse proxies in front of LocalAI. Only when the TCP peer is in this list is the client address taken from X-Forwarded-For (right-most untrusted entry). Used by the access log, login rate limits and traces. The scheme, host and prefix headers (X-Forwarded-Proto, X-Forwarded-Host, X-Forwarded-Prefix, Forwarded) are also believed only from these peers; they set the links, redirects and the Web UI base path. Empty trusts nobody" group:"api"`
 	LogClient                    bool   `name:"log-client" env:"LOCALAI_LOG_CLIENT" default:"false" help:"Add the duration, client address, user agent and request id to the HTTP access log. Off by default. The address is the TCP peer unless it is a trusted proxy (see --trusted-proxies). Turn it on with --log-client" group:"logging"`
 	AutoUpgradeAddons            bool   `name:"auto-upgrade-addons" env:"LOCALAI_AUTO_UPGRADE_ADDONS" default:"false" help:"Upgrade installed add-ons on their own when a newer version appears in their library. Off by default; upgrades then stay manual" group:"addons"`
+	RequireVerifiedManualFiles   bool   `name:"addons-require-verified-manual-files" env:"LOCALAI_ADDONS_REQUIRE_VERIFIED_MANUAL_FILES" help:"Disable one-file publisher exceptions on the add-on owner" group:"addons"`
 	AddonsOfficialLibrary        bool   `name:"addons-official-library" env:"LOCALAI_ADDONS_OFFICIAL_LIBRARY" default:"true" help:"Register the official add-on library on the first start, when the add-on owner has no sources.json yet. A library the admin removes later stays removed. Turn it off with --addons-official-library=false" group:"addons"`
 	AddonsBackendLibrary         bool   `name:"addons-backend-library" env:"LOCALAI_ADDONS_BACKEND_LIBRARY" default:"true" help:"Register the backend library on the first start, when the add-on owner has no sources.json yet. A build from master reads it as the backend source; a tagged build reads the backend gallery until the release cutover. Turn it off to read the backend gallery only" group:"addons"`
 	OfficialLibraries            bool   `name:"official-libraries" env:"LOCALAI_OFFICIAL_LIBRARIES" default:"true" help:"Use the official (shipped default) library sources of add-ons, backends and models. Off: they stay in the list, shown as off, and are not read. Sources you added are not affected. Also a runtime setting (official_libraries)" group:"addons"`
@@ -208,6 +210,8 @@ type RunCMD struct {
 	DisableTriggers          bool          `env:"LOCALAI_DISABLE_TRIGGERS" default:"false" help:"Turn off the trigger runner and the triggers API (the rest of the chats stays on)" group:"chats"`
 	DisableConnectors        bool          `env:"LOCALAI_DISABLE_CONNECTORS" default:"false" help:"Turn off the connector bots (Telegram, Slack) and the connectors API (the rest of the chats stays on)" group:"chats"`
 	SkipBindingCapsMigration bool          `env:"LOCALAI_SKIP_BINDING_CAPS_MIGRATION" default:"false" help:"Do not give the usual permissions, once, to connector bindings saved before permissions were enforced (they stay with none until the owner chooses); also skip the one-time add of loops.wait to existing bindings" group:"chats"`
+	AutomationsPollInterval  time.Duration `env:"LOCALAI_AUTOMATIONS_POLL_INTERVAL" default:"60s" help:"The shortest time between two checks of one source of a watched add-on event, such as a mail folder. Values under one minute are raised to one minute" group:"chats"`
+	AutomationsSkipApprovals bool          `env:"LOCALAI_AUTOMATIONS_SKIP_APPROVALS" default:"false" help:"Turn off the approvals of the automations: the steps whose approval is on run at once, and each skipped approval is written to the log of its run. Approvals are opt-in per step. Off by default" group:"chats"`
 	DisableConnectorTalkback bool          `env:"LOCALAI_DISABLE_CONNECTOR_TALKBACK" default:"false" help:"Turn off the tool with which an agent writes to a chat of its connection, and the reports of triggers to a channel (the rest of the connectors stays on)" group:"chats"`
 	AgentJobRetentionDays    int           `env:"LOCALAI_AGENT_JOB_RETENTION_DAYS,AGENT_JOB_RETENTION_DAYS" default:"30" help:"Days to keep finished agent jobs" group:"chats"`
 	TriggerRunKeep           int           `env:"LOCALAI_TRIGGER_RUN_KEEP" default:"200" help:"Finished runs kept for each trigger, beyond those of the last two days (-1 keeps all)" group:"chats"`
@@ -418,6 +422,10 @@ func (r *RunCMD) Run(ctx *cliContext.Context) (result error) {
 		return err
 	}
 	logAddonHostOpsResolution(hostOps)
+	preinstall, err := config.ResolveAddonPreinstall(r.AddonPreinstall)
+	if err != nil {
+		return err
+	}
 	blanket, err := config.ParseAddonHostBlanket(r.AddonHostBlanket)
 	if err != nil {
 		return err
@@ -480,12 +488,14 @@ func (r *RunCMD) Run(ctx *cliContext.Context) (result error) {
 		defer cancelRun(nil)
 	}
 	opts := []config.AppOption{
+		config.WithExplicitSettings(osExplicitRuntimeSettings()...),
 		config.WithAddonHostOps(hostOps.Grants),
 		config.WithAddonHostOpsSource(hostOps.Source),
 		config.WithAddonHostDeny(hostOps.Deny),
 		config.WithAddonHostBlanket(blanket),
 		config.WithAddonHostUIGrantsLocked(!r.AddonHostUIGrants),
 		config.WithAddonHostUIGrantsWithoutAuth(r.AddonHostUIGrantsWithoutAuth),
+		config.WithAddonPreinstall(preinstall),
 		config.WithProxyAPIKeyEnvLookup(os.Getenv),
 		config.WithContext(runCtx),
 		config.WithArtifactDownloadConcurrency(r.ArtifactDownloadConcurrency),
@@ -808,6 +818,12 @@ func (r *RunCMD) Run(ctx *cliContext.Context) (result error) {
 	if r.DisableConnectorTalkback {
 		opts = append(opts, config.DisableConnectorTalkback)
 	}
+	if r.AutomationsPollInterval > 0 {
+		opts = append(opts, config.WithAutomationsPollInterval(r.AutomationsPollInterval))
+	}
+	if r.AutomationsSkipApprovals {
+		opts = append(opts, config.WithAutomationsSkipApprovals(true))
+	}
 	if r.SkipBindingCapsMigration {
 		opts = append(opts, config.SkipBindingCapsMigration)
 	}
@@ -895,14 +911,16 @@ func (r *RunCMD) Run(ctx *cliContext.Context) (result error) {
 		xlog.Warn("This add-on frontend has no account database, so its add-on pins are kept in this process only and differ between frontends")
 	}
 	if addonCfg.Enabled {
+		addonCfg.RequireVerifiedManualFiles = r.RequireVerifiedManualFiles
 		addonCfg.OfficialLibrary = r.AddonsOfficialLibrary
 		addonCfg.OfficialBackendLibrary = r.AddonsBackendLibrary
 		addonCfg.BackendMaxBytes = r.AddonsBackendMaxBytes
 		addonCfg.WSLDistro = r.AddonsWSLDistro
 		opts = append(opts, config.WithAddons(addonCfg))
-	} else if addonCfg.Frontend {
-		// Add-ons are off, but the role still forbids owner state.
-		opts = append(opts, config.WithAddons(config.AddonConfig{Frontend: true}))
+	} else if addonCfg.Frontend || addonCfg.Unwritable {
+		// Add-ons are off, but the role still forbids owner state, and the
+		// application must know why they are off.
+		opts = append(opts, config.WithAddons(config.AddonConfig{Frontend: addonCfg.Frontend, Unwritable: addonCfg.Unwritable}))
 	}
 	if authEnabled {
 		opts = append(opts, config.WithAuthEnabled(true))

@@ -16,6 +16,7 @@ import (
 	"github.com/mudler/LocalAI/core/http/auth"
 	"github.com/mudler/LocalAI/core/http/sse"
 	"github.com/mudler/LocalAI/core/schema"
+	"github.com/mudler/LocalAI/core/services/addons/gateway"
 	studiosvc "github.com/mudler/LocalAI/core/services/studio"
 	"github.com/mudler/LocalAI/core/services/studio/agents"
 	"github.com/mudler/LocalAI/core/services/studio/files"
@@ -150,6 +151,7 @@ var chatRules = []errRule{
 	fixed(http.StatusConflict, "agent_folder_missing", "The folder of this agent is missing. Choose a folder in the agent's settings.", studiosvc.ErrAgentFolderMissing),
 	fixed(http.StatusConflict, "project_folders_changed", studiosvc.ProjectFoldersChangedText, studiosvc.ErrProjectFoldersChanged),
 	fixed(http.StatusConflict, "agent_moved", studiosvc.AgentMovedText, studiosvc.ErrAgentMoved),
+	fixed(http.StatusConflict, "agent_in_use", "Automations use this agent. Remove it from them first, or confirm the delete.", studiosvc.ErrAgentInUse),
 	verbatim(http.StatusConflict, "agent_move_blocked", "studio: ", studiosvc.ErrMoveBlocked),
 	fixed(http.StatusConflict, "project_unavailable", studiosvc.ProjectUnavailableText, studiosvc.ErrProjectUnavailable),
 	verbatim(http.StatusBadRequest, typeInvalid, "studio: ", studiosvc.ErrNothingToRegenerate, studiosvc.ErrNotUserMessage,
@@ -182,6 +184,8 @@ var chatRules = []errRule{
 	fixed(http.StatusConflict, "already_answered", "the card was answered already with the other answer", studiosvc.ErrHostExecAnswered),
 	fixed(http.StatusBadRequest, "egress_above_ceiling", "the preset is above the limit an administrator set", studiosvc.ErrEgressAboveCeiling),
 	fixed(http.StatusBadRequest, typeInvalid, "the preset must be off, registries or all", studiosvc.ErrEgressPreset),
+	fixed(http.StatusBadRequest, typeInvalid, "not a granted destination", studiosvc.ErrDestinationNotGranted),
+	fixed(http.StatusConflict, typeInvalid, "remove a chat network rule before adding another", studiosvc.ErrEgressRulesFull),
 	fixed(http.StatusNotFound, typeNotFound, "no such network rule", studiosvc.ErrEgressNoRule),
 	fixed(http.StatusNotFound, typeNotFound, "no such network card", studiosvc.ErrEgressNoCard),
 	fixed(http.StatusBadRequest, typeInvalid, "the answer must be once, chat or deny", studiosvc.ErrEgressBadDecision),
@@ -194,6 +198,9 @@ var chatRules = []errRule{
 	verbatim(http.StatusBadRequest, typeInvalid, "studio: ", session.ErrInvalidDock),
 	verbatim(http.StatusConflict, typeConflict, "", studiosvc.ErrDockNotAllowed),
 	fixed(http.StatusNotFound, typeNotFound, "project not found", projects.ErrNotFound),
+	// A check that cannot answer now, such as the add-on access of the owner
+	// of a chosen connection: the choice is not bad, it is not readable.
+	fixed(http.StatusServiceUnavailable, typeServerError, "this cannot be checked now; try again later", gateway.ErrUnavailable),
 }
 
 // failFor maps a service error to a response.
@@ -256,6 +263,7 @@ func (h *Handlers) describe(c echo.Context, user string, rec session.ChatRecord)
 	conv := conversation(rec, info)
 	conv.Goal = h.goalJSON(rec.Goal)
 	conv.Incognito = h.incognitoOf(rec.ID)
+	conv.OriginAddon = h.svc.AddonOf(c.Request().Context(), user, rec)
 	if rec.Origin == session.OriginConnector {
 		if conns := h.svc.Connectors(); conns != nil {
 			if p, ok := conns.InfoOf(c.Request().Context(), rec.OriginID, rec.ID); ok {
@@ -338,7 +346,7 @@ func (h *Handlers) Create(c echo.Context) error {
 // @Tags chats
 // @Param limit query int false "most conversations to return (default 50, at most 200)"
 // @Param kind query string false "with chat, sub-agent runs are left out and the limit counts chats"
-// @Param origin query string false "only chats of one origin, with sub-agent runs left out and the limit counting the chats kept: person (a person started it), automated (anything else) or one origin kind (trigger, connector, job, page). Without it, all chats"
+// @Param origin query string false "only chats of one origin, with sub-agent runs left out and the limit counting the chats kept: person (a person started it), automated (anything else) or one origin kind (trigger, connector, job, page, addon). Without it, all chats"
 // @Success 200 {object} schema.ChatsConversationList "Conversations, including sub-agent runs unless kind=chat"
 // @Router /api/chats [get]
 func (h *Handlers) List(c echo.Context) error {
@@ -393,6 +401,7 @@ func (h *Handlers) Get(c echo.Context) error {
 	conv := conversation(rec, info)
 	conv.Goal = h.goalJSON(rec.Goal)
 	conv.Incognito = h.incognitoOf(rec.ID)
+	conv.OriginAddon = h.svc.AddonOf(c.Request().Context(), user, rec)
 	conv.Harness = harnessJSON(h.svc.Harness(c.Request().Context(), user, rec))
 	pend, err := h.svc.Pending(c.Request().Context(), user, id)
 	if err != nil {

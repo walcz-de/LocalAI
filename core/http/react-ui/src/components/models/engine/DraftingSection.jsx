@@ -6,8 +6,11 @@ import Icon from '../../Icon'
 import { useRuntimeEstimates } from '../../../hooks/useRuntimeEstimates'
 import { modelFileOf, useDraftCandidates } from '../../../hooks/useDraftCandidates'
 import {
-  CUSTOM_MODE, draftEstimateBody, draftFit, draftMemory, modelFacts, offeredModes, readDraftMode, writeDraftMode,
+  CUSTOM_MODE, automaticDraft, automaticPMin, automaticStreams, readDraftLength, draftEstimateBody, draftFit, draftMemory, modelFacts, offeredModes, readDraftMode, writeDraftMode,
 } from '../../../utils/drafting'
+// eslint-disable-next-line no-unused-vars
+import DraftLength from './DraftLength'
+import { useLoadedModel } from '../../../hooks/useLoadedModel'
 // eslint-disable-next-line no-unused-vars
 import EngineField from './EngineField'
 // eslint-disable-next-line no-unused-vars
@@ -39,6 +42,7 @@ const keyOf = (id) => id.replace(/\./g, '_')
 export default function DraftingSection({ schema, engine, model, values, more, pending, onPending: setPending, commit, onWrite, onValidity, readOnly = false }) {
   const { t } = useTranslation('modelEditor')
   const d = schema.drafting
+  const { defaults } = useLoadedModel(model)
   const [picked, setPicked] = useState(null)
   const [pickError, setPickError] = useState(null)
 
@@ -99,22 +103,41 @@ export default function DraftingSection({ schema, engine, model, values, more, p
     const label = t(`${base}.label`, { defaultValue: '' })
     const doc = t(`${base}.hint`, { defaultValue: '' })
     const auto = read.auto && mode.set[id] !== undefined
-    return { ...item, label: label || undefined, doc: doc || item.doc, default: auto ? String(mode.set[id]) : item.default }
+    let fallback = auto ? String(mode.set[id]) : item.default
+    // On Automatic the backend picks the longest draft, so the engine's own
+    // default would be wrong: show what the loaded model reported, or none.
+    if (!auto && id === d.length?.max?.id && readDraftLength(schema, values).value === d.length.auto) {
+      const report = automaticDraft(defaults?.drafting)
+      fallback = report?.kind === 'auto' && report.count ? String(report.count) : undefined
+    }
+    // The same for the acceptance threshold Automatic picks for the drafter.
+    if (!auto && keyOf(id) === 'options_spec_p_min' && readDraftLength(schema, values).value === d.length?.auto) {
+      const p = automaticPMin(defaults?.drafting)
+      if (p !== null) fallback = String(Math.round(p * 100) / 100)
+    }
+    return { ...item, label: label || undefined, doc: doc || item.doc, default: fallback }
   }
+  // On Automatic the backend picks the pause per drafter, so the schema's
+  // default (the Adaptive and Fixed one) would be wrong: show what the loaded
+  // model reported, or the rule.
+  const lengthValue = d.length ? readDraftLength(schema, values).value : ''
+  const autoStreams = Boolean(d.length) && lengthValue === d.length.auto
+  const fixedStreams = Boolean(d.streams?.fixedDefault) && Boolean(d.length) && !autoStreams && lengthValue !== d.length.off
+  const reportedStreams = autoStreams ? automaticStreams(defaults?.drafting) : null
   const streamsItem = d.streams && {
     ...d.streams.item,
     label: t('engineSettings.drafting.streams.label'),
-    doc: t('engineSettings.drafting.streams.hint', { defaultValue: d.streams.doc }),
+    doc: autoStreams
+      ? t('engineSettings.drafting.streams.autoHint')
+      : t('engineSettings.drafting.streams.hint', { defaultValue: d.streams.doc }),
+    ...(autoStreams && (reportedStreams === null
+      ? { defaultText: t('engineSettings.drafting.streams.autoDefault') }
+      : { default: String(reportedStreams) })),
+    ...(fixedStreams && { default: d.streams.fixedDefault }),
   }
-  const adaptiveItem = d.adaptive && {
-    ...d.adaptive,
-    label: t('engineSettings.drafting.adaptive.label'),
-    doc: t('engineSettings.drafting.adaptive.hint', { defaultValue: d.adaptive.doc }),
-    defaultText: t('engineSettings.drafting.adaptive.default', { defaultValue: '' }),
-  }
-  const fields = mode && shown !== d.modes[0].id
-    ? [...(adaptiveItem ? [adaptiveItem] : []), ...mode.fields.map(fieldOf).filter(Boolean), ...(streamsItem ? [streamsItem] : [])]
-    : []
+  const active = Boolean(mode) && shown !== d.modes[0].id
+  const fields = active ? [...mode.fields.map(fieldOf).filter(Boolean), ...(streamsItem ? [streamsItem] : [])] : []
+  const withLength = active && Boolean(d.length)
 
   return (
     <fieldset className="rt-group rt-draft" data-testid="rt-drafting">
@@ -159,7 +182,7 @@ export default function DraftingSection({ schema, engine, model, values, more, p
         </Callout>
       )}
 
-      {mode && (mode.model || fields.length > 0) && (
+      {mode && (mode.model || withLength || fields.length > 0) && (
         <div className="rt-draft__panel">
           {mode.model && (
             <DraftPicker
@@ -177,8 +200,11 @@ export default function DraftingSection({ schema, engine, model, values, more, p
             />
           )}
 
-          {fields.length > 0 && (
+          {(withLength || fields.length > 0) && (
             <div className="rt-group__grid">
+              {withLength && (
+                <DraftLength schema={schema} engine={engine} model={model} values={values} commit={commit} readOnly={readOnly} />
+              )}
               {fields.map(item => (
                 <EngineField key={item.id} item={item} values={values} onWrite={onWrite} onValidity={onValidity} readOnly={readOnly} />
               ))}

@@ -555,6 +555,31 @@ definitions:
         example: 1.2.3
         type: string
     type: object
+  apps.BlockedShare:
+    properties:
+      addonId:
+        example: my-addon
+        type: string
+      count:
+        example: 2
+        type: integer
+      owners:
+        description: |-
+          Owners are display names. An owner without one, or whose name cannot be
+          read, is left out.
+        items:
+          type: string
+        type: array
+      title:
+        example: My add-on
+        type: string
+      titles:
+        additionalProperties:
+          type: string
+        description: Titles carries every language when the manifest translates the
+          title.
+        type: object
+    type: object
   apps.ChatActionView:
     properties:
       component:
@@ -620,6 +645,19 @@ definitions:
         items:
           $ref: '#/definitions/apps.App'
         type: array
+      blockedShares:
+        description: |-
+          BlockedShares says which add-ons the caller may not use although
+          someone shared a resource of them with the caller.
+        items:
+          $ref: '#/definitions/apps.BlockedShare'
+        type: array
+      setup:
+        allOf:
+        - $ref: '#/definitions/apps.Setup'
+        description: |-
+          Setup is the first-run setup page that an add-on holds. It is present
+          only for administrators, and only where an add-on holds one.
     type: object
   apps.NetworkView:
     properties:
@@ -680,6 +718,25 @@ definitions:
           for an operation recorded before the owner kept the time.
         example: "2026-11-04T17:18:00Z"
         type: string
+    type: object
+  apps.Setup:
+    properties:
+      addonId:
+        example: fixture-distro
+        type: string
+      available:
+        description: |-
+          Available is true when the page can be opened now: the add-on is on, its
+          process runs and its UI holds the page.
+        type: boolean
+      path:
+        description: Path is the page of that add-on in the UI, from its verified
+          manifest.
+        example: /app/addons/fixture-distro/welcome
+        type: string
+      pending:
+        description: Pending is true until the add-on says that the setup is done.
+        type: boolean
     type: object
   apps.SlotView:
     properties:
@@ -806,6 +863,15 @@ definitions:
         items:
           $ref: '#/definitions/apps.SlotView'
         type: array
+    type: object
+  auth.AddonAllowlist:
+    properties:
+      addons:
+        items:
+          type: string
+        type: array
+      enabled:
+        type: boolean
     type: object
   auth.FeatureMeta:
     properties:
@@ -1315,11 +1381,55 @@ definitions:
       scope:
         $ref: '#/definitions/contract.ChangeScope'
     type: object
+  contract.EventField:
+    properties:
+      description:
+        allOf:
+        - $ref: '#/definitions/contract.Localized'
+        description: Description says in one sentence what the field holds.
+      example:
+        description: |-
+          Example is a value of the declared type. A start without real data
+          shows it, and the conformance suite checks it.
+        type: object
+      fields:
+        description: |-
+          Fields are the fields of a record, or of each record of a list of
+          records.
+        items:
+          $ref: '#/definitions/contract.EventField'
+        type: array
+      items:
+        description: |-
+          Items is the type of the values of a list. A list of lists is not
+          allowed.
+        type: string
+      label:
+        allOf:
+        - $ref: '#/definitions/contract.Localized'
+        description: Label is the short translated name of the field.
+      path:
+        description: |-
+          Path is a dot path into the payload. A field nested under a record is
+          relative to that record.
+        type: string
+      type:
+        description: |-
+          Type is one of FieldText, FieldNumber, FieldYesNo, FieldTime, FieldList
+          and FieldRecord. A time is RFC 3339 text, or a date alone.
+        type: string
+    type: object
   contract.ExecutionDescriptor:
     properties:
       class:
         description: Class is ExecutionClassCommands.
         type: string
+      customProfiles:
+        description: |-
+          CustomProfiles says the provider can run profiles an administrator
+          added, each with its own image (see CustomProfiles in ExecutionCall).
+          It needs Profiles.
+        type: boolean
       note:
         description: |-
           Note is one plain sentence for the model when the provider reports
@@ -1380,6 +1490,15 @@ definitions:
         items:
           type: string
         type: array
+    type: object
+  contract.Localized:
+    properties:
+      byLanguage:
+        additionalProperties:
+          type: string
+        type: object
+      text:
+        type: string
     type: object
   contract.ModelAction:
     properties:
@@ -1673,6 +1792,17 @@ definitions:
       description:
         description: Description is plain text for the model.
         type: string
+      effects:
+        description: |-
+          Effects say what a call does (feature level 21, see tooleffects.go):
+          for a tool that acts, any of EffectSends, EffectDeletes and
+          EffectChanges, plus EffectReadsOutside; for a read tool,
+          EffectReadsOutside or EffectReadsOwn. A tool that acts and declares no
+          effects counts as one that may send or delete, so an unattended run
+          asks a person before each call.
+        items:
+          type: string
+        type: array
       enumerates:
         description: |-
           Enumerates marks a read tool that lists what the credential reaches, such
@@ -1687,6 +1817,12 @@ definitions:
         description: |-
           Execution declares that this tool runs commands and what the host may
           say about the provider. Only a tool that shadows bash may declare it.
+      idempotent:
+        description: |-
+          Idempotent says that a call made twice with the same idempotency key
+          (Request.IdempotencyKey) acts once, so the host may retry a call whose
+          outcome it does not know. Feature level 21.
+        type: boolean
       inputSchema:
         description: |-
           InputSchema is the JSON schema of the arguments object. It is an
@@ -1699,6 +1835,14 @@ definitions:
       name:
         description: Name is one of capabilities.tools.
         type: string
+      output:
+        description: |-
+          Output declares the fields of the JSON object a call returns, in the
+          format of the fields of an event, so that an automation step can offer
+          them to the next steps. Feature level 21.
+        items:
+          $ref: '#/definitions/contract.EventField'
+        type: array
       preparation:
         allOf:
         - $ref: '#/definitions/contract.ResourcePreparation'
@@ -1831,14 +1975,14 @@ definitions:
     type: object
   enginesettings.Capability:
     enum:
-    - drafting
     - command-line
     - tensor-placement
+    - drafting
     type: string
     x-enum-varnames:
-    - CapabilityDrafting
     - CapabilityCommandLine
     - CapabilityTensorPlacement
+    - CapabilityDrafting
   enginesettings.Choice:
     properties:
       doc:
@@ -2024,6 +2168,14 @@ definitions:
         type: number
       min:
         type: number
+      named:
+        description: |-
+          Named are the named values of a string setting that otherwise takes
+          a whole number in Min..Max, such as auto or off. An editor shows them
+          as choices next to a number box.
+        items:
+          $ref: '#/definitions/enginesettings.Named'
+        type: array
       option:
         description: |-
           Option is the option name for TargetOption flags. For raw passthrough
@@ -2115,6 +2267,21 @@ definitions:
       kind:
         $ref: '#/definitions/enginesettings.MemoryKind'
       label:
+        type: string
+    type: object
+  enginesettings.Named:
+    properties:
+      aliases:
+        description: Aliases are other spellings the backend reads as the same value.
+        items:
+          type: string
+        type: array
+      value:
+        description: Value is the text the setting stores, such as "auto" or "0".
+        type: string
+      word:
+        description: 'Word names the value in an editor: on, off, auto or the value
+          itself.'
         type: string
     type: object
   enginesettings.ParseResult:
@@ -2259,7 +2426,8 @@ definitions:
         description: |-
           Set groups the profiles into independent choices. Empty is the default
           set; ProfileSetConcurrency is the slot count, ProfileSetDrafting the
-          drafting mode and ProfileSetPlacement where the model is placed. A switch within a set only unsets the keys of that set's
+          drafting mode, ProfileSetPlacement where the model is placed and
+          ProfileSetPatches the LocalAI speed patches. A switch within a set only unsets the keys of that set's
           profiles. Profiles only.
         type: string
       settings:
@@ -2467,6 +2635,101 @@ definitions:
       warm:
         type: boolean
     type: object
+  fields.Op:
+    enum:
+    - exists
+    - not_exists
+    - is
+    - is_not
+    - contains
+    - starts_with
+    - matches
+    - eq
+    - ne
+    - gt
+    - ge
+    - lt
+    - le
+    - is_yes
+    - is_no
+    - before
+    - after
+    - within_last
+    - within_next
+    - empty
+    - count
+    type: string
+    x-enum-comments:
+      Before: time
+      Count: the number of items, compared with Condition.Cmp
+      Empty: list
+      Eq: number
+      Is: text
+      IsYes: yes/no
+      Matches: an RE2 pattern
+      WithinLast: 'Value is a span: a Go duration or a number of days ("3d")'
+    x-enum-descriptions:
+    - ""
+    - ""
+    - text
+    - ""
+    - ""
+    - ""
+    - an RE2 pattern
+    - number
+    - ""
+    - ""
+    - ""
+    - ""
+    - ""
+    - yes/no
+    - ""
+    - time
+    - ""
+    - 'Value is a span: a Go duration or a number of days ("3d")'
+    - ""
+    - list
+    - the number of items, compared with Condition.Cmp
+    x-enum-varnames:
+    - Exists
+    - NotExists
+    - Is
+    - IsNot
+    - Contains
+    - StartsWith
+    - Matches
+    - Eq
+    - Ne
+    - Gt
+    - Ge
+    - Lt
+    - Le
+    - IsYes
+    - IsNo
+    - Before
+    - After
+    - WithinLast
+    - WithinNext
+    - Empty
+    - Count
+  fields.Type:
+    enum:
+    - text
+    - number
+    - yesno
+    - time
+    - list
+    - record
+    - any
+    type: string
+    x-enum-varnames:
+    - Text
+    - Number
+    - YesNo
+    - Time
+    - List
+    - Record
+    - Any
   functions.Function:
     properties:
       description:
@@ -3192,6 +3455,9 @@ definitions:
     type: object
   gateway.HostGrantsApprove:
     properties:
+      acknowledgeUnsigned:
+        description: Confirms trust in an unsigned package that asks for control of the instance.
+        type: boolean
       digest:
         type: string
       nonce:
@@ -3356,6 +3622,9 @@ definitions:
     type: object
   gateway.HostGrantsPreviewView:
     properties:
+      acknowledgeUnsignedRequired:
+        description: True when the approval of this unsigned package must carry acknowledgeUnsigned.
+        type: boolean
       added:
         description: |-
           Added are the operations this version asks for that the installed
@@ -4111,6 +4380,11 @@ definitions:
     type: object
   localai.BrandingResponse:
     properties:
+      accent_dark:
+        type: string
+      accent_light:
+        description: The accent colours an add-on set, "" for the bundled theme.
+        type: string
       default_language:
         type: string
       favicon_url:
@@ -5437,6 +5711,12 @@ definitions:
           ConfigOnly is true when the update changes no file the upgrade must
           download: only the model config or the prompt templates.
         type: boolean
+      dismissed:
+        description: |-
+          Dismissed is true when a person chose not to track this model (see
+          Service.SetDismissed). It is set only on a model that waits for an
+          adoption, and such a model never needs a person.
+        type: boolean
       editedKeys:
         description: |-
           EditedKeys are the keys of the model config a person changed since the
@@ -5618,6 +5898,14 @@ definitions:
       loading_by:
         description: frontend ID that triggered loading
         type: string
+      memory_fit:
+        description: |-
+          MemoryFit is what the backend's memory fit decided for this replica's
+          load (the "memory_fit" object of the LoadModel result, JSON). Empty
+          when the backend sent none. Written once the replica is loaded.
+        items:
+          type: integer
+        type: array
       model_name:
         type: string
       node_id:
@@ -7796,6 +8084,32 @@ definitions:
       to:
         type: string
     type: object
+  routes.userAddonsRequest:
+    properties:
+      addons:
+        items:
+          type: string
+        type: array
+      enabled:
+        type: boolean
+    required:
+    - enabled
+    type: object
+  routes.userAddonsResponse:
+    properties:
+      allowed_addons:
+        $ref: '#/definitions/auth.AddonAllowlist'
+      message:
+        type: string
+      user_id:
+        type: string
+      warning:
+        description: |-
+          Warning says what of taking the removed add-ons away did not finish:
+          running work that was not stopped, or connectors that were not
+          switched off. The saved access stands and holds from the next call.
+        type: string
+    type: object
   schema.APIError:
     properties:
       code: {}
@@ -8370,6 +8684,13 @@ definitions:
           when it was made without asking under that connection's approval. Such a
           trigger stays within the acts the connection allows. Empty otherwise.
         type: string
+      conditions:
+        description: |-
+          Conditions are the "Only when…" tests of an event trigger, and Fields
+          the data its owner says a webhook call sends.
+        items:
+          $ref: '#/definitions/schema.ChatsCondition'
+        type: array
       cost:
         $ref: '#/definitions/schema.ChatsTriggerCost'
       daily_cap:
@@ -8384,6 +8705,10 @@ definitions:
         type: boolean
       event_type:
         type: string
+      fields:
+        items:
+          $ref: '#/definitions/schema.ChatsDataField'
+        type: array
       folder:
         type: string
       hook_path:
@@ -8438,6 +8763,12 @@ definitions:
         type: string
       schedule:
         type: string
+      setup:
+        additionalProperties:
+          type: string
+        description: Setup are the choices of the start of an add-on event, by setup
+          name.
+        type: object
       source:
         description: |-
           Source, EventType and Matches say which events an event trigger takes.
@@ -8462,6 +8793,32 @@ definitions:
       triggers:
         items:
           $ref: '#/definitions/schema.ChatsAdminTrigger'
+        type: array
+    type: object
+  schema.ChatsAdminWorkflow:
+    properties:
+      enabled:
+        type: boolean
+      id:
+        type: string
+      name:
+        type: string
+      owner:
+        type: string
+      steps:
+        items:
+          type: string
+        type: array
+      trigger_id:
+        type: string
+      updated:
+        type: string
+    type: object
+  schema.ChatsAdminWorkflowList:
+    properties:
+      workflows:
+        items:
+          $ref: '#/definitions/schema.ChatsAdminWorkflow'
         type: array
     type: object
   schema.ChatsAgent:
@@ -8532,6 +8889,10 @@ definitions:
           is the first of them. Absent for an agent that works on all your files.
         items:
           $ref: '#/definitions/schema.ChatsAgentFolder'
+        type: array
+      gives:
+        items:
+          $ref: '#/definitions/schema.ChatsAgentPort'
         type: array
       id:
         type: string
@@ -8620,6 +8981,15 @@ definitions:
         items:
           type: string
         type: array
+      takes:
+        description: |-
+          Takes and Gives are what the agent takes and gives as a step of an
+          automation, in the field format of the automations catalog. An agent
+          that gives nothing declared gives one text, answer (its last reply);
+          declared outputs are returned with the tool give_result.
+        items:
+          $ref: '#/definitions/schema.ChatsAgentPort'
+        type: array
       updated:
         type: string
     type: object
@@ -8658,6 +9028,27 @@ definitions:
       sharing:
         description: Sharing says whether you can share the agent on this server.
         type: boolean
+    type: object
+  schema.ChatsAgentAutomation:
+    properties:
+      id:
+        type: string
+      kind:
+        enum:
+        - trigger
+        - workflow
+        type: string
+      name:
+        type: string
+      trigger_id:
+        type: string
+    type: object
+  schema.ChatsAgentAutomationList:
+    properties:
+      automations:
+        items:
+          $ref: '#/definitions/schema.ChatsAgentAutomation'
+        type: array
     type: object
   schema.ChatsAgentExport:
     properties:
@@ -8939,6 +9330,36 @@ definitions:
           $ref: '#/definitions/schema.ChatsAgentNeed'
         type: array
     type: object
+  schema.ChatsAgentPort:
+    properties:
+      description:
+        additionalProperties:
+          type: string
+        type: object
+      example:
+        type: object
+      fields:
+        items:
+          $ref: '#/definitions/schema.ChatsAgentPort'
+        type: array
+      items:
+        type: string
+      label:
+        additionalProperties:
+          type: string
+        type: object
+      path:
+        type: string
+      type:
+        enum:
+        - text
+        - number
+        - yesno
+        - time
+        - list
+        - record
+        type: string
+    type: object
   schema.ChatsAgentProjectRef:
     properties:
       id:
@@ -9180,6 +9601,10 @@ definitions:
         items:
           $ref: '#/definitions/schema.ChatsAgentFolderWrite'
         type: array
+      gives:
+        items:
+          $ref: '#/definitions/schema.ChatsAgentPort'
+        type: array
       instructions:
         type: string
       mcp_servers:
@@ -9255,6 +9680,92 @@ definitions:
         items:
           type: string
         type: array
+      takes:
+        description: |-
+          Takes and Gives are the inputs and outputs of the agent as a step of an
+          automation (see ChatsAgent): at most 32 each, names without dots, types
+          text, number, yesno, time, list or record. A write without them keeps
+          the stored ones; an empty list clears them.
+        items:
+          $ref: '#/definitions/schema.ChatsAgentPort'
+        type: array
+    type: object
+  schema.ChatsApproval:
+    properties:
+      answer:
+        description: 'Answer is set in the answer to approve or reject: approved,
+          rejected.'
+        type: string
+      can_answer:
+        description: CanAnswer is false for a person who sees the project read-only.
+        type: boolean
+      can_edit:
+        description: |-
+          CanEdit lets the approver change the inputs (or the arguments of the
+          call) before approving.
+        type: boolean
+      created:
+        type: string
+      expires:
+        type: string
+      id:
+        type: string
+      inputs:
+        description: |-
+          Inputs are the inputs of the step, or the arguments of the call. They
+          are absent when the run keeps no details.
+        type: object
+      item:
+        type: integer
+      kind:
+        enum:
+        - step
+        - agent_call
+        type: string
+      message:
+        description: Message is the message of the step's ask settings.
+        type: string
+      owner_name:
+        description: |-
+          OwnerName is the name of the owner, for a request of a project that is
+          shared with you.
+        type: string
+      run_id:
+        type: string
+      step_id:
+        type: string
+      step_title:
+        type: string
+      tool:
+        description: Tool is the tool an agent wants to call (kind agent_call).
+        type: string
+      who:
+        description: 'Who is who the step asks: owner, project.'
+        items:
+          type: string
+        type: array
+      workflow_id:
+        type: string
+      workflow_name:
+        type: string
+    type: object
+  schema.ChatsApprovalAnswer:
+    properties:
+      edited:
+        additionalProperties: {}
+        type: object
+    type: object
+  schema.ChatsApprovalList:
+    properties:
+      approvals:
+        items:
+          $ref: '#/definitions/schema.ChatsApproval'
+        type: array
+      approvals_off:
+        description: |-
+          ApprovalsOff says that the approvals are off on this server, so new
+          runs ask nobody.
+        type: boolean
     type: object
   schema.ChatsAttachment:
     properties:
@@ -9277,6 +9788,266 @@ definitions:
       version:
         description: Version is the version of the file that the message carried.
         type: integer
+    type: object
+  schema.ChatsAutomation:
+    properties:
+      acts:
+        description: |-
+          Acts are the action classes that a run with nobody present may use:
+          act.files, act.addons, act.addons:<id>, act.send, act.spend. A run
+          without any only reads.
+        items:
+          type: string
+        type: array
+      acts_held:
+        description: |-
+          ActsHeld are the act.* names that apply to a run now: Acts within the
+          grants of the agent, plus act.files when the plan names a file it writes.
+          ReadOnly is true when a run can only read, and ReadOnlyWhy says why:
+          declared (the proposal said so), binding (a connection in read only mode
+          made it), no_acts (it holds none) or agent (its agent holds none of them).
+        items:
+          type: string
+        type: array
+      agent_id:
+        type: string
+      binding:
+        description: |-
+          Binding is the ID of the messaging connection that a trigger belongs to
+          when it was made without asking under that connection's approval. Such a
+          trigger stays within the acts the connection allows. Empty otherwise.
+        type: string
+      conditions:
+        description: |-
+          Conditions are the "Only when…" tests of an event trigger, and Fields
+          the data its owner says a webhook call sends.
+        items:
+          $ref: '#/definitions/schema.ChatsCondition'
+        type: array
+      cost:
+        $ref: '#/definitions/schema.ChatsTriggerCost'
+      daily_cap:
+        type: integer
+      delivery:
+        allOf:
+        - $ref: '#/definitions/schema.ChatsTriggerDelivery'
+        description: Delivery says where the answer of each run goes.
+      does:
+        enum:
+        - ask
+        - remind
+        type: string
+      effective_run_limit:
+        type: string
+      enabled:
+        type: boolean
+      event_type:
+        type: string
+      fields:
+        items:
+          $ref: '#/definitions/schema.ChatsDataField'
+        type: array
+      folder:
+        type: string
+      hook_path:
+        type: string
+      id:
+        type: string
+      kind:
+        type: string
+      last_done:
+        type: string
+      last_run:
+        allOf:
+        - $ref: '#/definitions/schema.ChatsTriggerRun'
+        description: |-
+          LastRun is the newest run, if any, and LastDone the end of the newest
+          run that finished without an error.
+      matches:
+        items:
+          type: string
+        type: array
+      min_gap_seconds:
+        description: MinGapSeconds is the shortest time between two runs of a file
+          trigger.
+        type: integer
+      model:
+        type: string
+      name:
+        type: string
+      next_run:
+        type: string
+      plan:
+        allOf:
+        - $ref: '#/definitions/schema.ChatsTriggerPlan'
+        description: |-
+          Plan says what a run reads and writes and which Home widget shows the
+          file it writes; Cost what a run costs.
+      prompt:
+        type: string
+      quiet_seconds:
+        type: integer
+      read_only:
+        type: boolean
+      read_only_why:
+        type: string
+      run_limit:
+        description: |-
+          RunLimit is the longest one run may take, as a duration such as 30m;
+          empty means the administrator's run limit. EffectiveRunLimit is what
+          applies now: the least of RunLimit and the administrator's limit.
+        type: string
+      schedule:
+        type: string
+      setup:
+        additionalProperties:
+          type: string
+        description: Setup are the choices of the start of an add-on event, by setup
+          name.
+        type: object
+      source:
+        description: |-
+          Source, EventType and Matches say which events an event trigger takes.
+          HookPath is the path of its hook; add the address of the server.
+        type: string
+      source_chat_id:
+        type: string
+      start:
+        enum:
+        - schedule
+        - file
+        - webhook
+        - watch
+        - event
+        type: string
+      status:
+        enum:
+        - "on"
+        - paused
+        - needs_attention
+        type: string
+      summary:
+        description: |-
+          Summary says when it runs in plain words. NextRun is set for a schedule
+          trigger that is on.
+        type: string
+      time_zone:
+        type: string
+      watch:
+        allOf:
+        - $ref: '#/definitions/schema.ChatsWatchRule'
+        description: Watch is the reminder rule of a watch; absent on any other trigger.
+    type: object
+  schema.ChatsAutomationCatalog:
+    properties:
+      actions:
+        items:
+          $ref: '#/definitions/schema.ChatsCatalogAction'
+        type: array
+      agents:
+        items:
+          $ref: '#/definitions/schema.ChatsCatalogAgent'
+        type: array
+      limits:
+        allOf:
+        - $ref: '#/definitions/schema.ChatsAutomationLimits'
+        description: |-
+          Limits are the bounds the server checks on the steps of a workflow,
+          so an editor offers no value it refuses.
+      starts:
+        items:
+          $ref: '#/definitions/schema.ChatsCatalogStart'
+        type: array
+    type: object
+  schema.ChatsAutomationFile:
+    properties:
+      format:
+        enum:
+        - localai.automation/1
+        type: string
+      name:
+        type: string
+      needs:
+        $ref: '#/definitions/schema.ChatsAutomationFileNeeds'
+      start:
+        allOf:
+        - $ref: '#/definitions/schema.ChatsTriggerWrite'
+        description: |-
+          Start is the trigger of the automation; absent for a workflow that
+          only runs by hand. Its agent_id is the name of an agent.
+      workflow:
+        allOf:
+        - $ref: '#/definitions/schema.ChatsWorkflowWrite'
+        description: |-
+          Workflow is the steps of an automation with more than one; the agent of
+          an agent step is the name of an agent.
+    type: object
+  schema.ChatsAutomationFileNeeds:
+    properties:
+      addons:
+        items:
+          type: string
+        type: array
+      agents:
+        items:
+          type: string
+        type: array
+    type: object
+  schema.ChatsAutomationImport:
+    properties:
+      file:
+        $ref: '#/definitions/schema.ChatsAutomationFile'
+      setup:
+        additionalProperties:
+          type: string
+        description: |-
+          Setup are the choices the start of a watched add-on event needs on this
+          server, such as one of your connections: the file has none.
+        type: object
+    type: object
+  schema.ChatsAutomationImported:
+    properties:
+      missing_addons:
+        items:
+          type: string
+        type: array
+      missing_agents:
+        description: |-
+          MissingAgents and MissingAddons are what the file needs and this
+          account does not have.
+        items:
+          type: string
+        type: array
+      problems:
+        items:
+          $ref: '#/definitions/schema.ChatsWorkflowProblem'
+        type: array
+      trigger_id:
+        type: string
+      workflow_id:
+        type: string
+    type: object
+  schema.ChatsAutomationLimits:
+    properties:
+      each_cap:
+        description: EachCap is the most items a step runs for, once for each item.
+        type: integer
+      max_retries:
+        description: MaxRetries is the most times a failed step is tried again.
+        type: integer
+    type: object
+  schema.ChatsAutomationList:
+    properties:
+      approvals_off:
+        description: |-
+          ApprovalsOff says that an administrator turned the approvals of the
+          automations off on this server: steps that would ask run without
+          asking.
+        type: boolean
+      automations:
+        items:
+          $ref: '#/definitions/schema.ChatsAutomation'
+        type: array
     type: object
   schema.ChatsBrowserImport:
     properties:
@@ -9509,6 +10280,166 @@ definitions:
           $ref: '#/definitions/schema.ChatsBuiltinTool'
         type: array
     type: object
+  schema.ChatsCatalogAction:
+    properties:
+      addon:
+        type: string
+      addon_title:
+        type: string
+      approval:
+        type: string
+      description:
+        type: string
+      effects:
+        description: |-
+          Effects are what the tool declares it does: sends, deletes, changes,
+          reads_outside or reads_own. A tool that acts and declares none counts
+          as one that may send or delete, and as one that reads outside content.
+        items:
+          type: string
+        type: array
+      idempotent:
+        description: |-
+          Idempotent says that the add-on acts once for one step, however often
+          the step is tried.
+        type: boolean
+      inputs:
+        items:
+          $ref: '#/definitions/schema.ChatsCatalogField'
+        type: array
+      kind:
+        type: string
+      name:
+        type: string
+      output:
+        description: |-
+          Output are the fields of the result of a call, when the tool declares
+          them.
+        items:
+          $ref: '#/definitions/schema.ChatsCatalogField'
+        type: array
+    type: object
+  schema.ChatsCatalogAgent:
+    properties:
+      addons:
+        description: |-
+          Addons are the add-ons whose tools the agent may use. With the tools of
+          Actions they tell what an agent step can read, such as content that
+          other people write.
+        items:
+          type: string
+        type: array
+      description:
+        type: string
+      gives:
+        items:
+          $ref: '#/definitions/schema.ChatsCatalogField'
+        type: array
+      id:
+        type: string
+      name:
+        type: string
+      takes:
+        items:
+          $ref: '#/definitions/schema.ChatsCatalogField'
+        type: array
+    type: object
+  schema.ChatsCatalogChoice:
+    properties:
+      id:
+        type: string
+      label:
+        type: string
+    type: object
+  schema.ChatsCatalogField:
+    properties:
+      description:
+        type: string
+      example:
+        type: object
+      fields:
+        items:
+          $ref: '#/definitions/schema.ChatsCatalogField'
+        type: array
+      items:
+        description: Items is the type of the values of a list.
+        type: string
+      label:
+        type: string
+      path:
+        type: string
+      required:
+        type: boolean
+      type:
+        type: string
+    type: object
+  schema.ChatsCatalogSetup:
+    properties:
+      choices:
+        items:
+          $ref: '#/definitions/schema.ChatsCatalogChoice'
+        type: array
+      description:
+        type: string
+      from:
+        type: string
+      label:
+        type: string
+      name:
+        type: string
+      optional:
+        type: boolean
+      type:
+        type: string
+    type: object
+  schema.ChatsCatalogStart:
+    properties:
+      addon:
+        type: string
+      addon_title:
+        type: string
+      builtin:
+        type: boolean
+      describes:
+        description: |-
+          Describes says that more fields or setup values come from
+          POST /api/chats/automations/catalog/describe.
+        type: boolean
+      detect:
+        description: |-
+          Detect is emit (the add-on reports its own changes) or watch (the
+          host polls the add-on).
+        type: string
+      fields:
+        items:
+          $ref: '#/definitions/schema.ChatsCatalogField'
+        type: array
+      fields_version:
+        type: integer
+      icon:
+        description: Icon names an icon of the UI kit.
+        type: string
+      kind:
+        type: string
+      label:
+        description: Label is the name of the event in the language of the request.
+        type: string
+      lifecycle:
+        type: string
+      min_interval_seconds:
+        type: integer
+      setup:
+        items:
+          $ref: '#/definitions/schema.ChatsCatalogSetup'
+        type: array
+      type:
+        description: Type is the event type, such as <add-on>.message.received.
+        type: string
+      watchable:
+        description: Watchable says that a watch (reminders for the items) can take
+          it.
+        type: boolean
+    type: object
   schema.ChatsChatFile:
     properties:
       at:
@@ -9638,6 +10569,37 @@ definitions:
         type: integer
       total_chats:
         type: integer
+    type: object
+  schema.ChatsCondition:
+    properties:
+      cmp:
+        allOf:
+        - $ref: '#/definitions/fields.Op'
+        description: Cmp is the number operator that Count uses.
+      every:
+        description: |-
+          Every makes an item operator on a list hold only when every item
+          matches (and the list is not empty). The default is any item.
+        type: boolean
+      ignore_case:
+        description: IgnoreCase applies to the text operators.
+        type: boolean
+      items:
+        allOf:
+        - $ref: '#/definitions/fields.Type'
+        description: 'Items is the type of the items of a list; empty: from each item.'
+      op:
+        $ref: '#/definitions/fields.Op'
+      path:
+        type: string
+      type:
+        allOf:
+        - $ref: '#/definitions/fields.Type'
+        description: |-
+          Type is the declared type of the field. Empty: the type comes from the
+          JSON value (a path that no declaration names).
+      value:
+        type: string
     type: object
   schema.ChatsConnection:
     properties:
@@ -11193,6 +12155,15 @@ definitions:
           message otherwise.
         type: string
     type: object
+  schema.ChatsDataField:
+    properties:
+      path:
+        type: string
+      required:
+        type: boolean
+      type:
+        type: string
+    type: object
   schema.ChatsDock:
     properties:
       active:
@@ -11522,6 +12493,30 @@ definitions:
         allOf:
         - $ref: '#/definitions/schema.ChatsUsage'
         description: 'Usage is set on usage events: what one model request used.'
+    type: object
+  schema.ChatsEventDescribe:
+    properties:
+      choices:
+        additionalProperties:
+          items:
+            $ref: '#/definitions/schema.ChatsCatalogChoice'
+          type: array
+        type: object
+      fields:
+        items:
+          $ref: '#/definitions/schema.ChatsCatalogField'
+        type: array
+    type: object
+  schema.ChatsEventDescribeRequest:
+    properties:
+      addon:
+        type: string
+      setup:
+        additionalProperties:
+          type: string
+        type: object
+      type:
+        type: string
     type: object
   schema.ChatsExecutionStatus:
     properties:
@@ -13081,6 +14076,24 @@ definitions:
         items:
           $ref: '#/definitions/schema.ChatsProjectTrigger'
         type: array
+      workflows:
+        description: |-
+          Workflows are the automations with steps that belong to the project:
+          its members may answer their approvals.
+        items:
+          $ref: '#/definitions/schema.ChatsProjectWorkflow'
+        type: array
+    type: object
+  schema.ChatsProjectWorkflow:
+    properties:
+      enabled:
+        type: boolean
+      id:
+        type: string
+      name:
+        type: string
+      trigger_id:
+        type: string
     type: object
   schema.ChatsProjectWrite:
     properties:
@@ -13435,6 +14448,10 @@ definitions:
           CPUs, MemoryMiB and DiskMiB are the limits of one sandbox of the
           profile, before the administrator's quota.
         type: integer
+      custom:
+        description: Custom is true for a profile an administrator added with its
+          own image.
+        type: boolean
       description:
         type: string
       disk_mib:
@@ -13539,6 +14556,11 @@ definitions:
     properties:
       addon:
         type: string
+      custom_supported:
+        description: |-
+          CustomSupported is true when the add-on takes custom profiles. They are
+          the owner host setting sandbox_custom_profiles.
+        type: boolean
       profiles:
         items:
           $ref: '#/definitions/schema.ChatsSandboxProfile'
@@ -14302,6 +15324,11 @@ definitions:
           Totals counts everything in the Trash, also what a long list leaves out.
           It is what "empty the Trash" removes.
     type: object
+  schema.ChatsTrashCount:
+    properties:
+      count:
+        type: integer
+    type: object
   schema.ChatsTrashEntry:
     properties:
       at:
@@ -14314,6 +15341,28 @@ definitions:
         type: integer
       folders:
         type: integer
+      paths:
+        items:
+          type: string
+        type: array
+      rev:
+        type: integer
+      title:
+        type: string
+    type: object
+  schema.ChatsTrashPage:
+    properties:
+      entries:
+        items:
+          $ref: '#/definitions/schema.ChatsTrashPageEntry'
+        type: array
+      next_cursor:
+        type: integer
+    type: object
+  schema.ChatsTrashPageEntry:
+    properties:
+      at:
+        type: string
       paths:
         items:
           type: string
@@ -14360,6 +15409,13 @@ definitions:
           when it was made without asking under that connection's approval. Such a
           trigger stays within the acts the connection allows. Empty otherwise.
         type: string
+      conditions:
+        description: |-
+          Conditions are the "Only when…" tests of an event trigger, and Fields
+          the data its owner says a webhook call sends.
+        items:
+          $ref: '#/definitions/schema.ChatsCondition'
+        type: array
       cost:
         $ref: '#/definitions/schema.ChatsTriggerCost'
       daily_cap:
@@ -14374,6 +15430,10 @@ definitions:
         type: boolean
       event_type:
         type: string
+      fields:
+        items:
+          $ref: '#/definitions/schema.ChatsDataField'
+        type: array
       folder:
         type: string
       hook_path:
@@ -14426,6 +15486,12 @@ definitions:
         type: string
       schedule:
         type: string
+      setup:
+        additionalProperties:
+          type: string
+        description: Setup are the choices of the start of an add-on event, by setup
+          name.
+        type: object
       source:
         description: |-
           Source, EventType and Matches say which events an event trigger takes.
@@ -14536,6 +15602,13 @@ definitions:
           when it was made without asking under that connection's approval. Such a
           trigger stays within the acts the connection allows. Empty otherwise.
         type: string
+      conditions:
+        description: |-
+          Conditions are the "Only when…" tests of an event trigger, and Fields
+          the data its owner says a webhook call sends.
+        items:
+          $ref: '#/definitions/schema.ChatsCondition'
+        type: array
       cost:
         $ref: '#/definitions/schema.ChatsTriggerCost'
       daily_cap:
@@ -14550,6 +15623,10 @@ definitions:
         type: boolean
       event_type:
         type: string
+      fields:
+        items:
+          $ref: '#/definitions/schema.ChatsDataField'
+        type: array
       folder:
         type: string
       hook_path:
@@ -14604,6 +15681,12 @@ definitions:
         type: string
       secret:
         type: string
+      setup:
+        additionalProperties:
+          type: string
+        description: Setup are the choices of the start of an add-on event, by setup
+          name.
+        type: object
       source:
         description: |-
           Source, EventType and Matches say which events an event trigger takes.
@@ -14809,7 +15892,27 @@ definitions:
           $ref: '#/definitions/schema.ChatsTriggerRun'
         type: array
     type: object
+  schema.ChatsTriggerSample:
+    properties:
+      at:
+        type: string
+      data:
+        type: object
+      state:
+        enum:
+        - none
+        - waiting
+        - received
+        type: string
+      until:
+        type: string
+    type: object
   schema.ChatsTriggerSecret:
+    properties:
+      secret:
+        type: string
+    type: object
+  schema.ChatsTriggerSecretWrite:
     properties:
       secret:
         type: string
@@ -14829,6 +15932,25 @@ definitions:
           AgentID is optional. Model is needed when neither the agent nor the source
           chat names one.
         type: string
+      clear:
+        description: |-
+          Clear names the fields that a replace empties, which an empty value
+          would keep: reads, writes and widget of the plan, and min_gap_seconds.
+        items:
+          enum:
+          - reads
+          - writes
+          - widget
+          - min_gap_seconds
+          type: string
+        type: array
+      conditions:
+        description: |-
+          Conditions (at most 16) and Fields are for an event trigger. Left out
+          on an update, the trigger keeps them; an empty list removes them.
+        items:
+          $ref: '#/definitions/schema.ChatsCondition'
+        type: array
       daily_cap:
         type: integer
       delivery:
@@ -14847,6 +15969,10 @@ definitions:
         type: integer
       event_type:
         type: string
+      fields:
+        items:
+          $ref: '#/definitions/schema.ChatsDataField'
+        type: array
       folder:
         type: string
       kind:
@@ -14880,12 +16006,25 @@ definitions:
         type: string
       schedule:
         type: string
+      secret:
+        description: |-
+          Secret is a secret from the sender, 16 to 255 printable characters, for
+          a new event trigger. Left out, the server makes one. An update ignores
+          it: use the secret route.
+        type: string
+      setup:
+        additionalProperties:
+          type: string
+        description: |-
+          Setup are the choices of a start of an add-on event, by the setup name
+          the catalog gives (such as a connection or a folder). Left out on an
+          update that keeps the event, the trigger keeps them.
+        type: object
       source:
         description: |-
           Source, EventType and Matches are for an event trigger: the sender name
-          (required), the event type (empty takes any), and up to 8 "field=value"
-          matches on the JSON payload. The secret is made by the server; a secret
-          in the body is ignored.
+          (required; "webhook" takes any call to the hook), the event type (empty
+          takes any), and up to 8 "field=value" matches on the JSON payload.
         type: string
       source_chat_id:
         type: string
@@ -15242,6 +16381,401 @@ definitions:
       values:
         additionalProperties: {}
         type: object
+    type: object
+  schema.ChatsWorkflow:
+    properties:
+      acts:
+        items:
+          type: string
+        type: array
+      approvals_off:
+        description: |-
+          ApprovalsOff says that an administrator turned the approvals off on
+          this server: a step whose approval is "skipped" runs without asking,
+          and its run's events say so.
+        type: boolean
+      created:
+        type: string
+      description:
+        type: string
+      enabled:
+        description: |-
+          Enabled says that its start trigger starts it. A run by hand works
+          while it is off.
+        type: boolean
+      id:
+        type: string
+      keep_details_seconds:
+        description: |-
+          KeepDetailsSeconds is how long the inputs and outputs of a run are
+          kept: 0, 86400, 604800 or 2592000.
+        type: integer
+      limits:
+        $ref: '#/definitions/schema.ChatsWorkflowLimits'
+      links:
+        items:
+          $ref: '#/definitions/schema.ChatsWorkflowLink'
+        type: array
+      name:
+        type: string
+      problems:
+        items:
+          $ref: '#/definitions/schema.ChatsWorkflowProblem'
+        type: array
+      project_id:
+        description: |-
+          ProjectID is one of your projects. A step whose ask.who holds
+          "project" asks everyone with write access to it.
+        type: string
+      steps:
+        items:
+          $ref: '#/definitions/schema.ChatsWorkflowStep'
+        type: array
+      trigger_id:
+        description: 'TriggerID is the trigger that starts the workflow; empty: by
+          hand only.'
+        type: string
+      updated:
+        type: string
+      version:
+        description: |-
+          Version goes up with every save; a run keeps the version it started
+          with. Send it back with a change: a change to an older version is 409.
+        type: integer
+    type: object
+  schema.ChatsWorkflowAsk:
+    properties:
+      can_edit:
+        type: boolean
+      if_no_answer:
+        enum:
+        - skip
+        - stop
+        type: string
+      message:
+        type: string
+      on_reject_output:
+        type: string
+      wait_seconds:
+        type: integer
+      who:
+        items:
+          enum:
+          - owner
+          - project
+          type: string
+        type: array
+    type: object
+  schema.ChatsWorkflowCheck:
+    properties:
+      acts:
+        items:
+          type: string
+        type: array
+      description:
+        type: string
+      id:
+        type: string
+      keep_details_seconds:
+        type: integer
+      limits:
+        $ref: '#/definitions/schema.ChatsWorkflowLimits'
+      links:
+        items:
+          $ref: '#/definitions/schema.ChatsWorkflowLink'
+        type: array
+      name:
+        type: string
+      project_id:
+        type: string
+      steps:
+        items:
+          $ref: '#/definitions/schema.ChatsWorkflowStep'
+        type: array
+      trigger_id:
+        type: string
+      version:
+        description: Version is the version you read; 0 when you create.
+        type: integer
+    type: object
+  schema.ChatsWorkflowEach:
+    properties:
+      cap:
+        type: integer
+      field:
+        type: string
+      on_fail:
+        enum:
+        - continue
+        - stop
+        type: string
+      parallel:
+        type: integer
+    type: object
+  schema.ChatsWorkflowLimits:
+    properties:
+      max_parallel:
+        type: integer
+      max_steps_per_run:
+        type: integer
+      run_timeout_seconds:
+        type: integer
+    type: object
+  schema.ChatsWorkflowLink:
+    properties:
+      field:
+        type: string
+      from:
+        type: string
+      input:
+        type: string
+      to:
+        type: string
+    type: object
+  schema.ChatsWorkflowList:
+    properties:
+      approvals_off:
+        description: ApprovalsOff says that the approvals are off on this server.
+        type: boolean
+      workflows:
+        items:
+          $ref: '#/definitions/schema.ChatsWorkflow'
+        type: array
+    type: object
+  schema.ChatsWorkflowProblem:
+    properties:
+      code:
+        type: string
+      fatal:
+        type: boolean
+      field:
+        type: string
+      link:
+        type: integer
+      message:
+        type: string
+      step:
+        type: string
+    type: object
+  schema.ChatsWorkflowProblems:
+    properties:
+      error:
+        $ref: '#/definitions/schema.APIError'
+      problems:
+        items:
+          $ref: '#/definitions/schema.ChatsWorkflowProblem'
+        type: array
+    type: object
+  schema.ChatsWorkflowRetry:
+    properties:
+      attempts:
+        type: integer
+      backoff_seconds:
+        type: integer
+    type: object
+  schema.ChatsWorkflowRun:
+    properties:
+      by_hand:
+        description: ByHand is true for a run that a person started.
+        type: boolean
+      created:
+        type: string
+      ended:
+        type: string
+      error:
+        type: string
+      id:
+        type: string
+      input:
+        description: Input is the received data, while the run keeps its details.
+        type: object
+      started:
+        type: string
+      status:
+        enum:
+        - queued
+        - running
+        - waiting
+        - done
+        - failed
+        - skipped
+        - stopped
+        type: string
+      trigger_run_id:
+        type: string
+      version:
+        type: integer
+      workflow_id:
+        type: string
+    type: object
+  schema.ChatsWorkflowRunDetail:
+    properties:
+      run:
+        $ref: '#/definitions/schema.ChatsWorkflowRun'
+      steps:
+        items:
+          $ref: '#/definitions/schema.ChatsWorkflowStepRun'
+        type: array
+    type: object
+  schema.ChatsWorkflowRunEvent:
+    properties:
+      data:
+        type: object
+      seq:
+        type: integer
+      step_id:
+        type: string
+      ts:
+        type: string
+      type:
+        type: string
+    type: object
+  schema.ChatsWorkflowRunList:
+    properties:
+      runs:
+        items:
+          $ref: '#/definitions/schema.ChatsWorkflowRun'
+        type: array
+    type: object
+  schema.ChatsWorkflowRunRequest:
+    properties:
+      input:
+        additionalProperties: {}
+        description: 'Input is the received data of the run: a JSON object.'
+        type: object
+    type: object
+  schema.ChatsWorkflowSaved:
+    properties:
+      workflow:
+        $ref: '#/definitions/schema.ChatsWorkflow'
+    type: object
+  schema.ChatsWorkflowStep:
+    properties:
+      approval:
+        description: |-
+          Approval is read only: asks (the owner turned the approval of the
+          step on: it asks a person before it runs; an agent step, before each
+          call that does not only read), skipped (its approval is on, but the
+          approvals are off on this server) or none. Approvals are opt-in.
+        enum:
+        - asks
+        - skipped
+        - none
+        type: string
+      ask:
+        $ref: '#/definitions/schema.ChatsWorkflowAsk'
+      config:
+        type: object
+      config_version:
+        type: integer
+      each:
+        $ref: '#/definitions/schema.ChatsWorkflowEach'
+      id:
+        type: string
+      kind:
+        enum:
+        - start
+        - agent
+        - addon
+        - paths
+        - inbox
+        - send
+        type: string
+      retry:
+        $ref: '#/definitions/schema.ChatsWorkflowRetry'
+      risky:
+        description: |-
+          Risky is read only: the step can send or delete. It does not ask
+          unless its approval is on; the editor warns when it also reads
+          outside content.
+        type: boolean
+      time_limit_seconds:
+        type: integer
+      title:
+        type: string
+      x:
+        type: number
+      "y":
+        type: number
+    type: object
+  schema.ChatsWorkflowStepRun:
+    properties:
+      attempt:
+        type: integer
+      chat_id:
+        description: ChatID is the chat of an agent step.
+        type: string
+      ended:
+        type: string
+      error:
+        type: string
+      input:
+        type: object
+      item:
+        type: integer
+      items:
+        type: integer
+      output:
+        type: object
+      skip:
+        items:
+          type: string
+        type: array
+      started:
+        type: string
+      status:
+        type: string
+      step_id:
+        type: string
+    type: object
+  schema.ChatsWorkflowStepTest:
+    properties:
+      outputs:
+        additionalProperties: {}
+        type: object
+      skip:
+        items:
+          type: string
+        type: array
+    type: object
+  schema.ChatsWorkflowStepTestRequest:
+    properties:
+      inputs:
+        additionalProperties: {}
+        description: |-
+          Inputs are the inputs of the step by name. Without them the step gets
+          the inputs of its last run, or the examples of its fields.
+        type: object
+    type: object
+  schema.ChatsWorkflowWrite:
+    properties:
+      acts:
+        items:
+          type: string
+        type: array
+      description:
+        type: string
+      keep_details_seconds:
+        type: integer
+      limits:
+        $ref: '#/definitions/schema.ChatsWorkflowLimits'
+      links:
+        items:
+          $ref: '#/definitions/schema.ChatsWorkflowLink'
+        type: array
+      name:
+        type: string
+      project_id:
+        type: string
+      steps:
+        items:
+          $ref: '#/definitions/schema.ChatsWorkflowStep'
+        type: array
+      trigger_id:
+        type: string
+      version:
+        description: Version is the version you read; 0 when you create.
+        type: integer
     type: object
   schema.Choice:
     properties:
@@ -16495,6 +18029,104 @@ definitions:
         description: true if logprobs should be returned
         type: boolean
     type: object
+  schema.MemoryFit:
+    properties:
+      auto_layers:
+        description: |-
+          AutoLayers is true when gpu_layers was left unset, so the fit chose
+          the layer placement.
+        type: boolean
+      context_requested:
+        type: integer
+      context_size:
+        description: |-
+          ContextSize is the context of the loaded model, ContextRequested the
+          one LocalAI asked for (0: the model's own).
+        type: integer
+      devices:
+        description: Devices lists the GPUs in order.
+        items:
+          $ref: '#/definitions/schema.MemoryFitDevice'
+        type: array
+      expert_host_layers:
+        description: |-
+          ExpertHostLayers is the number of GPU layers whose FFN or MoE expert
+          weights stay in host memory.
+        type: integer
+      fit_stream:
+        description: FitStream is "off", "auto" or "on".
+        type: string
+      gpu_layers:
+        description: |-
+          GPULayers of TotalLayers layers are on the GPUs. As in llama.cpp's
+          log, the output layer counts as one layer.
+        type: integer
+      host_weights_mib:
+        description: |-
+          HostWeightsMiB is what the load needs in host memory (weights,
+          context and compute buffers); RAMAvailMiB is the RAM available to the
+          backend (the smaller of MemAvailable and its cgroup's headroom). -1 or
+          absent: not measured or unknown.
+        type: integer
+      load_mode:
+        description: LoadMode, Repack and NoHost say how the weights were loaded.
+        type: string
+      moe_cache_auto:
+        type: boolean
+      moe_cache_host_mib:
+        description: |-
+          MoECacheHostMiB is the host tier of the MoE cache, in MiB: the routed
+          experts stay in the model file and are read into this much pinned RAM
+          as needed. Absent when off. NUbatch is the prompt ubatch fit_stream set
+          for it; absent when unchanged.
+        type: integer
+      moe_cache_mib:
+        description: |-
+          MoECacheMiB is the GPU cache for MoE experts in host memory, in MiB;
+          MoECacheAuto is true when fit_stream sized it.
+        type: integer
+      n_ubatch:
+        type: integer
+      no_host:
+        type: boolean
+      ram_avail_mib:
+        type: integer
+      reason:
+        description: |-
+          Reason is llama.cpp's message when the fit gave up, for example
+          "n_gpu_layers already set by user to 999, abort".
+        type: string
+      repack:
+        type: boolean
+      status:
+        description: |-
+          Status is "off" (the fit is disabled), "unchanged" (everything fits
+          as requested), "adjusted" (the fit moved layers or experts to host
+          memory, or reduced the context), "failed" (the fit gave up and the
+          load used the given values; Reason says why) or "error".
+        type: string
+      stream_reasons:
+        description: StreamReasons says why fit_stream changed what it changed.
+        items:
+          type: string
+        type: array
+      streaming:
+        description: |-
+          Streaming is true when the host weights do not fit in RAM and are
+          read on demand from the mapped model file.
+        type: boolean
+      total_layers:
+        type: integer
+    type: object
+  schema.MemoryFitDevice:
+    properties:
+      expert_host_layers:
+        type: integer
+      layers:
+        type: integer
+      name:
+        type: string
+    type: object
   schema.Message:
     properties:
       content:
@@ -16643,6 +18275,36 @@ definitions:
         type: array
       object:
         type: string
+    type: object
+  schema.ModelDismissRequest:
+    properties:
+      dismissed:
+        description: Dismissed is true to leave them untracked and false to restore
+          them.
+        type: boolean
+      names:
+        description: Names are the installed models to leave untracked, or to track
+          again.
+        items:
+          type: string
+        type: array
+    type: object
+  schema.ModelDismissResponse:
+    properties:
+      changed:
+        description: Changed are the models whose flag is now as asked.
+        items:
+          type: string
+        type: array
+      dismissed:
+        type: boolean
+      skipped:
+        description: |-
+          Skipped are the models that cannot be dismissed (they record a gallery
+          origin, or are not installed) or that were not dismissed to restore.
+        items:
+          type: string
+        type: array
     type: object
   schema.ModelHoldRequest:
     properties:
@@ -18429,6 +20091,12 @@ definitions:
         type: string
       id:
         type: string
+      memory_fit:
+        allOf:
+        - $ref: '#/definitions/schema.MemoryFit'
+        description: |-
+          MemoryFit is what the backend's memory fit decided when it loaded the
+          model (llama.cpp only). Absent when the backend sent none.
       process:
         allOf:
         - $ref: '#/definitions/schema.SysInfoProcess'
@@ -18552,7 +20220,52 @@ definitions:
           type: number
         type: object
     type: object
+  schema.SystemOneQuestion:
+    properties:
+      criteria:
+        items:
+          type: integer
+        type: array
+      instr:
+        type: string
+      instructions:
+        items:
+          type: integer
+        type: array
+      type:
+        type: string
+    type: object
   schema.SystemOneRequest:
+    properties:
+      images:
+        description: |-
+          Images holds PNG/JPEG data URLs validated by the shared decision contract. RawMessage
+          distinguishes absence from explicit null and an empty array. Unsupported
+          image input must be rejected, never silently discarded.
+        items:
+          type: integer
+        type: array
+      max_width:
+        description: MaxWidth is the maximum span width in tokens. Default 12.
+        type: integer
+      model:
+        description: Model names the NER model to use. Optional.
+        type: string
+      questions:
+        additionalProperties:
+          $ref: '#/definitions/schema.SystemOneQuestion'
+        description: Questions maps question IDs to their definitions.
+        type: object
+      state:
+        description: |-
+          State is the text (or any JSON value) to extract from. A non-string
+          value is rendered to its JSON representation before NER.
+        items:
+          type: integer
+        type: array
+      threshold:
+        description: Threshold is the minimum entity confidence (0–1). Default 0.5.
+        type: number
     type: object
   schema.SystemOneResponse:
     properties:
@@ -20285,6 +21998,7 @@ paths:
         the fallback; title and description never change. An add-on that declares
         a setup text (what the person needs before it works) has setup, setups by
         language and, with a language, localizedSetup.
+        When someone shared a resource with the caller in an installed, enabled addon the caller may not use, blockedShares says how many resources, in which addon, and the display names of their owners; it names no resource and never calls the addon.
       parameters:
       - description: Language tag to resolve the text for, such as it or pt-BR. Wins
           over Accept-Language. An unknown language gives the English text.
@@ -21276,7 +22990,7 @@ paths:
         409 approval_stale, a changed document 409 revision_conflict, an expired or
         reused nonce 409 approval_stale. A required operation that is neither held
         nor approved is refused (approval_required) and one that a deny rule blocks
-        is 403 blocked_by_policy; nothing is written then. For action upgrade, expectedDigest
+        is 403 blocked_by_policy; nothing is written then. An unsigned package (a local file, or one from a library that requires no signature) that asks for a privileged operation or a credential host also needs approve.acknowledgeUnsigned, or the answer is 403 unsigned_not_acknowledged. For action upgrade, expectedDigest
         and candidateDigest pin the upgrade as in the plain upgrade. The plain dispatch
         install carries no approval. Repeating the operationId with the same request
         returns the recorded operation. After outcome_unknown keep the operationId
@@ -21305,7 +23019,7 @@ paths:
             $ref: '#/definitions/addons.AddonErrorResponse'
         "403":
           description: Not a human surface (not_human_surface), locked_by_deployment,
-            blocked_by_policy, approval_required, or administration denied
+            blocked_by_policy, approval_required, unsigned_not_acknowledged, or administration denied
           schema:
             $ref: '#/definitions/addons.AddonErrorResponse'
         "409":
@@ -22936,7 +24650,9 @@ paths:
         the default a user gets when their permissions do not name the feature (an
         administrator's override, or the built-in default), and a configurable flag
         that tells whether PUT /api/auth/admin/features/{feature}/default accepts
-        the feature. Also returns the names of the installed models.
+        the feature. Also returns the names of the installed models, and the installed
+        add-ons as addons (id, title, description). When the installed add-ons cannot
+        be read, addons is empty and addons_unavailable is true.
       produces:
       - application/json
       responses:
@@ -23041,6 +24757,56 @@ paths:
               type: string
             type: object
       summary: Send a test email (admin)
+      tags:
+      - auth
+  /api/auth/admin/users/{id}/addons:
+    put:
+      consumes:
+      - application/json
+      description: 'Replaces the add-on access of a user. enabled is required, and a body without it answers 400. With enabled false the user may use every add-on, the ones installed later too. With enabled true the user may use only the listed add-ons, and an empty list means none. A malformed add-on ID answers 400. Duplicates are dropped and IDs of add-ons that are not installed are kept. Administrators always have every add-on, and the addons feature is still required. The add-ons the change takes away are taken from the user at once: the user''s running work on them is stopped and the user''s connectors of them are switched off, the shared ones too. They stay off when the access is given back. When that does not finish, the answer is still 200 with a warning, and the saved access holds from the next call.'
+      parameters:
+      - description: User ID
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: The add-on access of the user
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/routes.userAddonsRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/routes.userAddonsResponse'
+        "400":
+          description: Bad Request
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "403":
+          description: Forbidden
+          schema:
+            additionalProperties: true
+            type: object
+        "404":
+          description: Not Found
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "500":
+          description: Internal Server Error
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+      summary: Choose the add-ons a user may use (admin)
       tags:
       - auth
   /api/auth/forgot-password:
@@ -25413,18 +27179,54 @@ paths:
       - chats
   /api/chats/admin/sandbox-profiles:
     get:
-      description: The profiles of the Sandbox add-on with their limits, tools and
-        the state of their images (has_previous says an older image is kept, so a
-        profile can be pinned to it), and the roles a policy can name. The policy
-        is the owner host setting sandbox_profiles (default, access by role and user,
-        memory_mib and disk_mib quota, pin_previous); change it with the add-on host
-        settings.
+      description: The profiles of the Sandbox add-on with their limits, tools and the state of
+        their images (has_previous says an older image is kept, so a profile can be
+        pinned to it), and the roles a policy can name. The policy is the owner host
+        setting sandbox_profiles (default, access by role and user, memory_mib and
+        disk_mib quota, pin_previous); change it with the add-on host settings.
+        custom marks a profile an administrator added with its own image, and
+        custom_supported says the add-on takes such profiles; they are the owner
+        host setting sandbox_custom_profiles. The error of a failed custom image is
+        shown here, without the image reference.
       responses:
         "200":
           description: The profiles
           schema:
             $ref: '#/definitions/schema.ChatsSandboxProfilesAdmin'
       summary: Read the sandbox profiles (administrators).
+      tags:
+      - chats
+  /api/chats/admin/sandbox-profiles/{profile}/prepare:
+    post:
+      description: 'Asks the Sandbox add-on to pull and prepare the image of a custom profile
+        now, so that the first chat does not wait. The work goes on after the
+        answer: GET /api/chats/admin/sandbox-profiles shows its state. The route
+        takes a profile ID only, never an image reference. A shipped or unknown
+        profile is 400 sandbox_profile_unknown. 409 no_sandbox_profiles means that
+        no add-on runs your commands, that it takes no custom profiles, or that its
+        backend cannot run a custom image.'
+      parameters:
+      - description: ID of a custom profile
+        in: path
+        name: profile
+        required: true
+        type: string
+      responses:
+        "202":
+          description: The preparation is scheduled
+        "400":
+          description: Not a custom profile
+          schema:
+            $ref: '#/definitions/schema.ErrorResponse'
+        "403":
+          description: Administrators only
+          schema:
+            $ref: '#/definitions/schema.ErrorResponse'
+        "409":
+          description: No sandbox that takes custom profiles
+          schema:
+            $ref: '#/definitions/schema.ErrorResponse'
+      summary: Prepare the image of a custom sandbox profile (administrators).
       tags:
       - chats
   /api/chats/admin/shared-folders:
@@ -25789,6 +27591,85 @@ paths:
       summary: Run a test web search with the saved settings (administrators).
       tags:
       - chats
+  /api/chats/admin/workflows:
+    get:
+      description: Owner, name, state and the kinds of the steps. No instructions,
+        arguments or received data.
+      responses:
+        "200":
+          description: Every user's workflows, by owner and name
+          schema:
+            $ref: '#/definitions/schema.ChatsAdminWorkflowList'
+        "403":
+          description: Not an administrator
+          schema:
+            $ref: '#/definitions/schema.ErrorResponse'
+      summary: List the workflows of every user (administrators).
+      tags:
+      - chats
+  /api/chats/admin/workflows/{id}:
+    delete:
+      parameters:
+      - description: workflow id
+        in: path
+        name: id
+        required: true
+        type: string
+      responses:
+        "204":
+          description: Deleted
+        "404":
+          description: No such workflow
+          schema:
+            $ref: '#/definitions/schema.ErrorResponse'
+      summary: Delete a workflow of any user with its runs and its start (administrators).
+      tags:
+      - chats
+  /api/chats/admin/workflows/{id}/disable:
+    post:
+      parameters:
+      - description: workflow id
+        in: path
+        name: id
+        required: true
+        type: string
+      responses:
+        "200":
+          description: The workflow, now off
+          schema:
+            $ref: '#/definitions/schema.ChatsAdminWorkflow'
+        "404":
+          description: No such workflow
+          schema:
+            $ref: '#/definitions/schema.ErrorResponse'
+      summary: Switch off a workflow of any user (administrators).
+      tags:
+      - chats
+  /api/chats/admin/workflows/{id}/runs:
+    get:
+      description: 'Status and times only: no received data and no error text.'
+      parameters:
+      - description: workflow id
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: How many runs, newest first (default 20, at most 200)
+        in: query
+        name: limit
+        type: integer
+      responses:
+        "200":
+          description: The runs, newest first
+          schema:
+            $ref: '#/definitions/schema.ChatsWorkflowRunList'
+        "404":
+          description: No such workflow
+          schema:
+            $ref: '#/definitions/schema.ErrorResponse'
+      summary: List the runs of a workflow of any user (administrators).
+      tags:
+      - chats
   /api/chats/agents:
     get:
       description: 'Your own agents come first, then the agents other people shared
@@ -25887,6 +27768,11 @@ paths:
         in: query
         name: memory
         type: string
+      - description: delete an agent that automations use (GET /api/chats/agents/{id}/automations
+          lists them); they fail their next run
+        in: query
+        name: force
+        type: boolean
       - description: 'an administrator only: act on behalf of this user id instead
           of your own'
         in: query
@@ -25909,6 +27795,10 @@ paths:
             $ref: '#/definitions/schema.ErrorResponse'
         "404":
           description: No such conversation, or it is another user's
+          schema:
+            $ref: '#/definitions/schema.ErrorResponse'
+        "409":
+          description: Automations use the agent and force is not true
           schema:
             $ref: '#/definitions/schema.ErrorResponse'
       summary: Delete a saved agent.
@@ -25990,6 +27880,39 @@ paths:
           schema:
             $ref: '#/definitions/schema.ErrorResponse'
       summary: Replace a saved agent.
+      tags:
+      - chats
+  /api/chats/agents/{id}/automations:
+    get:
+      description: The one-step automations that ask the agent and the workflows with
+        a step of it. A delete of an agent that one of them uses is refused unless
+        force=true. Only the owner may call it.
+      parameters:
+      - description: the agent's id
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: 'an administrator only: act on behalf of this user id instead
+          of your own'
+        in: query
+        name: user_id
+        type: string
+      responses:
+        "200":
+          description: The automations, by name
+          schema:
+            $ref: '#/definitions/schema.ChatsAgentAutomationList'
+        "403":
+          description: The agent is shared with you, not yours; or user_id names another
+            user and you are not an administrator
+          schema:
+            $ref: '#/definitions/schema.ErrorResponse'
+        "404":
+          description: No such agent
+          schema:
+            $ref: '#/definitions/schema.ErrorResponse'
+      summary: List the automations that use your agent.
       tags:
       - chats
   /api/chats/agents/{id}/export:
@@ -26397,6 +28320,204 @@ paths:
           schema:
             $ref: '#/definitions/schema.ErrorResponse'
       summary: Save a starter agent as your own.
+      tags:
+      - chats
+  /api/chats/approvals:
+    get:
+      description: A run asks a person before a step that sends or deletes, and an
+        agent step asks before each such call. The list holds your own requests and
+        those of the projects shared with you whose step asks the project; with read
+        access to the project you see a request and cannot answer it (can_answer false).
+        Oldest first.
+      responses:
+        "200":
+          description: The requests that wait
+          schema:
+            $ref: '#/definitions/schema.ChatsApprovalList'
+        "409":
+          description: Workflows are off on this server
+          schema:
+            $ref: '#/definitions/schema.ErrorResponse'
+      summary: List the requests of automations that wait for you.
+      tags:
+      - chats
+  /api/chats/approvals/{id}/approve:
+    post:
+      description: 'The first answer counts: a request someone answered first, that
+        timed out, or whose run ended is 409. edited replaces the inputs of the step,
+        or the arguments of the agent''s call, when the step lets the approver edit
+        (can_edit). An agent step then goes on: the agent makes the call it asked
+        for.'
+      parameters:
+      - description: approval id
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: edited inputs
+        in: body
+        name: request
+        schema:
+          $ref: '#/definitions/schema.ChatsApprovalAnswer'
+      responses:
+        "200":
+          description: The answered request
+          schema:
+            $ref: '#/definitions/schema.ChatsApproval'
+        "400":
+          description: The edited inputs are not valid
+          schema:
+            $ref: '#/definitions/schema.ErrorResponse'
+        "403":
+          description: The project is shared with you read-only
+          schema:
+            $ref: '#/definitions/schema.ErrorResponse'
+        "404":
+          description: No such request for you
+          schema:
+            $ref: '#/definitions/schema.ErrorResponse'
+        "409":
+          description: Already answered, timed out or ended
+          schema:
+            $ref: '#/definitions/schema.ErrorResponse'
+      summary: Approve a request of an automation.
+      tags:
+      - chats
+  /api/chats/approvals/{id}/reject:
+    post:
+      description: 'The step does not run: it is skipped, or it gives its "If rejected"
+        output when it has one. A rejected call of an agent ends its step the same
+        way; the agent does not go on. The first answer counts.'
+      parameters:
+      - description: approval id
+        in: path
+        name: id
+        required: true
+        type: string
+      responses:
+        "200":
+          description: The answered request
+          schema:
+            $ref: '#/definitions/schema.ChatsApproval'
+        "403":
+          description: The project is shared with you read-only
+          schema:
+            $ref: '#/definitions/schema.ErrorResponse'
+        "404":
+          description: No such request for you
+          schema:
+            $ref: '#/definitions/schema.ErrorResponse'
+        "409":
+          description: Already answered, timed out or ended
+          schema:
+            $ref: '#/definitions/schema.ErrorResponse'
+      summary: Reject a request of an automation.
+      tags:
+      - chats
+  /api/chats/automations:
+    get:
+      description: Every watch, webhook, event, schedule and file trigger of yours
+        as one list, each with how it starts, what it does and its status. Proposals
+        and reminders are not listed. Create and change an automation with the trigger
+        routes.
+      responses:
+        "200":
+          description: Your automations, sorted by name
+          schema:
+            $ref: '#/definitions/schema.ChatsAutomationList'
+        "409":
+          description: Triggers are off on this server
+          schema:
+            $ref: '#/definitions/schema.ErrorResponse'
+      summary: List your automations.
+      tags:
+      - chats
+  /api/chats/automations/catalog:
+    get:
+      description: The starts (on a schedule, a webhook call, a file, and the events
+        of every installed add-on with their typed fields, setup and labels), the
+        tools of the add-ons a step may call with their inputs, and your agents with
+        what they take and give. The screens that build automations render from this
+        list alone. lang (or Accept-Language) chooses the language of the labels.
+      parameters:
+      - description: language of the labels
+        in: query
+        name: lang
+        type: string
+      responses:
+        "200":
+          description: The catalog
+          schema:
+            $ref: '#/definitions/schema.ChatsAutomationCatalog'
+        "409":
+          description: Triggers are off on this server
+          schema:
+            $ref: '#/definitions/schema.ErrorResponse'
+      summary: List what an automation can be built from.
+      tags:
+      - chats
+  /api/chats/automations/catalog/describe:
+    post:
+      description: 'For an event whose catalog entry says describes: the fields you
+        defined in the add-on (such as the columns of a table) and the values of its
+        setup choices (such as folders). setup holds the choices made so far. lang
+        (or Accept-Language) chooses the language of the labels.'
+      parameters:
+      - description: language of the labels
+        in: query
+        name: lang
+        type: string
+      - description: the event and the choices made so far
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/schema.ChatsEventDescribeRequest'
+      responses:
+        "200":
+          description: The fields and the choices
+          schema:
+            $ref: '#/definitions/schema.ChatsEventDescribe'
+        "400":
+          description: No such add-on or event, or nothing to describe
+          schema:
+            $ref: '#/definitions/schema.ErrorResponse'
+        "409":
+          description: The event needs a connection that works, or triggers are off
+          schema:
+            $ref: '#/definitions/schema.ErrorResponse'
+        "503":
+          description: The add-on did not answer
+          schema:
+            $ref: '#/definitions/schema.ErrorResponse'
+      summary: Ask an add-on for the fields and choices of one of its events.
+      tags:
+      - chats
+  /api/chats/automations/import:
+    post:
+      description: Makes the trigger and, when the file has steps, the workflow of
+        an exported localai.automation/1 file, turned off. Permissions, delivery channels,
+        connections and approvers are never taken from the file; a webhook gets a
+        new address and secret (rotate it to see one). Agents are matched by name.
+        setup gives the choices a watched add-on event needs on this server. At most
+        256 KiB.
+      parameters:
+      - description: the file
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/schema.ChatsAutomationImport'
+      responses:
+        "201":
+          description: What was made
+          schema:
+            $ref: '#/definitions/schema.ChatsAutomationImported'
+        "400":
+          description: Not an automation file, or this server refuses it
+          schema:
+            $ref: '#/definitions/schema.ErrorResponse'
+      summary: Import an automation.
       tags:
       - chats
   /api/chats/changes:
@@ -27792,6 +29913,70 @@ paths:
           schema:
             $ref: '#/definitions/schema.ChatsTrash'
       summary: List the Trash.
+      tags:
+      - chats
+  /api/chats/files/trash/count:
+    get:
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/schema.ChatsTrashCount'
+        "503":
+          description: Trash index not ready
+          schema:
+            $ref: '#/definitions/schema.ErrorResponse'
+      summary: Count visible deletion revisions in your Trash.
+      tags:
+      - chats
+  /api/chats/files/trash/entries:
+    get:
+      parameters:
+      - description: Exclusive revision cursor; omit or use 0 for newest
+        in: query
+        name: before
+        type: integer
+      - description: Page size (1–500; default 100)
+        in: query
+        name: limit
+        type: integer
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/schema.ChatsTrashPage'
+        "400":
+          description: Invalid cursor or limit
+          schema:
+            $ref: '#/definitions/schema.ErrorResponse'
+        "503":
+          description: Trash index not ready
+          schema:
+            $ref: '#/definitions/schema.ErrorResponse'
+      summary: List a page of visible deletion revisions, newest first, without sizes.
+      tags:
+      - chats
+  /api/chats/files/trash/preview:
+    get:
+      parameters:
+      - description: Deletion revision; omit for the whole home
+        in: query
+        name: rev
+        type: integer
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/schema.ChatsTrashTotals'
+        "400":
+          description: Invalid revision
+          schema:
+            $ref: '#/definitions/schema.ErrorResponse'
+        "404":
+          description: Revision not in your Trash
+          schema:
+            $ref: '#/definitions/schema.ErrorResponse'
+      summary: Preview what permanent deletion would remove from your Trash.
       tags:
       - chats
   /api/chats/files/trash/{rev}:
@@ -29329,9 +31514,11 @@ paths:
     get:
       description: 'Your triggers that run an agent of this project, as brief rows:
         id, name, kind, agent_id, agent_name, schedule, folder, enabled, proposed
-        and next (the next run of an enabled schedule trigger). While the project
-        is archived its agents do not start, so its triggers skip their runs; enabled
-        does not change. The list works for an archived project too.'
+        and next (the next run of an enabled schedule trigger). workflows are your
+        automations with steps that belong to the project (project_id), as id, name,
+        trigger_id and enabled. While the project is archived its agents do not start,
+        so its triggers skip their runs; enabled does not change. The list works for
+        an archived project too.'
       parameters:
       - description: the project's id
         in: path
@@ -29364,7 +31551,7 @@ paths:
           description: Projects are not available (projects_off)
           schema:
             $ref: '#/definitions/schema.ErrorResponse'
-      summary: List the triggers of a project.
+      summary: List the triggers and workflows of a project.
       tags:
       - chats
   /api/chats/projects/shared:
@@ -30088,6 +32275,14 @@ paths:
           description: The request is not valid
           schema:
             $ref: '#/definitions/schema.ErrorResponse'
+        "404":
+          description: No such skill, or an add-on the user may not use
+          schema:
+            $ref: '#/definitions/schema.ErrorResponse'
+        "503":
+          description: The access to the add-on cannot be checked now
+          schema:
+            $ref: '#/definitions/schema.ErrorResponse'
       summary: Read a skill.
       tags:
       - chats
@@ -30328,6 +32523,30 @@ paths:
       summary: Switch a trigger on.
       tags:
       - chats
+  /api/chats/triggers/{id}/export:
+    get:
+      description: 'The format is localai.automation/1: the start, and the steps when
+        the trigger starts a workflow. It holds no secret, sample, run, permission,
+        delivery channel, approver or connection; agents are named. Your instructions
+        and fixed values are in it, so read it before you share it.'
+      parameters:
+      - description: the trigger's id
+        in: path
+        name: id
+        required: true
+        type: string
+      responses:
+        "200":
+          description: The file
+          schema:
+            $ref: '#/definitions/schema.ChatsAutomationFile'
+        "404":
+          description: No such trigger
+          schema:
+            $ref: '#/definitions/schema.ErrorResponse'
+      summary: Export an automation by its trigger.
+      tags:
+      - chats
   /api/chats/triggers/{id}/hook:
     post:
       description: Starts a run of an event trigger. Sign the body with the secret
@@ -30498,17 +32717,86 @@ paths:
       summary: List the runs of a trigger.
       tags:
       - chats
-  /api/chats/triggers/{id}/secret:
-    post:
-      description: Returns the new secret once. The old secret stops working at once,
-        so update the sender before the next event. 400 when the trigger is not an
-        event trigger.
+  /api/chats/triggers/{id}/sample:
+    delete:
       parameters:
       - description: the trigger's id
         in: path
         name: id
         required: true
         type: string
+      responses:
+        "204":
+          description: Forgotten
+        "404":
+          description: No such trigger
+          schema:
+            $ref: '#/definitions/schema.ErrorResponse'
+      summary: Stop waiting for a test request and forget it.
+      tags:
+      - chats
+    get:
+      parameters:
+      - description: the trigger's id
+        in: path
+        name: id
+        required: true
+        type: string
+      responses:
+        "200":
+          description: none, waiting or received with the data
+          schema:
+            $ref: '#/definitions/schema.ChatsTriggerSample'
+        "404":
+          description: No such trigger
+          schema:
+            $ref: '#/definitions/schema.ErrorResponse'
+      summary: Read the test request of a webhook.
+      tags:
+      - chats
+    post:
+      description: The next authenticated call to the hook of the trigger within 10
+        minutes is kept as a sample and starts no run. The trigger must be on, as
+        for any call.
+      parameters:
+      - description: the trigger's id
+        in: path
+        name: id
+        required: true
+        type: string
+      responses:
+        "200":
+          description: Waiting
+          schema:
+            $ref: '#/definitions/schema.ChatsTriggerSample'
+        "400":
+          description: Not a webhook
+          schema:
+            $ref: '#/definitions/schema.ErrorResponse'
+        "404":
+          description: No such trigger
+          schema:
+            $ref: '#/definitions/schema.ErrorResponse'
+      summary: Wait for a test request on a webhook.
+      tags:
+      - chats
+  /api/chats/triggers/{id}/secret:
+    post:
+      description: 'Returns the new secret once. The old secret stops working at once,
+        so update the sender before the next event. Send {"secret": "..."} (16 to
+        255 printable characters) to use a secret from the sender. 400 when the trigger
+        is not an event trigger.'
+      parameters:
+      - description: the trigger's id
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: a secret from the sender
+        in: body
+        name: request
+        schema:
+          $ref: '#/definitions/schema.ChatsTriggerSecretWrite'
       responses:
         "200":
           description: The new secret
@@ -30827,8 +33115,8 @@ paths:
     get:
       description: An add-on that reports changes (a calendar, say) declares its event
         types. A watch takes one of these sources and keeps reminders for its items.
-        The list is empty when no installed add-on reports changes. lang (or Accept-Language)
-        chooses the language of the labels.
+        The list leaves out the add-ons that you may not use, and is empty when none
+        is left. lang (or Accept-Language) chooses the language of the labels.
       parameters:
       - description: language of the labels
         in: query
@@ -31015,6 +33303,403 @@ paths:
           schema:
             $ref: '#/definitions/schema.ErrorResponse'
       summary: List the versions of a well-known file.
+      tags:
+      - chats
+  /api/chats/workflows:
+    get:
+      description: 'A workflow is an automation with steps: a start, then agents,
+        add-on tools, paths, messages and Inbox rows, joined by links that carry typed
+        fields from one step to the next. It runs where the triggers run, so it needs
+        the triggers feature.'
+      responses:
+        "200":
+          description: Your workflows, sorted by name
+          schema:
+            $ref: '#/definitions/schema.ChatsWorkflowList'
+        "409":
+          description: Workflows are off on this server
+          schema:
+            $ref: '#/definitions/schema.ErrorResponse'
+      summary: List your workflows.
+      tags:
+      - chats
+    post:
+      description: 'The new workflow is off, except the workflow of a trigger that
+        is on: that one is turned on in the same save, or the save is 400 with its
+        problems and nothing is stored, so the trigger never skips its events. Another
+        workflow with problems is saved with them (turn it on when there are none);
+        one whose graph cannot be stored (a loop, a link to a step that does not exist)
+        is 400 with the problems. A trigger starts at most one workflow, and while
+        it does, its events start the workflow instead of a chat.'
+      parameters:
+      - description: the workflow
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/schema.ChatsWorkflowWrite'
+      responses:
+        "201":
+          description: The saved workflow, with its problems
+          schema:
+            $ref: '#/definitions/schema.ChatsWorkflowSaved'
+        "400":
+          description: The workflow is not valid, or it has problems and its trigger
+            is on
+          schema:
+            $ref: '#/definitions/schema.ChatsWorkflowProblems'
+        "409":
+          description: Workflows are off on this server
+          schema:
+            $ref: '#/definitions/schema.ErrorResponse'
+      summary: Create a workflow.
+      tags:
+      - chats
+  /api/chats/workflows/{id}:
+    delete:
+      description: Its runs that go on are stopped first. Its start trigger stays,
+        and starts a chat again.
+      parameters:
+      - description: workflow id
+        in: path
+        name: id
+        required: true
+        type: string
+      responses:
+        "204":
+          description: Deleted
+        "404":
+          description: No such workflow of yours
+          schema:
+            $ref: '#/definitions/schema.ErrorResponse'
+      summary: Delete a workflow with its runs.
+      tags:
+      - chats
+    get:
+      parameters:
+      - description: workflow id
+        in: path
+        name: id
+        required: true
+        type: string
+      responses:
+        "200":
+          description: The workflow
+          schema:
+            $ref: '#/definitions/schema.ChatsWorkflow'
+        "404":
+          description: No such workflow of yours
+          schema:
+            $ref: '#/definitions/schema.ErrorResponse'
+      summary: Read a workflow with its problems.
+      tags:
+      - chats
+    put:
+      description: Saves a new version. version must be the version you read; a workflow
+        that changed meanwhile is 409. A workflow that was on is turned off when the
+        new version has problems. The runs that go on keep their version.
+      parameters:
+      - description: workflow id
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: the workflow
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/schema.ChatsWorkflowWrite'
+      responses:
+        "200":
+          description: The saved workflow, with its problems
+          schema:
+            $ref: '#/definitions/schema.ChatsWorkflowSaved'
+        "400":
+          description: The workflow is not valid
+          schema:
+            $ref: '#/definitions/schema.ChatsWorkflowProblems'
+        "404":
+          description: No such workflow of yours
+          schema:
+            $ref: '#/definitions/schema.ErrorResponse'
+        "409":
+          description: The workflow changed since you read it
+          schema:
+            $ref: '#/definitions/schema.ErrorResponse'
+      summary: Replace a workflow.
+      tags:
+      - chats
+  /api/chats/workflows/{id}/disable:
+    post:
+      description: 'Its start trigger no longer starts it: the events of the trigger
+        are skipped while the workflow is off. The runs that go on are not stopped.'
+      parameters:
+      - description: workflow id
+        in: path
+        name: id
+        required: true
+        type: string
+      responses:
+        "204":
+          description: "Off"
+        "404":
+          description: No such workflow of yours
+          schema:
+            $ref: '#/definitions/schema.ErrorResponse'
+      summary: Turn a workflow off.
+      tags:
+      - chats
+  /api/chats/workflows/{id}/enable:
+    post:
+      description: 'A workflow with problems cannot be turned on: 400 with the problems.'
+      parameters:
+      - description: workflow id
+        in: path
+        name: id
+        required: true
+        type: string
+      responses:
+        "204":
+          description: "On"
+        "400":
+          description: The workflow has problems
+          schema:
+            $ref: '#/definitions/schema.ChatsWorkflowProblems'
+        "404":
+          description: No such workflow of yours
+          schema:
+            $ref: '#/definitions/schema.ErrorResponse'
+      summary: Turn a workflow on.
+      tags:
+      - chats
+  /api/chats/workflows/{id}/export:
+    get:
+      description: The same localai.automation/1 file as the export of a trigger,
+        with the start of the workflow when it has one.
+      parameters:
+      - description: workflow id
+        in: path
+        name: id
+        required: true
+        type: string
+      responses:
+        "200":
+          description: The file
+          schema:
+            $ref: '#/definitions/schema.ChatsAutomationFile'
+        "404":
+          description: No such workflow of yours
+          schema:
+            $ref: '#/definitions/schema.ErrorResponse'
+      summary: Export a workflow.
+      tags:
+      - chats
+  /api/chats/workflows/{id}/run:
+    post:
+      description: Starts a run of the current version with input as the received
+        data, also while the workflow is off. The run is queued; follow it with the
+        events of the run.
+      parameters:
+      - description: workflow id
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: the received data
+        in: body
+        name: request
+        schema:
+          $ref: '#/definitions/schema.ChatsWorkflowRunRequest'
+      responses:
+        "202":
+          description: The queued run
+          schema:
+            $ref: '#/definitions/schema.ChatsWorkflowRun'
+        "400":
+          description: The workflow has problems
+          schema:
+            $ref: '#/definitions/schema.ChatsWorkflowProblems'
+        "404":
+          description: No such workflow of yours
+          schema:
+            $ref: '#/definitions/schema.ErrorResponse'
+        "413":
+          description: The received data is too large
+          schema:
+            $ref: '#/definitions/schema.ErrorResponse'
+      summary: Run a workflow now.
+      tags:
+      - chats
+  /api/chats/workflows/{id}/runs:
+    get:
+      parameters:
+      - description: workflow id
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: at most this many runs (default 50, at most 200)
+        in: query
+        name: limit
+        type: integer
+      responses:
+        "200":
+          description: The runs, newest first
+          schema:
+            $ref: '#/definitions/schema.ChatsWorkflowRunList'
+        "404":
+          description: No such workflow of yours
+          schema:
+            $ref: '#/definitions/schema.ErrorResponse'
+      summary: List the runs of a workflow.
+      tags:
+      - chats
+  /api/chats/workflows/{id}/steps/{step}/test:
+    post:
+      description: 'Runs the step once on inputs, or on the inputs of its last run,
+        or on the examples of its fields. Nothing is kept and nothing is changed:
+        a step that would write, send or delete says what it would do; an agent runs
+        without the permission to send.'
+      parameters:
+      - description: workflow id
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: step id
+        in: path
+        name: step
+        required: true
+        type: string
+      - description: the inputs
+        in: body
+        name: request
+        schema:
+          $ref: '#/definitions/schema.ChatsWorkflowStepTestRequest'
+      responses:
+        "200":
+          description: What the step gave
+          schema:
+            $ref: '#/definitions/schema.ChatsWorkflowStepTest'
+        "400":
+          description: The step has problems
+          schema:
+            $ref: '#/definitions/schema.ChatsWorkflowProblems'
+        "404":
+          description: No such workflow of yours
+          schema:
+            $ref: '#/definitions/schema.ErrorResponse'
+      summary: Test one step of a workflow.
+      tags:
+      - chats
+  /api/chats/workflows/check:
+    post:
+      description: Answers the workflow as a save would (its problems, and for each
+        step whether it asks first), and stores nothing. A graph that cannot be stored
+        is 200 with fatal problems. id names the saved workflow that the body changes,
+        if any. An editor calls it while a person edits.
+      parameters:
+      - description: the workflow
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/schema.ChatsWorkflowCheck'
+      responses:
+        "200":
+          description: The workflow as checked, not saved
+          schema:
+            $ref: '#/definitions/schema.ChatsWorkflow'
+        "404":
+          description: No such workflow of yours
+          schema:
+            $ref: '#/definitions/schema.ErrorResponse'
+        "409":
+          description: Workflows are off on this server
+          schema:
+            $ref: '#/definitions/schema.ErrorResponse'
+      summary: Check a workflow without saving it.
+      tags:
+      - chats
+  /api/chats/workflows/runs/{rid}:
+    get:
+      parameters:
+      - description: run id
+        in: path
+        name: rid
+        required: true
+        type: string
+      responses:
+        "200":
+          description: The run
+          schema:
+            $ref: '#/definitions/schema.ChatsWorkflowRunDetail'
+        "404":
+          description: No such run of yours
+          schema:
+            $ref: '#/definitions/schema.ErrorResponse'
+      summary: Read a run of a workflow with its steps.
+      tags:
+      - chats
+  /api/chats/workflows/runs/{rid}/events:
+    get:
+      description: 'Server-sent events, one "event" per entry of the live record of
+        the run (run and step started, waiting, done, failed, retried, skipped, stopped),
+        with its seq as the event id. They hold no content of the run: read the run
+        for its inputs and outputs. The stream starts after the seq in after (or Last-Event-ID),
+        from the first event without it, and ends after the last event of the run.
+        A comment line is sent every 25 seconds.'
+      parameters:
+      - description: run id
+        in: path
+        name: rid
+        required: true
+        type: string
+      - description: resume after this seq
+        in: query
+        name: after
+        type: integer
+      - description: resume after this seq (sent by a browser when it reconnects)
+        in: header
+        name: Last-Event-ID
+        type: integer
+      produces:
+      - text/event-stream
+      responses:
+        "200":
+          description: An event stream
+          schema:
+            $ref: '#/definitions/schema.ChatsWorkflowRunEvent'
+        "400":
+          description: The resume point is not a number
+          schema:
+            $ref: '#/definitions/schema.ErrorResponse'
+        "404":
+          description: No such run of yours
+          schema:
+            $ref: '#/definitions/schema.ErrorResponse'
+      summary: Stream the events of a run of a workflow.
+      tags:
+      - chats
+  /api/chats/workflows/runs/{rid}/stop:
+    post:
+      description: The steps that run are stopped, the chats of its agent steps too.
+        A run that has ended stays as it is.
+      parameters:
+      - description: run id
+        in: path
+        name: rid
+        required: true
+        type: string
+      responses:
+        "204":
+          description: Stopped
+        "404":
+          description: No such run of yours
+          schema:
+            $ref: '#/definitions/schema.ErrorResponse'
+      summary: Stop a run of a workflow.
       tags:
       - chats
   /api/cluster/join-tokens:
@@ -32272,12 +34957,15 @@ paths:
     post:
       consumes:
       - application/json
-      description: Cancels the load attempt named by `job_id` and stops its remote
-        work. 200 means the attempt is gone or the worker confirmed the stop. 202
-        means the cancel is recorded and the stop is pending; the model is released
-        after `retry_after` seconds regardless. 409 means a different attempt replaced
-        it on its node and carries its `current_job_id`. Repeating the call is safe
-        and does not extend the hold.
+      description: Cancels the load attempt named by `job_id` and stops its remote work.
+        200 means the attempt is gone or the worker confirmed the stop. 202
+        means the cancel is recorded and the stop is pending; the model is
+        released after `retry_after` seconds regardless. 409 means a different
+        attempt replaced it on its node and carries its `current_job_id`. For a
+        model alias, the load of the target model is cancelled, also for
+        requests that use the target or another alias of it. For a failover
+        chain, the attempt is cancelled under whichever target has it. Repeating
+        the call is safe and does not extend the hold.
       parameters:
       - description: Model ID
         in: path
@@ -32326,13 +35014,19 @@ paths:
       - models
   /api/models/{id}/load-status:
     get:
-      description: 'Returns the live state of a distributed cold load (when the model
-        loads on several nodes, the load that is furthest along): job id, phase, node,
-        byte progress, ETA, lease freshness, and for a failed attempt the cause, whether
-        the stop is pending and when the model is released. 404 means no load exists
-        for the model, or the user''s model allowlist does not include it. A database
-        error is 503, never an empty answer. This is the same `loading` object the
-        503 response carries while a model is still staging.'
+      description: 'Returns the live state of a distributed cold load (when the model loads
+        on several nodes, the load that is furthest along): job id, phase, node,
+        byte progress, ETA, lease freshness, and for a failed attempt the cause,
+        whether the stop is pending and when the model is released. For a model
+        alias, the response is the load of the target model and `model` names
+        the target; the allowlist applies to the requested name. For a failover
+        chain, the response is the load of the chain target that is furthest
+        along (of the pinned target when the chain is pinned) and `model` names
+        it. A `:latest` suffix is ignored for the lookup, as for inference. 404
+        means no load exists for the model, or the user''s model allowlist does
+        not include it. A database error is 503, never an empty answer. This is
+        the same `loading` object the 503 response carries while a model is
+        still staging.'
       parameters:
       - description: Model ID
         in: path
@@ -32404,7 +35098,10 @@ paths:
         request must name the gallery (and the entry). Refused with 409 when the model
         already records its origin, an upgrade runs, or more than one gallery matches;
         with 422 when the model has no record of a gallery install or no gallery entry
-        matches.'
+        matches. A refusal that a person can settle by naming the gallery and entry
+        (more than one gallery matches, or none does) has code adopt_needs_input.
+        The body takes gallery and entry: entry is the name of the entry in that gallery,
+        and the pair is checked against the galleries configured now.'
       parameters:
       - description: Installed model name
         in: path
@@ -32426,11 +35123,13 @@ paths:
           schema:
             $ref: '#/definitions/schema.ModelUpgradeError'
         "409":
-          description: Already adopted, busy, or more than one candidate
+          description: Already adopted, busy, or more than one candidate (code adopt_needs_input,
+            with candidates)
           schema:
             $ref: '#/definitions/schema.ModelUpgradeError'
         "422":
-          description: No record of a gallery install, or no candidate
+          description: No record of a gallery install, or no candidate (code adopt_needs_input,
+            with the entries that match the model's name, if any)
           schema:
             $ref: '#/definitions/schema.ModelUpgradeError'
       summary: Track the updates of a model installed by an earlier release
@@ -32926,6 +35625,36 @@ paths:
           schema:
             $ref: '#/definitions/modelupdates.Snapshot'
       summary: Check for model updates now
+      tags:
+      - models
+  /api/models/updates/dismiss:
+    post:
+      description: 'A model installed before LocalAI recorded the origin of gallery
+        installs shows as unknown in GET /api/models/updates. When it cannot be adopted,
+        or is not wanted, dismiss it: the answer of GET /api/models/updates then marks
+        it dismissed and it never needs a person, so no page counts it. With dismissed
+        false the listed models are tracked again (shown as unknown, ready to adopt).
+        The list is kept on the server, in the models directory, so it survives a
+        reload and applies to every browser and frontend. Only a model with no recorded
+        origin can be dismissed; the others, and unknown names, are returned in skipped
+        and the rest is still applied. Nothing is deleted and no model file changes.'
+      parameters:
+      - description: Names, and dismissed true or false
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/schema.ModelDismissRequest'
+      responses:
+        "200":
+          description: The models that changed and the ones skipped
+          schema:
+            $ref: '#/definitions/schema.ModelDismissResponse'
+        "400":
+          description: No names
+          schema:
+            $ref: '#/definitions/schema.ModelUpgradeError'
+      summary: Leave models untracked, or track them again
       tags:
       - models
   /api/models/upgrade/{name}:

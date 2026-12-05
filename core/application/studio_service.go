@@ -125,6 +125,10 @@ func (a *Application) initStudioService() {
 		Provider:     a.studioProvider,
 		Users:        a.studioUsers(),
 		Allowed:      a.studioFeatureAllowed,
+		// The tools of an agent run that an add-on started are read from the
+		// delegation at each turn and at each call.
+		AddonRunPolicy: a.addonRunPolicy,
+		AddonRunLimit:  a.applicationConfig.EffectiveChatsTriggerRunLimit,
 		// Read at each turn, so the runtime setting applies at once.
 		SuggestionsDefault: func() bool { return !a.applicationConfig.DisableChatSuggestions },
 		StateDir:           stateDir,
@@ -174,6 +178,8 @@ func (a *Application) initStudioService() {
 		Files:             a.StudioFiles(),
 		Media:             media.New(a.studioProvider, media.UserLookup(a.studioUsers()), a.studioHelperModel).WithVisionChooser(a.studioVisionModel).WithClient(a.studioMediaClient),
 		Web:               a.studioWeb,
+
+		SandboxCustomProfiles: a.studioSandboxCustomProfiles,
 	}
 	if a.studioMCPConns != nil {
 		deps.MCPConnectors = a.studioMCPConns
@@ -539,7 +545,7 @@ func studioAgentMCPServers(cfg *config.ModelConfig, permitted bool, only []strin
 // names that the model's configuration has, whether or not the model picks them
 // by itself; the names it cannot use come back as missing.
 func (a *Application) studioMCP(ctx context.Context, user, model string, only []string, limited bool) (mcpendpoint.ToolExecutor, []string) {
-	cfg, ok := a.ModelConfigLoader().GetModelConfig(model)
+	cfg, ok := a.studioMCPModelConfig(model)
 	if !ok || !cfg.MCP.HasMCPServers() || a.applicationConfig.DisableMCP {
 		return nil, only
 	}

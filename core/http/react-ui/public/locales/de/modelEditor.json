@@ -4,6 +4,11 @@
         "hint": "Einschalten, wenn das Upstream-Modell Bilder annimmt. LocalAI kann das nicht prüfen. Angehängte Bilder gehen dann mit der Nachricht an das Modell."
     },
     "engineSettings": {
+        "prefill": {
+            "tokens": "Tokens pro Schritt (für Fachleute)",
+            "tokensAuto": "Passt sich der Last an",
+            "tradeoff": "An: Andere Chats stocken weniger, während ein langer Prompt gelesen wird. Der lange Prompt antwortet später, und die Gesamtgeschwindigkeit sinkt, wenn viele lange Prompts gleichzeitig ankommen."
+        },
         "title": "Laufzeit-Tuning",
         "leadNoCommand": "Wie {{engine}} dieses Modell lädt und ausführt. Ein leeres Feld behält den Standardwert.",
         "loading": "Die {{engine}}-Einstellungen werden geladen",
@@ -46,7 +51,7 @@
             "options_ubatch": "Micro-Batch-Größe",
             "options_paged_kv": "Seitenbasiertes Serving",
             "options_paged_preempt": "Bei vollem Cache pausieren",
-            "options_prefill_budget": "Prefill-Budget",
+            "options_prefill_budget": "Andere Chats reaktionsschnell halten, während lange Prompts gelesen werden",
             "backend_sampling": "Sampling auf der GPU",
             "options_kv_pool_tokens": "Tokens des KV-Pools",
             "options_kv_output_reserve": "Ausgabereserve",
@@ -136,12 +141,16 @@
             "options_localai_drop_page_cache": "Zusätzliche Modellkopie im Speicher freigeben",
             "options_localai_fast_sample": "Das nächste Wort schneller wählen",
             "options_localai_graph_arenas": "Weniger Vorbereitung zwischen den Wörtern",
+            "options_localai_split_gate": "Schnellere Antworten kleiner Modelle auf Jetson Thor",
+            "options_localai_small_k_inclusive": "Schnellere Antworten weiterer kleiner Modelle auf Jetson Thor",
             "options_localai_rdna35_q6k_mmq": "Q6_K-Modelle auf AMD: Prompts schneller lesen",
             "options_localai_rdna35_fa_wmma_nogqa": "Mehr Modelle auf AMD: Prompts schneller lesen",
             "options_localai_metal_moe_fewrow": "Mixture-of-Experts-Modelle schneller auf Apple",
             "options_localai_metal_fa_gqa": "Schnellere Antworten in langen Chats auf Apple",
             "options_localai_moe_stream": "Schnellere Prompts bei zu großen Modellen",
-            "options_spec_adaptive": "Adaptive Entwurfslänge"
+            "options_localai_moe_prefetch": "Nächste Experten früher lesen bei zu großen Modellen",
+            "options_spec_adaptive": "Adaptive Entwurfslänge (ältere Option)",
+            "options_spec_mode": "Entwurfslänge"
         },
         "choices": {
             "load_mode": {
@@ -366,17 +375,17 @@
                 "line": "Keine Entwürfe."
             },
             "draftChat": {
-                "name": "Chat: Entwurfsmodell, adaptiv",
+                "name": "Chat: Entwurfsmodell",
                 "short": "Chat",
-                "text": "Ein kleines Entwurfsmodell schlägt Tokens vor, und die adaptive Entwurfslänge wählt bei jedem Schritt, wie viele.",
-                "bestFor": "Chat und Fließtext. Gemessen 22 % bis 59 % schneller als eine feste Entwurfslänge.",
-                "line": "Ein Entwurfsmodell mit adaptiver Länge, für Chat und Fließtext.",
+                "text": "Ein kleines Entwurfsmodell schlägt Tokens vor. Die Entwurfslänge ist automatisch: Sie wird im laufenden Betrieb gemessen.",
+                "bestFor": "Chat und Fließtext.",
+                "line": "Ein Entwurfsmodell mit automatischer Länge, für Chat und Fließtext.",
                 "note": "Wähle das Entwurfsmodell unten im Abschnitt Entwürfe."
             },
             "draftCode": {
                 "name": "Code-Bearbeitung: N-Gramm",
                 "short": "Code",
-                "text": "N-Gramm-Entwürfe schlagen Text vor, der schon im Kontext steht. Kein zusätzliches Modell. Die adaptive Entwurfslänge bleibt aus.",
+                "text": "N-Gramm-Entwürfe schlagen Text vor, der schon im Kontext steht. Kein zusätzliches Modell. Die Entwurfslänge bleibt fest.",
                 "bestFor": "Code-Änderungen und andere Ausgaben, die ihre Eingabe wiederholen.",
                 "line": "N-Gramm-Entwürfe mit fester Länge, für Code-Änderungen."
             },
@@ -496,7 +505,9 @@
             },
             "streams": {
                 "label": "Entwürfe über N Streams pausieren",
-                "hint": "Entwürfe pausieren, solange mehr Anfragen als dieser Wert gleichzeitig generieren, und laufen weiter, wenn die Last sinkt. 0 pausiert nie."
+                "hint": "Entwürfe pausieren, solange mehr Anfragen als dieser Wert gleichzeitig generieren, und laufen weiter, wenn die Last sinkt. 0 pausiert nie.",
+                "autoDefault": "1 mit MTP, 0 mit anderen Drafts",
+                "autoHint": "Bei Automatisch erstellt MTP Entwürfe für jeweils eine Anfrage: damit mehr Anfragen Entwürfe nutzen, setze eine höhere Zahl (0 pausiert nie), oder wähle Aus, um Entwürfe zu beenden. Andere Drafter pausieren nicht: Automatisch behält Entwürfe nur, wo sie schneller sind."
             },
             "picker": {
                 "label": "Entwurfsmodell",
@@ -531,10 +542,29 @@
                 "none": "Keine Schätzung für dieses Modell.",
                 "unmatched": "Keine Schätzung: Rechne mit etwa der Dateigröße plus einem KV-Cache so groß wie der Kontext des Modells."
             },
-            "adaptive": {
-                "label": "Adaptive Entwurfslänge",
-                "default": "an mit einem Entwurfsmodell, sonst aus",
-                "hint": "Wählt bei jedem Schritt, wie viele Tokens jede Anfrage entwirft, nach der gemessenen Annahmerate und Schrittzeit, und pausiert Entwürfe, solange sie sich nicht lohnen. Hilft einem Entwurfsmodell bei Chat und Fließtext. Kann mit N-Gramm-Entwürfen bei Code-Änderungen ab 4 parallelen Anfragen langsamer sein."
+            "length": {
+                "label": "Entwurfslänge",
+                "choices": {
+                    "auto": "Automatisch",
+                    "adaptive": "Adaptiv",
+                    "fixed": "Fest"
+                },
+                "docs": {
+                    "auto": "Wird im laufenden Betrieb gemessen: Entwürfe, wenn das bei der aktuellen Last schneller ist, mit passender Länge je Entwurf.",
+                    "adaptive": "Entwirft immer und wählt jede Länge bis zur Höchstzahl der Entwurfs-Tokens.",
+                    "fixed": "Entwirft immer die Höchstzahl der Entwurfs-Tokens, wie llama.cpp."
+                },
+                "auto": {
+                    "upTo": "Automatisch: bis zu {{count}} Tokens",
+                    "drafts": "Automatisch: {{engine}} entwirft bis zu {{count}} Tokens, wenn das bei der aktuellen Last schneller ist, und dekodiert sonst ohne den Drafter.",
+                    "draftsNoCount": "Automatisch: {{engine}} entwirft, wenn das bei der aktuellen Last schneller ist, und dekodiert sonst ohne den Drafter.",
+                    "adaptive": "Automatisch: adaptive Länge",
+                    "fixed": "Automatisch: feste Länge",
+                    "off": "Automatisch: keine Entwürfe",
+                    "flag": "Ein an die Engine übergebenes Flag legt das fest."
+                },
+                "override": "Für dieses Modell auf {{mode}} gesetzt.",
+                "notLoaded": "Laden Sie das Modell, um zu sehen, was Automatisch tut."
             }
         },
         "memory": {
@@ -580,11 +610,14 @@
             "options_localai_drop_page_cache": "Auf einer GPU, die sich den Speicher mit der CPU teilt, hinterlässt ein aus der Datei gelesenes Modell eine zweite Kopie der Gewichte im Seitencache. Diese Einstellung verwirft die Kopie schon beim Laden, sodass die Gewichte den Speicher nur einmal belegen und ein größeres Modell oder ein größerer Kontext passt. Die Geschwindigkeit ändert sich nicht. Beim erneuten Laden desselben Modells wird die Datei wieder von der Festplatte gelesen.",
             "options_localai_fast_sample": "Das Sampling nimmt die größten Logits direkt aus der Ausgabezeile, statt eine Kandidatenliste über das ganze Vokabular aufzubauen und zu sortieren. Die gezogenen Token sind dieselben. Dekodierung 2,7 % bis 3,8 % schneller auf GB10 mit Qwen3-8B bei 1 und 8 Streams; auf Thor liegt der Unterschied im Rauschen.",
             "options_localai_graph_arenas": "Dekodier- und spekulative Prüfschritte behalten den Graphen jeder Batch-Form, statt ihn bei jeder Änderung der Zahl der Streams oder der entworfenen Token neu aufzubauen. Backport eines offenen llama.cpp-Pull-Requests. Mit einem Draft-Modell dekodiert Qwen3-8B auf GB10 5 % bis 8 % schneller; einfache und MTP-Dekodierung gleich oder schneller.",
+            "options_localai_split_gate": "Dekodierung von Modellen mit kurzen Zeilen (kleine Modelle): Der Matrix-Vektor-Kernel liest die Gate-Gewichte in einer eigenen Schleife. Backport eines offenen llama.cpp-Pull-Requests, mit identischen Ergebnissen. Automatisch führt dies nur auf Jetson Thor aus, wo Qwen2.5 1.5B und 3B 3 % bis 4 % schneller dekodierten. Ein führt es auf jeder GPU mit diesem Kernel aus: Auf GB10 änderte sich nichts, und der Autor berichtet 11 % bis 21 % auf einer RTX 3060, was LocalAI nicht gemessen hat. Aus führt den Upstream-Code aus.",
+            "options_localai_small_k_inclusive": "Dekodierung von Modellen, deren Zeilen genau an der Grenze für kurze Zeilen liegen (zum Beispiel 2048 Werte bei Q4_K): Sie nutzen ebenfalls den Matrix-Vektor-Kernel für kurze Zeilen. Aus einer früheren Fassung eines offenen llama.cpp-Pull-Requests, mit identischen Ergebnissen. Automatisch führt dies nur auf Jetson Thor aus, wo Qwen2.5-3B Q4_K_M 18 % und OLMoE 7 % schneller dekodierten, zusammen mit der Gate-Gewichtsschleife 22 % und 18 %. Ein führt es auf jeder GPU mit diesem Kernel aus: Auf GB10 war es 1 % bis 3 % langsamer. Aus führt den Upstream-Code aus.",
             "options_localai_rdna35_q6k_mmq": "Q6_K-Gewichte mit 257 bis 512 Prompt-Tokens nutzen den quantisierten Matmul-Kernel statt einer Dequantisierung und einer hipBLAS-Matmul. Prompt-Verarbeitung für ein Q6_K-Modell mit 8B auf Strix Halo 8,7 bis 10,1 % schneller.",
             "options_localai_rdna35_fa_wmma_nogqa": "Modelle ohne Grouped-Query-Attention, etwa OLMoE, führen die Prompt-Attention auf dem WMMA-Flash-Attention-Kernel aus. Prompt-Verarbeitung für OLMoE auf Strix Halo 2 bis 6 % schneller.",
             "options_localai_metal_moe_fewrow": "MoE-Modelle mit Q8_0-Experten: 8 bis 31 Tokens, die zum selben Experten geleitet werden, teilen sich ein Lesen seiner Gewichte. OLMoE dekodierte bei 8 bis 16 Sequenzen 1,5- bis 1,7-mal schneller.",
             "options_localai_metal_fa_gqa": "Die Decode-Attention liest jedes K/V-Element einmal für alle Query-Heads einer GQA-Gruppe, ab einem KV von 4096 Tokens. Bis zu 1,10-mal schneller bei 32K Kontext.",
-            "options_localai_moe_stream": "Passt ein MoE-Modell nicht in den Speicher, bleiben seine Experten in der Modelldatei und der MoE-Cache hält die benutzten. Prompts lesen jeden Experten einmal pro 4096 Token mit mehreren Threads statt einen Page Fault nach dem anderen. Auf GB10 liefen Prompts 1,6- bis 1,7-mal schneller als mit den Experten auf der CPU aus der Abbildung und 2,5- bis 5-mal schneller als mit Aus, bei gleicher Ausgabe und halbem RAM-Spitzenverbrauch. Aus streamt wie bisher die ganze Abbildung."
+            "options_localai_moe_stream": "Passt ein MoE-Modell nicht in den Speicher, bleiben seine Experten in der Modelldatei und der MoE-Cache hält die benutzten. Prompts lesen jeden Experten einmal pro 4096 Token mit mehreren Threads statt einen Page Fault nach dem anderen. Auf GB10 liefen Prompts 1,6- bis 1,7-mal schneller als mit den Experten auf der CPU aus der Abbildung und 2,5- bis 5-mal schneller als mit Aus, bei gleicher Ausgabe und halbem RAM-Spitzenverbrauch. Aus streamt wie bisher die ganze Abbildung.",
+            "options_localai_moe_prefetch": "Während eine Schicht eines MoE-Modells, das teils von der Festplatte läuft, einen Prompt liest, werden die Experten der nächsten Schicht, die sie am meisten nutzte, von der Festplatte gelesen, so viele wie die Festplatte in dieser Zeit schafft, in 384 MiB Hostspeicher aus der Geräteebene des MoE-Caches. Auf GB10, Jetson Thor und einem Apple M4 mit 16 GB liefen Prompts von der Festplatte 1,09x bis 1,20x schneller und mit dem Modell im Page Cache 0,99x bis 1,06x, mit derselben Ausgabe und der Generierung innerhalb von 2 %. Aus liest jeden Experten, wenn die Schicht ihn braucht."
         },
         "fieldHints": {
             "options_localai_mmq_stream_k_order": "Bei langen Prompts beginnt die Antwort etwas früher; Automatisch nutzt dies nur auf NVIDIA GB10 (DGX Spark). Ausschalten, wenn die Ergebnisse genau wie ohne sein müssen, denn sie können minimal abweichen.",
@@ -595,23 +628,26 @@
             "options_localai_drop_page_cache": "Wo Prozessor und GPU den Speicher teilen, passt ein größeres Modell oder ein größerer Kontext. Ausschalten, wenn dasselbe Modell oft neu geladen wird und schneller starten soll.",
             "options_localai_fast_sample": "Antworten werden etwas schneller geschrieben, mit denselben Wörtern.",
             "options_localai_graph_arenas": "Antworten kommen etwas schneller, vor allem mit einem Draft-Modell.",
+            "options_localai_split_gate": "Kleine Modelle schreiben Antworten auf NVIDIA Jetson Thor etwas schneller, mit identischen Ergebnissen. Automatisch nutzt dies nur dort.",
+            "options_localai_small_k_inclusive": "Einige kleine Modelle, etwa Qwen2.5-3B, schreiben Antworten auf NVIDIA Jetson Thor deutlich schneller, mit identischen Ergebnissen. Automatisch nutzt dies nur dort.",
             "options_localai_rdna35_q6k_mmq": "Mit Q6_K-Modelldateien werden Prompts auf AMD-RDNA3.5-Grafik wie Strix Halo früher gelesen.",
             "options_localai_rdna35_fa_wmma_nogqa": "Manche Modelle wie OLMoE lesen Prompts auf AMD-RDNA3.5-Grafik etwas früher.",
             "options_localai_metal_moe_fewrow": "Mixture-of-Experts-Modelle im Format Q8_0 beantworten auf Apple-GPUs viele Anfragen gleichzeitig schneller.",
             "options_localai_metal_fa_gqa": "Auf Apple-GPUs werden Antworten schneller, sobald Chat oder Dokument lang sind.",
             "options_localai_moe_stream": "Mixture-of-Experts-Modelle, die teils von der Festplatte laufen, lesen Prompts früher und brauchen weniger Speicher.",
+            "options_localai_moe_prefetch": "Mixture-of-Experts-Modelle, die teils von der Festplatte laufen, lesen Prompts früher, im selben Speicher.",
             "options_fit_stream": "Was geschieht, wenn das Modell nicht in den Systemspeicher passt. Automatisch liest die Experten nur dann von der SSD, wenn das Modell nicht in den Speicher passt. An liest sie immer von der SSD. Aus lädt ein solches Modell nicht und meldet einen klaren Fehler, statt von der SSD zu lesen. Der Standard der ganzen Instanz ist die Umgebungsvariable LOCALAI_FIT_STREAM; diese Einstellung hat Vorrang. Das Streaming liest nur von der SSD und schreibt nie darauf."
         },
         "hardware": "Ändert nur {{hardware}}. Anderswo hat diese Einstellung keine Wirkung.",
         "patches": {
             "environment": {
-              "off": "Durch die Serverumgebung fest auf Aus ({{env}}). Die Modelleinstellung hat keine Wirkung.",
-              "on": "Durch die Serverumgebung fest auf An ({{env}}). Die Modelleinstellung hat keine Wirkung."
+                "off": "Durch die Serverumgebung fest auf Aus ({{env}}). Die Modelleinstellung hat keine Wirkung.",
+                "on": "Durch die Serverumgebung fest auf An ({{env}}). Die Modelleinstellung hat keine Wirkung."
             },
             "backToAutomatic": "Zurück zu Automatisch",
             "override": {
-              "off": "Für dieses Modell auf Aus gesetzt.",
-              "on": "Für dieses Modell auf An gesetzt."
+                "off": "Für dieses Modell auf Aus gesetzt.",
+                "on": "Für dieses Modell auf An gesetzt."
             },
             "auto": {
               "plain": "Automatisch",
@@ -631,8 +667,8 @@
             "counts": "Geladenes Modell: {{on}} an, {{off}} aus, {{unused}} ungenutzt.",
             "notLoaded": "Laden Sie das Modell, um zu sehen, was für diese GPU gilt.",
             "memory": {
-              "separate": "{{name}}, eigener GPU-Speicher",
-              "shared": "{{name}}, gemeinsamer Speicher"
+                "separate": "{{name}}, eigener GPU-Speicher",
+                "shared": "{{name}}, gemeinsamer Speicher"
             },
             "detected": "Erkannt: {{devices}}",
             "unusedHere": "Hier nicht genutzt ({{count}})",

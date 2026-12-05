@@ -1,0 +1,466 @@
+// SPDX-License-Identifier: MIT
+package hostops
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/mudler/LocalAI/core/services/addons/delegations"
+	"github.com/mudler/LocalAI/pkg/addons/contract"
+	"github.com/mudler/xlog"
+)
+
+// The features a delegation owner must hold, checked at each call: the
+// connector features for a message and its answers. model.chat goes through
+// the chat route, which checks its own feature, model list and quota.
+const featureConnectors = "connectors"
+
+// Bounds of the delegated operations.
+const (
+	// NotifyPerHour is how many messages one delegation may send in an hour.
+	// The binding's own outbox limit applies on top.
+	NotifyPerHour = 30
+	chatTimeout   = 5 * time.Minute
+	actionsPoll   = 500 * time.Millisecond
+)
+
+// NotifyBinding is a connector binding as the delegated operations need it.
+type NotifyBinding struct {
+	ID, Owner, Kind, Name, NotifyChat string
+	Enabled                           bool
+	// Buttons is set when the kind shows actions as buttons.
+	Buttons bool
+}
+
+// NotifyPost is one message to send.
+type NotifyPost struct {
+	Binding NotifyBinding
+	Text    string
+	// Actions carry the host's IDs (contract.DelegatedActionsPrefix and a
+	// token) and the add-on's labels. A kind without buttons gets the words.
+	Actions []contract.MessageAction
+	// Code is the reply code of the message on a kind without buttons: the
+	// person answers with a label and this code, such as "Publish K7Q2", so
+	// an ordinary message to the agent is never taken for an answer.
+	Code string
+	// Notification is the ID of the message. The poster removes its
+	// actions (Store.DeleteNotification) when a queued message fails.
+	Notification string
+}
+
+// DelegatedHost is what the delegated operations need from the host. Every
+// function is asked at each call, so a change of the owner, the binding or
+// the grant applies to the next one.
+type DelegatedHost struct {
+	Store delegations.Store
+	// Principal maps the actor of a live request to the owner name that
+	// delegations and bindings use. "" is nobody.
+	Principal func(contract.Actor) string
+	// Allowed says whether the owner of a delegation may still use a feature
+	// now: an account that was disabled or lost the feature stops at once.
+	Allowed func(ctx context.Context, owner, feature string) bool
+	// Binding reads a binding. ErrNotFound when there is none.
+	Binding func(ctx context.Context, id string) (NotifyBinding, error)
+	// Post sends a message. It reports queued when the binding waits for its
+	// own limit.
+	Post func(ctx context.Context, p NotifyPost) (queued bool, err error)
+	// Chat runs one chat completion as the owner with the body of an
+	// OpenAI-compatible request and returns the response body. Nil, or
+	// ChatOff set, refuses model.chat with ChatOff.
+	Chat    func(ctx context.Context, owner string, body []byte) ([]byte, error)
+	ChatOff string
+	// Agents runs the delegated agents. Nil, or AgentsOff set, refuses
+	// agent.run and agent.result with AgentsOff.
+	Agents    AgentRunner
+	AgentsOff string
+	// Done, when closed, stops the watch of the runs that are going.
+	Done <-chan struct{}
+	Now  func() time.Time
+
+	mu   sync.Mutex
+	sent map[string][]time.Time
+	runs agentRuns
+}
+
+func (h *DelegatedHost) now() time.Time {
+	if h.Now != nil {
+		return h.Now()
+	}
+	return time.Now()
+}
+
+// errNoDelegation is what an add-on hears for any delegation it may not use:
+// none, another add-on's, another person's, a removed one. It cannot tell
+// them apart, so it learns nothing about records that are not its own.
+var errNoDelegation = fmt.Errorf("%w: no delegation of the person for this add-on", errNotAllowed)
+
+// resolve finds the delegation of a call. With a live request of a person,
+// the ID may be left out (the person's own) and, when given, must be the
+// person's. In the background the ID is required.
+func (h *DelegatedHost) resolve(ctx context.Context, c Call, id string) (delegations.Delegation, error) {
+	actor := ""
+	if c.Actor != (contract.Actor{}) {
+		if h.Principal != nil {
+			actor = h.Principal(c.Actor)
+		}
+		if actor == "" {
+			return delegations.Delegation{}, errNoDelegation
+		}
+	}
+	var (
+		d   delegations.Delegation
+		ok  bool
+		err error
+	)
+	switch {
+	case id != "":
+		d, ok, err = h.Store.ByID(ctx, id)
+	case actor != "":
+		d, ok, err = h.Store.Get(ctx, actor, c.AddonID)
+	default:
+		return delegations.Delegation{}, fmt.Errorf("%w: delegation is required in a background call", ErrBadRequest)
+	}
+	if err != nil {
+		return delegations.Delegation{}, err
+	}
+	if !ok || d.AddonID != c.AddonID || (actor != "" && d.UserID != actor) {
+		return delegations.Delegation{}, errNoDelegation
+	}
+	return d, nil
+}
+
+// binding reads the delegated binding and checks that it is still the
+// owner's and usable for a message.
+func (h *DelegatedHost) binding(ctx context.Context, d delegations.Delegation) (NotifyBinding, error) {
+	if d.Binding == "" {
+		return NotifyBinding{}, &refusal{"the person chose no connection for this add-on"}
+	}
+	b, err := h.Binding(ctx, d.Binding)
+	if errors.Is(err, ErrNotFound) || (err == nil && b.Owner != d.UserID) {
+		// A binding that was removed, or that is no longer the owner's, is
+		// no delegation at all.
+		return NotifyBinding{}, errNoDelegation
+	}
+	if err != nil {
+		return NotifyBinding{}, err
+	}
+	return b, nil
+}
+
+func (h *DelegatedHost) owner(ctx context.Context, d delegations.Delegation, feature string) error {
+	if h.Allowed != nil && !h.Allowed(ctx, d.UserID, feature) {
+		return errNoDelegation
+	}
+	return nil
+}
+
+// RegisterDelegated registers the delegated operations over h.
+func RegisterDelegated(b *Broker, h *DelegatedHost) error {
+	if h == nil || h.Store == nil || h.Binding == nil || h.Post == nil {
+		return errors.New("the delegated operations need a store, bindings and a sender")
+	}
+	h.sent = map[string][]time.Time{}
+	h.runs = agentRuns{started: map[string][]time.Time{}, admitting: map[string]*admitLock{}}
+	for _, s := range []Spec{
+		{Op: contract.DelegationGetOp, Scope: ScopeDelegated, Handler: h.get},
+		{Op: contract.ConnectorNotifyOp, Scope: ScopeDelegated, Handler: h.notify},
+		{Op: contract.ConnectorActionsOp, Scope: ScopeDelegated, Timeout: time.Duration(contract.MaxActionsWait+10) * time.Second, Handler: h.actions},
+		{Op: contract.ModelChatOp, Scope: ScopeDelegated, Timeout: chatTimeout, Handler: h.chat},
+		{Op: contract.AgentRunOp, Scope: ScopeDelegated, Timeout: time.Duration(contract.MaxAgentWait+10) * time.Second, Handler: h.agentRun},
+		{Op: contract.AgentResultOp, Scope: ScopeDelegated, Timeout: time.Duration(contract.MaxAgentWait+10) * time.Second, Handler: h.agentResult},
+	} {
+		if err := b.Register(s); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func decodeStrict(raw json.RawMessage, v any) error {
+	d := json.NewDecoder(bytes.NewReader(raw))
+	d.DisallowUnknownFields()
+	if err := d.Decode(v); err != nil {
+		return fmt.Errorf("%w: arguments", ErrBadRequest)
+	}
+	return nil
+}
+
+func (h *DelegatedHost) get(ctx context.Context, c Call) (json.RawMessage, error) {
+	if c.Actor == (contract.Actor{}) {
+		return nil, fmt.Errorf("%w: delegation.get needs a live request of a person", ErrBadRequest)
+	}
+	if err := decodeStrict(c.Arguments, &struct{}{}); err != nil {
+		return nil, err
+	}
+	view := contract.DelegationView{}
+	d, err := h.resolve(ctx, c, "")
+	if errors.Is(err, errNoDelegation) {
+		return json.Marshal(view)
+	}
+	if err != nil {
+		return nil, err
+	}
+	view.Delegation, view.Model = d.ID, d.Model
+	if d.Binding != "" {
+		if b, err := h.binding(ctx, d); err == nil {
+			view.Binding = &contract.DelegationBinding{Kind: b.Kind, Name: b.Name, Buttons: b.Buttons}
+		}
+	}
+	if d.Agent != "" && h.Agents != nil {
+		if name, ok := h.Agents.AgentName(ctx, d.UserID, d.Agent); ok {
+			view.Agent = &contract.DelegationAgent{Name: name, Tools: len(d.AgentTools)}
+		}
+	}
+	return json.Marshal(view)
+}
+
+// allow counts one message of the delegation against NotifyPerHour. The
+// window lives on this process: only the process that runs the add-on gets
+// its calls.
+func (h *DelegatedHost) allow(id string, now time.Time) bool {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	kept := h.sent[id][:0]
+	for _, t := range h.sent[id] {
+		if now.Sub(t) < time.Hour {
+			kept = append(kept, t)
+		}
+	}
+	if len(kept) >= NotifyPerHour {
+		h.sent[id] = kept
+		return false
+	}
+	h.sent[id] = append(kept, now)
+	return true
+}
+
+func (h *DelegatedHost) notify(ctx context.Context, c Call) (json.RawMessage, error) {
+	var req contract.NotifyRequest
+	if err := decodeStrict(c.Arguments, &req); err != nil {
+		return nil, err
+	}
+	if err := req.Validate(); err != nil {
+		return nil, fmt.Errorf("%w: %s", ErrBadRequest, err.Error())
+	}
+	d, err := h.resolve(ctx, c, req.Delegation)
+	if err != nil {
+		return nil, err
+	}
+	if err := h.owner(ctx, d, featureConnectors); err != nil {
+		return nil, err
+	}
+	b, err := h.binding(ctx, d)
+	if err != nil {
+		return nil, err
+	}
+	if !b.Enabled {
+		return nil, &refusal{"the chosen connection is turned off"}
+	}
+	if b.NotifyChat == "" {
+		return nil, &refusal{"the chosen connection has no chat for notifications"}
+	}
+	now := h.now()
+	if !h.allow(d.ID, now) {
+		return nil, &refusal{fmt.Sprintf("at most %d messages an hour", NotifyPerHour)}
+	}
+	notification := delegations.NewToken()
+	post := NotifyPost{Binding: b, Text: req.Text, Notification: notification}
+	if len(req.Actions) > 0 {
+		if !b.Buttons {
+			post.Code = delegations.NewCode()
+		}
+		rows := make([]delegations.Action, 0, len(req.Actions))
+		for _, a := range req.Actions {
+			tok := delegations.NewToken()
+			// A kind with buttons takes taps only. Without buttons the
+			// answer is the label and the code of this message.
+			word := ""
+			if post.Code != "" {
+				word = contract.ReplyWord(a.Label + " " + post.Code)
+			}
+			rows = append(rows, delegations.Action{Token: tok, Notification: notification, AddonID: c.AddonID, Delegation: d.ID, UserID: d.UserID,
+				Binding: b.ID, Chat: b.NotifyChat, Action: a.ID, Label: a.Label, Word: word,
+				CreatedAt: now.UTC(), ExpiresAt: now.UTC().Add(time.Duration(req.ExpiresInSeconds) * time.Second)})
+			post.Actions = append(post.Actions, contract.MessageAction{ID: contract.DelegatedActionsPrefix + tok, Label: a.Label})
+		}
+		// The actions exist before the message, so a fast tap finds them.
+		if err := h.Store.AddActions(ctx, rows); err != nil {
+			return nil, err
+		}
+		if err := h.Store.Sweep(ctx, now); err != nil {
+			xlog.Warn("add-on actions: could not remove old actions", "error", err)
+		}
+	}
+	queued, err := h.Post(ctx, post)
+	if err != nil {
+		if len(req.Actions) > 0 {
+			// Nobody saw the message: its actions must not take an answer.
+			if derr := h.Store.DeleteNotification(ctx, notification); derr != nil {
+				xlog.Warn("add-on actions: could not remove the actions of a message that was not sent", "error", derr)
+			}
+		}
+		return nil, err
+	}
+	xlog.Info("add-on notification sent", "addon", c.AddonID, "binding", b.ID, "actions", len(req.Actions), "queued", queued)
+	return json.Marshal(contract.NotifyResult{Delegation: d.ID, Notification: notification, Queued: queued, Buttons: b.Buttons})
+}
+
+func (h *DelegatedHost) actions(ctx context.Context, c Call) (json.RawMessage, error) {
+	var req contract.ActionsRequest
+	if err := decodeStrict(c.Arguments, &req); err != nil {
+		return nil, err
+	}
+	if err := req.Validate(); err != nil {
+		return nil, fmt.Errorf("%w: %s", ErrBadRequest, err.Error())
+	}
+	// The acknowledged answers go first, so they are not returned again.
+	if err := h.Store.Ack(ctx, c.AddonID, req.Ack, h.now()); err != nil {
+		return nil, err
+	}
+	deadline := h.now().Add(time.Duration(req.WaitSeconds) * time.Second)
+	for {
+		rows, err := h.Store.Pending(ctx, c.AddonID, req.Limit)
+		if err != nil {
+			return nil, err
+		}
+		if len(rows) > 0 || !h.now().Before(deadline) {
+			out := contract.ActionsResult{Actions: make([]contract.ActionEvent, 0, len(rows))}
+			for _, r := range rows {
+				ev := contract.ActionEvent{Notification: r.Notification, Action: r.Action, Delegation: r.Delegation,
+					Binding: contract.DelegationBinding{ID: r.Binding}, Sender: contract.ActionSender{ID: r.SenderID, Name: r.SenderName, Username: r.SenderUsername},
+					Via: r.Via}
+				if r.ConsumedAt != nil {
+					ev.At = r.ConsumedAt.UTC().Format(time.RFC3339)
+				}
+				if b, err := h.Binding(ctx, r.Binding); err == nil {
+					ev.Binding.Kind, ev.Binding.Name = b.Kind, b.Name
+				}
+				out.Actions = append(out.Actions, ev)
+			}
+			return json.Marshal(out)
+		}
+		select {
+		case <-ctx.Done():
+			return json.Marshal(contract.ActionsResult{Actions: []contract.ActionEvent{}})
+		case <-time.After(actionsPoll):
+		}
+	}
+}
+
+func (h *DelegatedHost) chat(ctx context.Context, c Call) (json.RawMessage, error) {
+	if h.Chat == nil || h.ChatOff != "" {
+		msg := h.ChatOff
+		if msg == "" {
+			msg = "this server runs no models"
+		}
+		return nil, &refusal{msg}
+	}
+	var req contract.ChatRequest
+	if err := decodeStrict(c.Arguments, &req); err != nil {
+		return nil, err
+	}
+	if err := req.Validate(); err != nil {
+		return nil, fmt.Errorf("%w: %s", ErrBadRequest, err.Error())
+	}
+	d, err := h.resolve(ctx, c, req.Delegation)
+	if err != nil {
+		return nil, err
+	}
+	if d.Model == "" {
+		return nil, &refusal{"the person chose no model for this add-on"}
+	}
+	if req.Model != "" && req.Model != d.Model {
+		return nil, fmt.Errorf("%w: the model is not the one the person chose", errNotAllowed)
+	}
+	body := map[string]any{"model": d.Model, "messages": req.Messages, "stream": false}
+	if len(req.Tools) > 0 {
+		body["tools"] = req.Tools
+	}
+	for k, v := range map[string]json.RawMessage{"tool_choice": req.ToolChoice, "response_format": req.ResponseFormat, "stop": req.Stop} {
+		if len(v) > 0 {
+			body[k] = v
+		}
+	}
+	if req.MaxTokens > 0 {
+		body["max_tokens"] = req.MaxTokens
+	}
+	if req.Temperature != nil {
+		body["temperature"] = *req.Temperature
+	}
+	if req.TopP != nil {
+		body["top_p"] = *req.TopP
+	}
+	if req.Seed != nil {
+		body["seed"] = *req.Seed
+	}
+	raw, err := json.Marshal(body)
+	if err != nil {
+		return nil, fmt.Errorf("%w: arguments", ErrBadRequest)
+	}
+	resp, err := h.Chat(ctx, d.UserID, raw)
+	if err != nil {
+		return nil, err
+	}
+	var out struct {
+		Model   string `json:"model"`
+		Choices []struct {
+			Message      json.RawMessage `json:"message"`
+			FinishReason string          `json:"finish_reason"`
+		} `json:"choices"`
+		Usage json.RawMessage `json:"usage"`
+	}
+	if err := json.Unmarshal(resp, &out); err != nil || len(out.Choices) == 0 {
+		return nil, errors.New("the model gave no answer")
+	}
+	xlog.Info("add-on model call", "addon", c.AddonID, "model", d.Model, "background", c.Actor == (contract.Actor{}))
+	return json.Marshal(contract.ChatResult{Delegation: d.ID, Model: d.Model, Message: out.Choices[0].Message, FinishReason: out.Choices[0].FinishReason, Usage: out.Usage})
+}
+
+// ChatRefusal builds the error of Chat for a refusal of the chat route,
+// which the add-on may read. status is the route's status; message is one
+// line of the route's own words for a 4xx answer (the route builds it without
+// a path or a secret) and is not used for a server error. loading says that
+// the model is still loading.
+//
+//   - 400 and 422: a request the add-on can fix, bad_request with the words.
+//   - 401 and 403: the person may not use the model (an account that is off,
+//     a feature or model taken away), scope.
+//   - 429: the person's quota or rate limit, conflict that says so.
+//   - a model that is loading: conflict that says to try again.
+//   - 5xx: conflict with a fixed sentence; the detail stays in the host log.
+//   - any other 4xx: conflict with the words.
+func ChatRefusal(status int, message string, loading bool) error {
+	m := strings.TrimSpace(strings.SplitN(message, "\n", 2)[0])
+	if len(m) > 200 {
+		m = m[:200]
+	}
+	switch {
+	case loading:
+		return &refusal{"the model is loading; try again later"}
+	case status == 400 || status == 422:
+		if m == "" {
+			m = "the model cannot take this request"
+		}
+		return fmt.Errorf("%w: %s", ErrBadRequest, m)
+	case status == 401 || status == 403:
+		return fmt.Errorf("%w: the person may not use the model now", errNotAllowed)
+	case status == 429:
+		return &refusal{"the person's quota or rate limit for the model is spent; try again later"}
+	case status >= 500:
+		return &refusal{"the model failed to answer"}
+	}
+	if m == "" {
+		m = "the model refused the request"
+	}
+	return &refusal{m}
+}
+
+// Refusal is a conflict that tells the add-on why, in a sentence with no
+// path or secret: the host refuses because of a state the person can change.
+func Refusal(message string) error { return &refusal{message} }

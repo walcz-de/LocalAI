@@ -223,6 +223,42 @@ type EngineDefaults struct {
 	// switch that is missing is unknown (an older backend, or a llama.cpp
 	// tree without the patch report).
 	Switches []EngineSwitch `json:"switches"`
+	// Drafting is the speculative decoding decision of this load. Absent
+	// when the model has no drafter, or the backend does not report it.
+	Drafting *EngineDrafting `json:"drafting,omitempty"`
+}
+
+// EngineDrafting is the draft mode a load resolved to (model option
+// spec_mode). It is the decision at load time: in automatic mode the choice
+// between drafting and plain decoding follows the load, and only the backend
+// log shows it.
+type EngineDrafting struct {
+	// Mode is "auto" (the backend measures drafting against plain decoding
+	// while it serves and keeps the faster), "adaptive" (always draft, with
+	// an adaptive length), "fixed" (always draft NMax tokens) or "off".
+	Mode string `json:"mode"`
+	// SetBy is "default" (nothing set), "model" (spec_mode or the older
+	// spec_adaptive option) or "flag" (a flag passed through to llama.cpp).
+	SetBy string `json:"set_by"`
+	// Types are the drafting kinds of the load, for example "draft-mtp".
+	Types []string `json:"types"`
+	// NMax is the longest draft, in tokens.
+	NMax int `json:"n_max"`
+	// NMaxSetBy is "auto" (automatic mode chose NMax), "model" (spec_n_max)
+	// or "default" (llama.cpp's value).
+	NMaxSetBy string `json:"n_max_set_by"`
+	// PMin is the acceptance threshold: the drafter stops a draft when it is
+	// less sure than this. Absent from older backends.
+	PMin *float64 `json:"p_min,omitempty"`
+	// PMinSetBy is "auto" (automatic mode chose PMin for the drafter),
+	// "model" (spec_p_min) or "default" (llama.cpp's value).
+	PMinSetBy string `json:"p_min_set_by,omitempty"`
+	// MaxStreams is the number of generating requests above which drafting
+	// pauses; 0 never pauses. Absent in builds without paged serving.
+	MaxStreams *int `json:"max_streams,omitempty"`
+	// MaxStreamsSetBy is "model" (spec_max_streams), "auto" (automatic mode
+	// chose it for the drafter: 1 for MTP, 0 for the others) or "default".
+	MaxStreamsSetBy string `json:"max_streams_set_by,omitempty"`
 }
 
 // EngineDevice is one device of an EngineDefaults report.
@@ -739,6 +775,9 @@ type SettingsResponse struct {
 	// MemoryRevision is the revision of the cluster memory settings after a
 	// save (distributed mode), or the current one on a 409.
 	MemoryRevision int64 `json:"memory_revision,omitempty"`
+	// SettingsRevision is the revision of the cluster-wide runtime settings
+	// after a save (distributed mode), or the current one on a 409.
+	SettingsRevision int64 `json:"settings_revision,omitempty"`
 }
 
 // RouterDecideRequest is the input for POST /api/router/decide — the

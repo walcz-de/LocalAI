@@ -28,6 +28,7 @@
       ]
     },
     "network": {
+      "exactDestinations": true,
       "kind": "egress-check",
       "title": "Sandbox"
     },
@@ -398,7 +399,8 @@
                 }
               ]
             }
-          ]
+          ],
+          "customProfiles": true
         }
       },
       {
@@ -654,12 +656,19 @@
       }
     }
   },
+  "data": {
+    "cache": [
+      "kvm-bin",
+      "runsc",
+      "unpacked"
+    ]
+  },
   "dataFormat": {
     "max": 1,
     "min": 1
   },
   "executable": "sandbox",
-  "featureLevel": 14,
+  "featureLevel": 22,
   "host": {
     "max": 1,
     "min": 1

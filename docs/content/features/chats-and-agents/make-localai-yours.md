@@ -23,7 +23,7 @@ Every change is a file, so it has a history and you can undo it. The settings pa
 | Saved setups of a new chat | "Save this as a setup called Coding" | `LocalAI/setups.json` |
 | The model for pictures, speech and other work | "Use kokoro for speech from now on" | `LocalAI/defaults.json` |
 | The widgets on Home | "Show my open tasks on Home" | `LocalAI/home.json` and a data file |
-| The look | "Use the light theme, a serif font and round corners" | `LocalAI/ui.json` |
+| The look | "Use the Nord theme in light mode, a serif font and round corners" | `LocalAI/ui.json` |
 | A few labels of the app | "Call the New chat button New thread" | `LocalAI/ui.json` |
 | The sidebar | "Hide Agents and rename Skills to Recipes" | `LocalAI/nav.json` |
 | Your own slash commands | "Add a /standup command that writes my standup" | `LocalAI/commands.json` |
@@ -204,13 +204,14 @@ chat starts from the defaults.
 
 ### Starting a chat from a setup
 
-On Home, the Setup chip is the first chip of the message box. Its menu lists
-your setups with the model and a short summary of each one. Pick one to load
-its model, tool switches and effort into the new chat. A line under the box
-shows what is loaded. When you change the model, a switch or the effort, the
-chip says "edited" and the line offers `Update "name"`, `Save as new…` and
-`Reset`. "Save current setup as…" and "Manage setups" are at the bottom of the
-menu. Manage lets you rename, reorder and delete setups and choose the default.
+On Home, your setups are tabs on top of the message box. The first four have a
+tab of their own, and the setup in use always has one. The menu at the end of
+the tabs lists every setup with its model and a short summary, with "Save
+current setup as…" and "Manage setups" at the bottom. Pick one to load its
+model, tool switches and effort into the new chat. A line under the box shows
+what is loaded. When you change the model, a switch or the effort, the tab says
+"edited" and the line offers `Update "name"`, `Save as new…` and `Reset`.
+Manage lets you rename, reorder and delete setups and choose the default.
 
 A new chat starts from the default setup. The default is the saved setup that
 was in use when you sent your last message. Sending with no setup in use
@@ -219,7 +220,7 @@ default; use Update to keep your edits. The first time you send a message with
 no setups, LocalAI saves the box as "My default" and offers a Rename action. If
 the model of a setup is not installed, the chat keeps the model it has and the line says so;
 the setup is not changed. A saved agent decides the model and tools of its
-chat, so the chip is off while you have one chosen. The line under the box
+chat, so the tabs are off while you have one chosen. The line under the box
 then says why and keeps "Manage setups" at hand.
 
 ## Default models
@@ -431,7 +432,7 @@ widget, adds the widget, and proposes a schedule trigger with
 `propose_trigger`. Nothing runs until you confirm the trigger on its card. Each
 run is one chat turn on your model, so it uses your models and counts toward
 your usage; keep at least an hour between runs. Pause, resume or delete the
-trigger on the Triggers page (see [triggers]({{% relref "/features/chats-and-agents/chats-agents" %}})). A
+trigger on the Automations page (see [triggers]({{% relref "/features/chats-and-agents/chats-agents" %}})). A
 failed run keeps the last good data, marked as stale.
 
 ## Sharing pages
@@ -445,18 +446,54 @@ before they allow it, and a change by its author asks again. See
 `LocalAI/ui.json`, edited in **Account > Appearance**:
 
 ```json
-{ "theme": "light", "accent": "#3b82f6", "density": "compact" }
+{ "palette": "nord", "theme": "light", "accent": "#3b82f6", "density": "compact" }
 ```
 
-`theme` is `dark`, `light` or `system`. The Appearance tab applies a change at
+You choose two things separately: a theme (`palette`, the colours) and a mode
+(`theme`: `dark`, `light` or `system`). The Appearance tab applies a change at
 once and keeps it when you save. `pinnedPages` lists the pages pinned under **Pages** in the sidebar.
 
+### Themes
+
+**Account > Appearance** shows a small preview of each theme in the mode you
+picked. Each theme has a dark and a light variant.
+
+| Theme | `palette` |
+|---|---|
+| LocalAI (default) | `localai` |
+| Graphite | `graphite` |
+| Paper | `paper` |
+| Black | `black` |
+| High contrast | `high-contrast` |
+| Terminal (uses the monospace font) | `terminal` |
+| Dusk | `dusk` |
+| Neon | `neon` |
+| Nord | `nord` |
+| Dracula | `dracula` |
+| Solarized | `solarized` |
+
+- The sun and moon button switches between dark and light inside your theme.
+- The browser keeps a copy of your theme, per account, so a reload starts with
+  it. Without the chats feature, the Appearance tab keeps your theme and mode in
+  the browser only.
+- A theme in `ui.json` wins over the browser copy. An id that LocalAI does not
+  know shows the LocalAI theme.
+- A font you set in `look` replaces the monospace font of Terminal in messages
+  and the message box.
+- The accent colours that an administrator sets in the branding apply on every
+  theme, darkened or lightened as much as the theme needs.
+- Nord, Dracula (with its light variant, Alucard) and Solarized follow the
+  published palettes of their authors, under the MIT License. Some colours are
+  adjusted so that text stays readable.
+
+### Accent colour
+
 `accent` must keep a contrast of at least 4.5:1 against the page in the theme
-you use. The Appearance tab shows the ratio beside the colour and does not save
-a colour that fails. If the file holds an accent that fails in the current
-theme (for example a dark teal in the dark theme), LocalAI does not use it and
-shows the default accent; the Appearance tab says why. The check runs again
-when you change the theme. Text on a filled accent (a button) takes the text
+and mode you use. The Appearance tab shows the ratio beside the colour and does
+not save a colour that fails. If the file holds an accent that fails (for
+example a dark teal in a dark mode), LocalAI does not use it and shows the
+accent of the theme; the Appearance tab says why. The check runs again when you
+change the theme or the mode. Text on a filled accent (a button) takes the text
 or the page colour of the theme, whichever reads better.
 
 ### Fonts, corners, messages and code
@@ -569,7 +606,11 @@ address. Ask the assistant ("move Models under a group called Tools and hide
 Agents") or use the tab: drag a row or use the arrows, rename it in place, hide
 it with the eye, press **Add group** or **Add link**. A live copy of the sidebar
 on the right shows the result as you edit. **Reset to default** is always there.
-Without the file the sidebar is the default one.
+Without the file the sidebar is the default one: New chat and Home, a
+**Workspace** group (Projects, Files, Pages, Knowledge), a **Build** group
+(Agents, Skills, Connections, Add-ons), the recent chats, and Models,
+Notifications and Administration at the bottom. With the file, the sidebar
+follows your order and your groups only.
 
 ```json
 {
@@ -722,7 +763,7 @@ in three places of the app, left to right:
 |---|---|---|
 | `chatHeader` | The bar over a chat, before find and settings | at most 4 |
 | `sidebarFooter` | The foot of the sidebar, on every screen (hidden while the sidebar is collapsed) | at most 3 |
-| `composerToolbar` | Beside the attach button of the message box of a chat | at most 6 |
+| `composerToolbar` | The toolbar of the message box of a chat, after the attach button and the add-on buttons | at most 6 |
 
 ```json
 {

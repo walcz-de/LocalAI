@@ -1,7 +1,7 @@
 import { test, expect } from './coverage-fixtures.js'
 import {
   ALL_EXPERTS, CONFIGS, DISCRETE_DEFAULTS, GB10_DEFAULTS, INKLING_COMMAND, INKLING_OT, MIXED_COMMAND, MODEL, NVIDIA_DEFAULTS,
-  loadedModel, mockRuntime, sw,
+  loadedModel, mockRuntime, sw, THOR_DEFAULTS, MTP_DRAFTING,
 } from './engine-runtime-fixtures.js'
 
 // The Runtime tuning section of the model editor for the first engine,
@@ -209,7 +209,7 @@ test.describe('Runtime tuning: LocalAI speed patches', () => {
     // switch keeps the words of the schema.
     await expect(page.getByTestId('rt-not-loaded')).toHaveText('Load the model to see what applies to this GPU.')
     await expect(page.getByTestId('rt-detected')).toHaveCount(0)
-    await expect(page.getByTestId('rt-switches-toggle')).toHaveText('All switches (13)')
+    await expect(page.getByTestId('rt-switches-toggle')).toHaveText('All switches (16)')
     await expect(field(page, 'options-localai_pdl_stage-field')).toBeHidden()
     await openSwitches(page)
     // Each switch says the hardware it changes: CUDA, ROCm, Metal, every backend, or any GPU with the MoE cache.
@@ -222,11 +222,14 @@ test.describe('Runtime tuning: LocalAI speed patches', () => {
       localai_drop_page_cache: 'Linux, GPU that shares memory with the CPU',
       localai_fast_sample: 'Every backend',
       localai_graph_arenas: 'Every backend',
+      localai_split_gate: 'NVIDIA CUDA and AMD ROCm (not RDNA)',
+      localai_small_k_inclusive: 'NVIDIA CUDA and AMD ROCm (not RDNA)',
       localai_rdna35_q6k_mmq: 'AMD ROCm, RDNA3.5',
       localai_rdna35_fa_wmma_nogqa: 'AMD ROCm, RDNA3.5',
       localai_metal_moe_fewrow: 'Apple Metal',
       localai_metal_fa_gqa: 'Apple Metal',
       localai_moe_stream: 'Any GPU, for mixture-of-experts models that run partly from disk',
+      localai_moe_prefetch: 'Any GPU, for mixture-of-experts models that run partly from disk',
     }
     for (const [option, text] of Object.entries(hardware)) {
       await expect(field(page, `options-${option}-hardware`), option).toHaveText(text)
@@ -237,6 +240,11 @@ test.describe('Runtime tuning: LocalAI speed patches', () => {
     for (const option of ['localai_mmq_stream_k_order', 'localai_fa_ncols2']) {
       await expect(field(page, `options-${option}-`), option).toHaveText('Default (Auto)')
       await expect(field(page, `options-${option}-field`), option).toContainText('GB10')
+    }
+    // The two short-row mat-vec switches are Auto when unset: on only on Jetson Thor.
+    for (const option of ['localai_split_gate', 'localai_small_k_inclusive']) {
+      await expect(field(page, `options-${option}-`), option).toHaveText('Default (Auto)')
+      await expect(field(page, `options-${option}-field`), option).toContainText('Jetson Thor')
     }
     // The MoE switch is Auto when unset: on only for MXFP4 on GB10. The hint says what On does.
     await expect(field(page, 'options-localai_moe_group_small-')).toHaveText('Default (Auto)')
@@ -283,10 +291,10 @@ test.describe('Runtime tuning: LocalAI speed patches', () => {
     // Upstream llama.cpp turns every switch off, and shows as the current one.
     await field(page, 'patches-patchesUpstream').click()
     await expect(field(page, 'patches-patchesUpstream')).toHaveAttribute('aria-checked', 'true')
-    for (const option of ['localai_mmq_stream_k_order', 'localai_fa_ncols2', 'localai_pdl_stage', 'localai_mmq_few_start', 'localai_moe_group_small', 'localai_drop_page_cache', 'localai_fast_sample', 'localai_graph_arenas', 'localai_rdna35_q6k_mmq', 'localai_rdna35_fa_wmma_nogqa', 'localai_metal_moe_fewrow', 'localai_metal_fa_gqa', 'localai_moe_stream']) {
+    for (const option of ['localai_mmq_stream_k_order', 'localai_fa_ncols2', 'localai_pdl_stage', 'localai_mmq_few_start', 'localai_moe_group_small', 'localai_drop_page_cache', 'localai_fast_sample', 'localai_graph_arenas', 'localai_split_gate', 'localai_small_k_inclusive', 'localai_rdna35_q6k_mmq', 'localai_rdna35_fa_wmma_nogqa', 'localai_metal_moe_fewrow', 'localai_metal_fa_gqa', 'localai_moe_stream', 'localai_moe_prefetch']) {
       await expect(field(page, `options-${option}-false`), option).toHaveAttribute('aria-checked', 'true')
     }
-    await expect(page.getByTestId('rt-applied')).toContainText('Upstream llama.cpp: 13 settings changed')
+    await expect(page.getByTestId('rt-applied')).toContainText('Upstream llama.cpp: 16 settings changed')
 
     // One switch changed by hand: Custom, which changes nothing.
     await field(page, 'options-localai_pdl_stage-').click()
@@ -301,13 +309,13 @@ test.describe('Runtime tuning: LocalAI speed patches', () => {
     await expect(save(page)).toBeDisabled()
     expect(state.patches).toHaveLength(0)
 
-    // A saved file holds only what was chosen: Upstream llama.cpp is thirteen false options.
+    // A saved file holds only what was chosen: Upstream llama.cpp is sixteen false options.
     await field(page, 'patches-patchesUpstream').click()
     await save(page).click()
     await expect.poll(() => state.patches.length).toBe(1)
     expect([...lastPatch(state).options].sort()).toEqual([
-      'keep_me:true', 'localai_drop_page_cache:false', 'localai_fa_ncols2:false', 'localai_mmq_stream_k_order:false', 'localai_fast_sample:false', 'localai_graph_arenas:false', 'localai_metal_fa_gqa:false', 'localai_metal_moe_fewrow:false', 'localai_moe_group_small:false',
-      'localai_mmq_few_start:false', 'localai_moe_stream:false', 'localai_pdl_stage:false', 'localai_rdna35_fa_wmma_nogqa:false', 'localai_rdna35_q6k_mmq:false',
+      'keep_me:true', 'localai_drop_page_cache:false', 'localai_fa_ncols2:false', 'localai_mmq_stream_k_order:false', 'localai_fast_sample:false', 'localai_graph_arenas:false', 'localai_split_gate:false', 'localai_small_k_inclusive:false', 'localai_metal_fa_gqa:false', 'localai_metal_moe_fewrow:false', 'localai_moe_group_small:false',
+      'localai_mmq_few_start:false', 'localai_moe_prefetch:false', 'localai_moe_stream:false', 'localai_pdl_stage:false', 'localai_rdna35_fa_wmma_nogqa:false', 'localai_rdna35_q6k_mmq:false',
     ].sort())
   })
 })
@@ -320,8 +328,8 @@ test.describe('Runtime tuning: what the loaded model detected', () => {
     await ready(page)
     await expect(page.getByTestId('rt-detected')).toHaveText('Detected: NVIDIA GB10, shared memory (sm_121)')
     await expect(page.getByTestId('rt-not-loaded')).toHaveCount(0)
-    await expect(page.getByTestId('rt-switch-summary')).toHaveText('Loaded model: 9 on, 0 off, 4 not used.')
-    await expect(page.getByTestId('rt-switches-toggle')).toHaveText('Switches for this GPU (9)')
+    await expect(page.getByTestId('rt-switch-summary')).toHaveText('Loaded model: 10 on, 2 off, 4 not used.')
+    await expect(page.getByTestId('rt-switches-toggle')).toHaveText('Switches for this GPU (12)')
     await expect(page.getByTestId('rt-switches-unused-toggle')).toHaveText('Not used on this hardware (4)')
     await openSwitches(page)
     await expect(label(page, 'pdl_stage')).toHaveText('Automatic: on for this GPU')
@@ -337,19 +345,27 @@ test.describe('Runtime tuning: what the loaded model detected', () => {
     await open(page, MODEL, { loaded: loadedModel(DISCRETE_DEFAULTS) })
     await ready(page)
     await expect(page.getByTestId('rt-detected')).toHaveText('Detected: AMD Radeon RX 7900 XTX, separate GPU memory (gfx1100)')
-    await expect(page.getByTestId('rt-switches-toggle')).toHaveText('Switches for this GPU (3)')
-    await expect(page.getByTestId('rt-switches-unused-toggle')).toHaveText('Not used on this hardware (10)')
+    await expect(page.getByTestId('rt-switches-toggle')).toHaveText('Switches for this GPU (4)')
+    await expect(page.getByTestId('rt-switches-unused-toggle')).toHaveText('Not used on this hardware (12)')
   })
 
   test('an NVIDIA card shows the GB10-only switches as off by Automatic, ahead of what it does not use', async ({ page }) => {
     await open(page, MODEL, { loaded: loadedModel(NVIDIA_DEFAULTS) })
     await ready(page)
-    await expect(page.getByTestId('rt-switches-toggle')).toHaveText('Switches for this GPU (6)')
+    await expect(page.getByTestId('rt-switches-toggle')).toHaveText('Switches for this GPU (9)')
     await openSwitches(page)
     await expect(label(page, 'mmq_stream_k_order')).toHaveText('Automatic: off for this GPU')
     await expect(label(page, 'fa_ncols2')).toHaveText('Automatic: off for this GPU')
     await expect(label(page, 'mmq_stream_k_order')).toBeVisible()
     await expect(label(page, 'pdl_stage')).toBeHidden()
+  })
+
+  test('a Jetson Thor runs the short-row switches on Automatic', async ({ page }) => {
+    await open(page, MODEL, { loaded: loadedModel(THOR_DEFAULTS) })
+    await ready(page)
+    await openSwitches(page)
+    await expect(label(page, 'split_gate')).toHaveText('Automatic: on for this GPU')
+    await expect(label(page, 'small_k_inclusive')).toHaveText('Automatic: on for this GPU')
   })
 
   test('a switch shows plain words and keeps the technical ones behind More', async ({ page }) => {
@@ -439,6 +455,103 @@ test.describe('Runtime tuning: what the loaded model detected', () => {
     await openSwitches(page)
     await page.getByTestId('rt-switches-unused-toggle').click()
     expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(0)
+  })
+})
+
+test.describe('Runtime tuning: draft length', () => {
+  const mtp = (...options) => ({
+    [MODEL]: `name: moe-lab\nbackend: llama-cpp\nparameters:\n  model: moe.gguf\noptions:\n${['spec_type:draft-mtp', ...options].map(o => `  - ${o}\n`).join('')}`,
+  })
+  const choice = (page, id) => page.getByTestId(`rt-draft-length-${id}`)
+  const about = page => page.getByTestId('rt-draft-length-about')
+  const loaded = (drafting = MTP_DRAFTING) => loadedModel({ ...GB10_DEFAULTS, drafting })
+
+  test('Automatic shows how far the loaded model drafts', async ({ page }) => {
+    await open(page, MODEL, { configs: mtp(), loaded: loaded() })
+    await expect(choice(page, 'auto')).toHaveAttribute('aria-checked', 'true')
+    await expect(choice(page, 'auto')).toHaveText('Automatic: up to 6 tokens')
+    await expect(about(page)).toHaveText('Automatic: llama.cpp drafts up to 6 tokens when drafting is faster for the current load, and decodes without the drafter otherwise.')
+    await expect(page.getByTestId('rt-draft-length-override')).toHaveCount(0)
+    await expect(page.getByTestId('rt-draft-length-not-loaded')).toHaveCount(0)
+    // The longest draft is Automatic's to pick, not llama.cpp's default of 3.
+    await expect(field(page, 'options-spec_n_max')).toHaveAttribute('placeholder', 'Default (6)')
+    // Automatic pauses MTP above the stream count the model reported, and says how to change it.
+    await expect(field(page, 'options-spec_max_streams')).toHaveAttribute('placeholder', 'Default (1)')
+    await expect(page.getByTestId('rt-drafting').getByRole('textbox', { name: 'Acceptance threshold' })).toHaveAttribute('placeholder', 'Default (0.75)')
+    await expect(page.getByTestId('rt-drafting')).toContainText('to let more requests draft, set a higher number')
+  })
+
+  test('the stream pause shows the rule before the model loads, and the Fixed default on Fixed', async ({ page }) => {
+    await open(page, MODEL, { configs: mtp() })
+    await expect(field(page, 'options-spec_max_streams')).toHaveAttribute('placeholder', 'Default (1 with MTP, 0 with other drafters)')
+    await choice(page, 'fixed').click()
+    // Adaptive and Fixed pause above 4 streams.
+    await expect(field(page, 'options-spec_max_streams')).toHaveAttribute('placeholder', 'Default (4)')
+    await expect(page.getByTestId('rt-drafting')).not.toContainText('to let more requests draft')
+  })
+
+  test('a spec_max_streams the user sets is written as an option', async ({ page }) => {
+    const state = await open(page, MODEL, { configs: mtp(), loaded: loaded() })
+    await field(page, 'options-spec_max_streams').fill('2')
+    await field(page, 'options-spec_max_streams').blur()
+    await save(page).click()
+    await expect.poll(() => state.patches.length).toBeGreaterThan(0)
+    expect(lastPatch(state).options).toEqual(['spec_type:draft-mtp', 'spec_max_streams:2'])
+  })
+
+  test('before the model loads it asks for a load', async ({ page }) => {
+    await open(page, MODEL, { configs: mtp() })
+    await expect(choice(page, 'auto')).toHaveText('Automatic')
+    await expect(page.getByTestId('rt-draft-length-not-loaded')).toHaveText('Load the model to see what Automatic does.')
+    await expect(field(page, 'options-spec_n_max')).toHaveAttribute('placeholder', 'Default')
+  })
+
+  test('a set spec_mode goes back to Automatic and leaves no spec_mode', async ({ page }) => {
+    const state = await open(page, MODEL, {
+      configs: mtp('spec_mode:fixed'),
+      loaded: loaded({ ...MTP_DRAFTING, mode: 'fixed', set_by: 'model' }),
+    })
+    await expect(choice(page, 'fixed')).toHaveAttribute('aria-checked', 'true')
+    await expect(page.getByTestId('rt-draft-length-override')).toContainText('Set to Fixed for this model.')
+    await page.getByTestId('rt-draft-length-automatic').click()
+    await expect(choice(page, 'auto')).toHaveAttribute('aria-checked', 'true')
+    // The report still tells of the old setting, so it is not repeated.
+    await expect(choice(page, 'auto')).toHaveText('Automatic')
+    await save(page).click()
+    await expect.poll(() => state.patches.length).toBeGreaterThan(0)
+    expect(lastPatch(state).options).toEqual(['spec_type:draft-mtp'])
+  })
+
+  test('an older spec_adaptive:true reads as Adaptive and is replaced on a change', async ({ page }) => {
+    const state = await open(page, MODEL, { configs: mtp('spec_adaptive:true') })
+    await expect(choice(page, 'adaptive')).toHaveAttribute('aria-checked', 'true')
+    await choice(page, 'fixed').click()
+    await save(page).click()
+    await expect.poll(() => state.patches.length).toBeGreaterThan(0)
+    expect(lastPatch(state).options).toEqual(['spec_type:draft-mtp', 'spec_mode:fixed'])
+  })
+
+  test('Off has no draft length and removes both options', async ({ page }) => {
+    const state = await open(page, MODEL, { configs: mtp('spec_mode:adaptive', 'spec_adaptive:true') })
+    await expect(choice(page, 'adaptive')).toHaveAttribute('aria-checked', 'true')
+    await page.getByTestId('rt-draft-mode-off').click()
+    await expect(page.getByTestId('rt-draft-length')).toHaveCount(0)
+    await save(page).click()
+    await expect.poll(() => state.patches.length).toBeGreaterThan(0)
+    expect(lastPatch(state).options ?? []).not.toEqual(expect.arrayContaining([expect.stringMatching(/^spec_(mode|adaptive)/)]))
+  })
+
+  test('spec_mode:off reads as the Off mode', async ({ page }) => {
+    await open(page, MODEL, { configs: mtp('spec_mode:off') })
+    await expect(page.getByTestId('rt-draft-mode-off')).toHaveAttribute('aria-checked', 'true')
+    await expect(page.getByTestId('rt-draft-length')).toHaveCount(0)
+  })
+
+  test('the choice fits a phone', async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 })
+    await open(page, MODEL, { configs: mtp(), loaded: loaded() })
+    await expect(choice(page, 'auto')).toHaveText('Automatic: up to 6 tokens')
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390)
   })
 })
 

@@ -1,0 +1,342 @@
+// SPDX-License-Identifier: MIT
+package hostops
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"sync"
+	"time"
+
+	"github.com/mudler/LocalAI/core/services/addons/delegations"
+	"github.com/mudler/LocalAI/pkg/addons/contract"
+	"github.com/mudler/xlog"
+)
+
+// agent.run and agent.result: an add-on runs the saved agent that the person
+// delegated to it, with the tools the person allowed. The host runs it as an
+// unattended run of the person (AgentRunner); this file checks the
+// delegation, the limits and the answer.
+
+// Bounds of the agent runs.
+const (
+	// AgentRunsPerHour is how many runs one delegation may start in an hour.
+	AgentRunsPerHour = 20
+	// AgentRunsAtOnce is how many runs of one delegation may run at once.
+	AgentRunsAtOnce = 2
+	// agentWatchLimit bounds how long the host watches a run to post its
+	// reply: longer than any run limit.
+	agentWatchLimit = 2 * time.Hour
+	agentPoll       = time.Second
+)
+
+// featureAgents is the feature the owner of a delegation needs for its runs.
+const featureAgents = "agents"
+
+// Errors of an AgentRunner.
+var (
+	// ErrAgentGone means the delegated agent was deleted or is no longer
+	// the owner's.
+	ErrAgentGone = errors.New("the delegated agent no longer exists")
+	// ErrRunNotFound means there is no run of that ID for the delegation.
+	ErrRunNotFound = errors.New("no such run")
+)
+
+// AgentRunStart is one run to start.
+type AgentRunStart struct {
+	Delegation string
+	AddonID    string
+	AgentID    string
+	Input      string
+	Data       json.RawMessage
+}
+
+// AgentRunState is the state of a run. Status is empty while it runs, then
+// one of contract.AgentRunDone, AgentRunFailed, AgentRunStopped.
+type AgentRunState struct {
+	Running bool
+	Status  string
+	Reply   string
+	Reason  string
+}
+
+// AgentRunner runs the delegated agents.
+type AgentRunner interface {
+	// Start starts a run of the owner's agent and returns its ID.
+	Start(ctx context.Context, owner string, in AgentRunStart) (string, error)
+	// State reads a run that the delegation started.
+	State(ctx context.Context, owner, delegation, runID string) (AgentRunState, error)
+	// AgentName names the owner's agent; false when it no longer exists.
+	AgentName(ctx context.Context, owner, agentID string) (string, bool)
+	// Going counts the runs of the delegation that have not ended, from the
+	// record of the runs: also those another process started, or this one
+	// before a restart.
+	Going(ctx context.Context, owner, delegation string) (int, error)
+}
+
+// agentRuns counts the starts of the delegations on this process.
+type agentRuns struct {
+	started map[string][]time.Time // delegation -> starts in the last hour
+	// admitting holds one lock per delegation that has a start in progress:
+	// the count, the admission and the start of one delegation happen one
+	// at a time on this process.
+	admitting map[string]*admitLock
+}
+
+// admitLock is the lock of the starts of one delegation, with the number of
+// calls that hold or wait for it.
+type admitLock struct {
+	sync.Mutex
+	users int
+}
+
+// lockAdmission takes the lock of the starts of the delegation. The returned
+// func gives it back.
+func (h *DelegatedHost) lockAdmission(id string) func() {
+	h.mu.Lock()
+	l := h.runs.admitting[id]
+	if l == nil {
+		l = &admitLock{}
+		h.runs.admitting[id] = l
+	}
+	l.users++
+	h.mu.Unlock()
+	l.Lock()
+	return func() {
+		l.Unlock()
+		h.mu.Lock()
+		if l.users--; l.users == 0 {
+			delete(h.runs.admitting, id)
+		}
+		h.mu.Unlock()
+	}
+}
+
+// startRun counts the runs of the delegation, admits one start against the
+// limits and starts it, or refuses it. The runs at once are counted from the
+// record of the runs, so a run holds its place until it has ended, whatever
+// this process knows of it. The count, the admission and the start are one
+// step per delegation: they run under the lock of the delegation's starts,
+// so the next count sees the run.
+func (h *DelegatedHost) startRun(ctx context.Context, owner, id string, now time.Time, start func() (string, error)) (string, error) {
+	unlock := h.lockAdmission(id)
+	defer unlock()
+	going, err := h.Agents.Going(ctx, owner, id)
+	if err != nil {
+		// Fail closed: a run that cannot be counted does not start.
+		return "", &refusal{"the runs of this add-on cannot be counted now; try again later"}
+	}
+	if err := h.countStart(id, going, now); err != nil {
+		return "", err
+	}
+	run, err := start()
+	if err != nil {
+		return "", agentErr(err)
+	}
+	return run, nil
+}
+
+// countStart admits one start against the limits, or refuses it.
+func (h *DelegatedHost) countStart(id string, going int, now time.Time) error {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	kept := h.runs.started[id][:0]
+	for _, t := range h.runs.started[id] {
+		if now.Sub(t) < time.Hour {
+			kept = append(kept, t)
+		}
+	}
+	h.runs.started[id] = kept
+	if len(kept) >= AgentRunsPerHour {
+		return &refusal{fmt.Sprintf("at most %d agent runs an hour", AgentRunsPerHour)}
+	}
+	if going >= AgentRunsAtOnce {
+		return &refusal{fmt.Sprintf("at most %d agent runs at once; wait for one to end", AgentRunsAtOnce)}
+	}
+	h.runs.started[id] = append(kept, now)
+	return nil
+}
+
+func (h *DelegatedHost) agentsOn() error {
+	if h.Agents == nil || h.AgentsOff != "" {
+		msg := h.AgentsOff
+		if msg == "" {
+			msg = "this server runs no agents"
+		}
+		return &refusal{msg}
+	}
+	return nil
+}
+
+func agentErr(err error) error {
+	switch {
+	case errors.Is(err, ErrAgentGone):
+		return &refusal{"the agent the person chose no longer exists"}
+	case errors.Is(err, ErrRunNotFound):
+		return fmt.Errorf("%w: no run of this add-on has that ID", errNotAllowed)
+	}
+	return err
+}
+
+func (h *DelegatedHost) agentRun(ctx context.Context, c Call) (json.RawMessage, error) {
+	if err := h.agentsOn(); err != nil {
+		return nil, err
+	}
+	var req contract.AgentRunRequest
+	if err := decodeStrict(c.Arguments, &req); err != nil {
+		return nil, err
+	}
+	if err := req.Validate(); err != nil {
+		return nil, fmt.Errorf("%w: %s", ErrBadRequest, err.Error())
+	}
+	d, err := h.resolve(ctx, c, req.Delegation)
+	if err != nil {
+		return nil, err
+	}
+	if err := h.owner(ctx, d, featureAgents); err != nil {
+		return nil, err
+	}
+	if d.Agent == "" {
+		return nil, &refusal{"the person chose no agent for this add-on"}
+	}
+	name, ok := h.Agents.AgentName(ctx, d.UserID, d.Agent)
+	if !ok {
+		return nil, agentErr(ErrAgentGone)
+	}
+	if req.Post {
+		// Checked before the run starts, so a run is not wasted; checked
+		// again when the reply is ready.
+		if _, err := h.postable(ctx, d); err != nil {
+			return nil, err
+		}
+	}
+	run, err := h.startRun(ctx, d.UserID, d.ID, h.now(), func() (string, error) {
+		return h.Agents.Start(ctx, d.UserID, AgentRunStart{Delegation: d.ID, AddonID: c.AddonID, AgentID: d.Agent, Input: req.Input, Data: req.Data})
+	})
+	if err != nil {
+		return nil, err
+	}
+	if req.Post {
+		go h.watchRun(d.ID, d.UserID, c.AddonID, run)
+	}
+	xlog.Info("add-on agent run started", "addon", c.AddonID, "run", run)
+	return h.runResult(ctx, d, name, run, req.WaitSeconds)
+}
+
+func (h *DelegatedHost) agentResult(ctx context.Context, c Call) (json.RawMessage, error) {
+	if err := h.agentsOn(); err != nil {
+		return nil, err
+	}
+	var req contract.AgentResultRequest
+	if err := decodeStrict(c.Arguments, &req); err != nil {
+		return nil, err
+	}
+	if err := req.Validate(); err != nil {
+		return nil, fmt.Errorf("%w: %s", ErrBadRequest, err.Error())
+	}
+	d, err := h.resolve(ctx, c, req.Delegation)
+	if err != nil {
+		return nil, err
+	}
+	name, _ := h.Agents.AgentName(ctx, d.UserID, d.Agent)
+	return h.runResult(ctx, d, name, req.Run, req.WaitSeconds)
+}
+
+// runResult reads the state of a run, waiting up to wait seconds for its end.
+func (h *DelegatedHost) runResult(ctx context.Context, d delegations.Delegation, agent, run string, wait int) (json.RawMessage, error) {
+	deadline := h.now().Add(time.Duration(wait) * time.Second)
+	for {
+		st, err := h.Agents.State(ctx, d.UserID, d.ID, run)
+		if err != nil {
+			return nil, agentErr(err)
+		}
+		if !st.Running || !h.now().Before(deadline) {
+			out := contract.AgentRunResult{Delegation: d.ID, Run: run, Agent: agent, Status: contract.AgentRunRunning}
+			if !st.Running {
+				out.Status, out.Reply, out.Reason = st.Status, st.Reply, st.Reason
+			}
+			return json.Marshal(out)
+		}
+		select {
+		case <-ctx.Done():
+			return json.Marshal(contract.AgentRunResult{Delegation: d.ID, Run: run, Agent: agent, Status: contract.AgentRunRunning})
+		case <-time.After(agentPoll):
+		}
+	}
+}
+
+// postable checks that the delegation can carry the reply of a run.
+func (h *DelegatedHost) postable(ctx context.Context, d delegations.Delegation) (NotifyBinding, error) {
+	if err := h.owner(ctx, d, featureConnectors); err != nil {
+		return NotifyBinding{}, err
+	}
+	b, err := h.binding(ctx, d)
+	if err != nil {
+		return NotifyBinding{}, err
+	}
+	if !b.Enabled {
+		return NotifyBinding{}, &refusal{"the chosen connection is turned off"}
+	}
+	if b.NotifyChat == "" {
+		return NotifyBinding{}, &refusal{"the chosen connection has no chat for notifications"}
+	}
+	return b, nil
+}
+
+// watchRun follows a run to its end on this process and sends the reply to
+// the delegated connection. A read that fails is tried again: only a
+// definite end counts. The delegation is read again at the end, so a
+// delegation that was taken back or changed gets no message.
+func (h *DelegatedHost) watchRun(delegation, owner, addonID, run string) {
+	ctx, cancel := context.WithTimeout(context.Background(), agentWatchLimit)
+	defer cancel()
+	var st AgentRunState
+	for {
+		var err error
+		st, err = h.Agents.State(ctx, owner, delegation, run)
+		if errors.Is(err, ErrRunNotFound) {
+			return // deleted
+		}
+		if err == nil && !st.Running {
+			break
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-h.closed():
+			return
+		case <-time.After(agentPoll):
+		}
+	}
+	if st.Status != contract.AgentRunDone || st.Reply == "" {
+		return
+	}
+	d, ok, err := h.Store.ByID(ctx, delegation)
+	if err != nil || !ok || d.AddonID != addonID || d.UserID != owner {
+		return
+	}
+	b, err := h.postable(ctx, d)
+	if err != nil {
+		xlog.Info("add-on agent run: the reply was not sent", "addon", addonID, "run", run, "reason", err.Error())
+		return
+	}
+	if !h.allow(d.ID, h.now()) {
+		xlog.Info("add-on agent run: the reply was not sent", "addon", addonID, "run", run, "reason", "message limit")
+		return
+	}
+	text := []rune(st.Reply)
+	if len(text) > contract.MaxNotifyText {
+		text = append(text[:contract.MaxNotifyText-1], '…')
+	}
+	if _, err := h.Post(ctx, NotifyPost{Binding: b, Text: string(text)}); err != nil {
+		xlog.Warn("add-on agent run: could not send the reply", "addon", addonID, "run", run, "error", err)
+	}
+}
+
+func (h *DelegatedHost) closed() <-chan struct{} {
+	if h.Done == nil {
+		return nil
+	}
+	return h.Done
+}

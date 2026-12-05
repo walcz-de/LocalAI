@@ -113,7 +113,7 @@ The guest image, `runsc` and the KVM programs are not part of the add-on's sourc
 
 ### Sandbox profiles
 
-A profile is an environment a sandbox can run in: a name, what it is for, the limits of one sandbox (CPUs, memory, disk) and the programs it has. The Sandbox add-on declares its profiles in its manifest, in the `execution.profiles` list of the `bash` tool. An administrator cannot add an image: only the add-on lists profiles, and each has an image the release built and pinned by digest. The release ships these:
+A profile is an environment a sandbox can run in: a name, what it is for, the limits of one sandbox (CPUs, memory, disk) and the programs it has. The Sandbox add-on declares its profiles in its manifest, in the `execution.profiles` list of the `bash` tool. Each profile it declares has an image the release built and pinned by digest. An administrator can add more with images of their own (see [Custom profiles](#custom-profiles)); users and models cannot. The release ships these:
 
 <!-- sandbox-profiles:start -->
 | Profile | For | Programs | CPUs | Memory | Disk |
@@ -150,7 +150,68 @@ Switching the profile restarts the sandbox at the next command. The user's files
 
 If a profile is missing in the release, or its image cannot be pulled, the command runs in `base`. The output of the command says so ("The media sandbox profile is not available (...), so this command ran in the base profile"), and the picker shows the same notice. The add-on never runs a command in a different profile without saying so. A failed pull is not retried for five minutes, so a broken registry does not stall every command. The images are kept on each machine that runs the add-on: in a cluster every node pulls its own, while the choice of the chat and the policy are shared.
 
-**API.** `GET` and `PUT /api/chats/{id}/sandbox-profile` read and set the profile of a chat, `GET /api/chats/sandbox-profiles` lists the profiles for a saved agent, and `GET /api/chats/admin/sandbox-profiles` is the administrator's view with the state of the images.
+**API.** `GET` and `PUT /api/chats/{id}/sandbox-profile` read and set the profile of a chat, `GET /api/chats/sandbox-profiles` lists the profiles for a saved agent, and `GET /api/chats/admin/sandbox-profiles` is the administrator's view with the state of the images. There `custom` marks a custom profile and `custom_supported` says that the add-on takes them. `POST /api/chats/admin/sandbox-profiles/{profile}/prepare` (administrators) prepares the image of a custom profile now: it answers 202 and the view shows how it went. It takes a profile ID only. A shipped or unknown ID is 400; 409 means that the add-on takes no custom profiles, or that its backend cannot run one. The real error of a custom image that failed is shown only in this administrator view. Chats, the model and users read only `its image could not be prepared`, also in the chat of an administrator. The Sandbox gives the real error only for the `hostImageErrors` argument of its status read, which the server sends for this view; `/api/addons/dispatch` and `/api/addons/relay` refuse a request that carries it. With an older server or add-on the error can stay hidden.
+
+#### Custom profiles
+
+An administrator can add up to 5 profiles of their own, each with an image that has the toolchain their users need. A custom profile appears after the shipped ones in the chat picker, the profile of a saved agent, the `sandbox_profile` tool and the note for the model, and the policy above applies to it the same way: access, `memory_mib` and `disk_mib`. With no access entry every user may use it. `pin_previous` does nothing for a custom profile, which has no previous image: to go back, put the old digest in `image`.
+
+**In the Settings tab.** Under **Custom profiles**, select **Add profile** and fill in the fields. Write the programs of the image as one list separated by commas. A new profile appears in the list of profiles at once, so you can limit who may use it before you save. One **Save** writes the profiles and the policy together. A saved profile keeps its ID. It shows the state of its image, the error when the image could not be prepared, and **Prepare now**. A backend that runs no images shows the saved profiles as not offered. With an add-on that does not take custom profiles, the tab asks you to update it.
+
+The list is the owner host setting `sandbox_custom_profiles`. A change replaces the whole list, and `[]` removes it. Every key of an entry is required:
+
+| Key | Meaning and limit |
+|---|---|
+| `id` | Lower case letters, digits and `-`, starting with a letter, at most 32 characters. Not `base`, `media` or `office`, and not repeated. |
+| `title`, `description` | One line of plain text, at most 40 and 200 characters. |
+| `image` | A registry image by digest (`name@sha256:...`), at most 512 characters. A tag is refused. |
+| `cpus` | `0` (the provider's default) to 64. |
+| `memory_mib` | `0` (the provider's default) or 256 to 262144. |
+| `disk_mib` | `0` (the provider's default) or 64 to 1048576. |
+| `tools` | At most 24 tool names that the image adds to those of `base`, each at most 40 characters, not repeated. It can be empty. |
+
+The picker, the note for the model and the results of `sandbox_profile` do not show the image reference. In the error text of a failed image it reads "the image".
+
+**Requirements of the image.**
+
+- It is built `FROM` the base guest image of a Sandbox release. Other images are not supported.
+- It is for `linux` and the CPU architecture of the machine that runs the add-on.
+- It keeps the user `agent` (uid 1000) with the home `/home/agent`, and `bash`.
+- It is in a registry that allows an anonymous pull. LocalAI uses no registry login, and a refused pull says so.
+- On the gVisor backend, the unpacked files of the image can be at most 16 GiB.
+- The programs you name in `tools` are not checked. The model is told they are there.
+
+The `host` backend runs no images, and `off` runs no commands. While the add-on uses one of them, custom profiles are not offered, and the list is kept. If the server cannot tell which backend runs, it offers them, and a command that cannot run one runs in `base` and says so.
+
+**Build one.** The base image of a release has the tag of the release, for example `quay.io/go-skynet/sandbox-guest:v<version>`. Read its digest with:
+
+```bash
+docker buildx imagetools inspect quay.io/go-skynet/sandbox-guest:v<version> --format '{{.Manifest.Digest}}'
+```
+
+This example adds Go. We have not built it against a published guest image, so check the result before you rely on it:
+
+```dockerfile
+# Use the digest of the base guest image of your release.
+FROM quay.io/go-skynet/sandbox-guest@sha256:<digest>
+# The image sends apt to the proxy of a running sandbox, which a build does
+# not have: DIRECT turns the proxy off for these two commands.
+RUN apt-get -o Acquire::http::Proxy=DIRECT -o Acquire::https::Proxy=DIRECT update \
+ && apt-get -o Acquire::http::Proxy=DIRECT -o Acquire::https::Proxy=DIRECT install -y --no-install-recommends golang \
+ && rm -rf /var/lib/apt/lists/*
+```
+
+Other tools that download during a build may read the proxy variables of the image (`HTTP_PROXY`, `HTTPS_PROXY` and their lower case forms): unset them in that `RUN`. Do not change them with `ENV`, because a running sandbox needs them. Push the image and put its reference by digest in `image`.
+
+**Preparation and upgrades.** Choosing the profile in a chat starts the download, and so does the first command that needs it. Every machine that runs the add-on keeps its own cache and pulls for itself; the add-on does not pull custom profiles in the background after an upgrade. When a custom image is prepared, the guest agent, the kernel and `/usr/local/lib/localai` (the document skill helpers) are taken from the base image of the installed release, so an upgrade prepares the image again. Your packages, Python libraries and proxy settings stay as you built them.
+
+**Failure and removal.** If the image cannot be prepared, commands run in `base` and say so; an older prepared copy is not run. A chat or an agent that names a removed profile gets the profile it would get for an unknown one. The add-on learns of a removed or changed profile at the next command or preparation that reaches it, and then deletes the old image once no sandbox runs it.
+
+**Shared state.** The list is part of the owner's host policy: every frontend reads it from the owner each time it needs it, and only an administrator can change it. One change can set both `sandbox_custom_profiles` and the access rules in `sandbox_profiles`. When a frontend cannot read the list, it offers no custom profile, commands run in `base`, and the chat shows `base` with the reason.
+
+**Upgrade first.** This release of the Sandbox needs a LocalAI with add-on feature level 22: an older LocalAI refuses to install it. When you run several frontends, upgrade every one of them before you first set `sandbox_custom_profiles`. A frontend that is not yet upgraded cannot read the owner's host policy once the key is set, so its network rules for commands, its tool provider pins and its sandbox profile policy fail closed.
+
+A LocalAI older than the release that added this key cannot read the host settings document once the key is set. Setting the list to `[]` does not undo this: the document also keeps the earlier states of the policy, for the replay of repeated writes. If you may need to downgrade, copy the host settings document before you first set this key. Restoring that copy also reverts every other owner setting changed since the copy.
 
 ### Network access
 
@@ -169,10 +230,20 @@ To restrict all chats, open **Add-ons → Sandbox → Settings** and set the lim
 | Preset | What a command reaches |
 |---|---|
 | Off | Nothing. |
-| Custom | The HTTPS hosts of the package registries below, on port 443, plus the domains an administrator listed (extra registries and always allowed hosts, see below). The preset is stored as `registries` in chats, agents and the API. |
-| Allow all | Every public host on an allowed port. |
+| Custom | The HTTPS hosts of the package registries below, on port 443, plus the domains an administrator listed (extra registries, always allowed hosts and exact destinations, see below). The preset is stored as `registries` in chats, agents and the API. |
+| Allow all | Every public host on a globally allowed port, plus individually granted destinations. |
 
-The preset of a chat is the lower of its own choice and the ceiling (`chats_egress_ceiling`). A new chat starts with `chats_egress_default`, capped by the ceiling. The preset lives in the chat's record on the server, never in a file of the workspace: the sandbox can write the home, so a file there could be changed by the code it is meant to confine. A preset never reaches a private, loopback or link-local address, nor the server's own addresses, nor a cloud metadata address. The server's own addresses are the same list for `web_fetch` and the Sandbox: the interfaces of the server, loopback, and the addresses that the host of the external base URL resolves to (read again every 60 seconds); the add-on also refuses the interfaces of its own machine. With `chats_egress_allow_private` on, a host that an administrator allowed by a rule or a card answer may reach private addresses; the metadata addresses stay refused. See [Runtime settings]({{%relref "/administration/runtime-settings#tools" %}}) for the six `chats_egress_*` settings.
+The preset of a chat is the lower of its own choice and the ceiling (`chats_egress_ceiling`). A new chat starts with `chats_egress_default`, capped by the ceiling. The preset lives in the chat's record on the server, never in a file of the workspace: the sandbox can write the home, so a file there could be changed by the code it is meant to confine. A preset never reaches a private, loopback or link-local address, nor the server's own addresses, nor a cloud metadata address. The server's own addresses are the same list for `web_fetch` and the Sandbox: the interfaces of the server, loopback, and the addresses that the host of the external base URL resolves to (read again every 60 seconds); the add-on also refuses the interfaces of its own machine. With `chats_egress_allow_private` on, a host that an administrator allowed by a rule or a card answer may reach private addresses; the metadata addresses stay refused. See [Runtime settings]({{%relref "/administration/runtime-settings#tools" %}}) for the `chats_egress_*` settings.
+
+**Allowed destinations.** In **Add-ons → Sandbox → Settings → Allowed destinations**, an administrator can grant an exact DNS hostname and TCP port, for example `git.example.com:22` and `git.example.com:8080`. Enter each pair separately. Ports 1–65535 are valid, including 22 and 25. Bare names, URLs, ranges and wildcards are not entries. An empty list leaves the existing policy unchanged. A grant applies to the isolated Sandbox only: it does not add a port to the global list, cover another hostname on the same IP, or grant any other add-on access.
+
+The host checks each new proxy request. Remove `git.example.com:8080` and the SSH grant on `git.example.com:22` still works. Removing an entry withdraws that exception; access independently permitted by ordinary policy is unchanged. To block just one pair in your chat, deny that **host and port** in **Tools → Network**. A chat denial, chat **Off**, or ceiling **Off** takes precedence over a grant. Address checks, connection limits and auditing still apply.
+
+**Using the proxy.** If the service speaks HTTP, `curl http://git.example.com:8080/status` uses the guest HTTP proxy. For other TCP protocols the client must support HTTP `CONNECT` through `127.0.0.1:3128` or use a compatible transport helper. A grant does not give the guest a network interface. Port 80 requires ordinary proxied HTTP, not `CONNECT`; a tunnel to port 443 requires TLS with the matching server name. On other tunnel ports the server may speak first, but TLS clients must still send the matching server name. Grant only endpoints you trust: a grant permits connections to a service, not just one URL, repository or read operation.
+
+**Git over SSH.** With `github.com:22` granted, `git clone git@github.com:OWNER/REPO.git` uses the guest's proxy-configured SSH client. Use a repository-scoped, read-only deploy key if the guest only needs to read.
+
+The grant supplies neither a login nor a trusted host key. Provision the verified server public host key in the guest user's `~/.ssh/known_hosts` using a fingerprint from a trusted source. Provision a separate guest identity (for example `~/.ssh/id_ed25519`, mode `0600`) and authorize its public key on the Git server. Do not copy the LocalAI server's keys, paste private keys into chat, or store them in shared workspace files. Guest commands can read credentials accessible to the guest user. The Sandbox does not forward the server's agent or import its credentials. A proxy `403` means the tunnel was denied; `Host key verification failed` means the server is not trusted; `Permission denied (publickey)` means SSH reached the server but authentication failed.
 
 **Package registries.** The list ships with LocalAI (`core/services/studio/egress/registries.json`) and changes only by a reviewed pull request that also changes this table and is named in the release notes. Every entry is an exact host name, HTTPS on port 443, with no pattern. Upload hosts (such as `upload.pypi.org`) are not on it, and neither is `raw.githubusercontent.com`, which serves any user's content. An administrator adds exact hosts with `chats_egress_extra_registries`, for example an internal mirror (which is private and so also needs the private switch and an administrator's rule). Extra registries are registries: they follow the registry rules (HTTPS only, and only with the Custom preset or a card). To allow one more host for any request, use the list below.
 
@@ -193,11 +264,11 @@ Wildcard grants remain inside the administrator's ceiling: a **Custom** ceiling 
 | Java (Maven Central) | `repo.maven.apache.org`, `repo1.maven.org` |
 | GitHub releases and archives | `github.com`, `codeload.github.com`, `objects.githubusercontent.com`, `release-assets.githubusercontent.com` |
 
-**What the proxy checks.** The host of a request goes through the same guard as `web_fetch` ([Addresses inside your network]({{%relref "/features/chats-and-agents/web#addresses-inside-your-network" %}})): a canonical name or literal, no address zone, no numeric tricks, no `localhost`. A host the guard refuses is never resolved, so it does not leak through DNS. A name is resolved once; when any answer is not allowed the connection is refused, and the proxy dials the address it checked. The addresses of the node's own interfaces, the whole loopback range and the server's own addresses that LocalAI sends with each allow (see `egress.check`) are refused even when public. Only ports 80 and 443 by default (`chats_egress_ports`; 22 and 25 are always refused). HTTPS goes as `CONNECT host:443`: after the tunnel opens, the first TLS record must be a ClientHello whose server name is the CONNECT host, or the tunnel is closed (this stops a tunnel to one tenant of a CDN that talks to another). A `CONNECT` to another allowed port (an always-allowed `host:8443`, or a port added to `chats_egress_ports`) may carry any protocol, and the server may speak first, so the proxy waits for nothing; but when the first bytes the command sends are a TLS record, they must be a ClientHello whose server name is the CONNECT host too, or the tunnel is closed with the audit reason `sni`. Plain HTTP goes as an absolute `http://` URL: each request of a kept-alive connection is decided on its own, the `Proxy-*` and hop-by-hop headers are dropped, a `Host` header that names another host is refused, and every request gets a new upstream connection. `CONNECT` to port 80, the origin form, `https://` in absolute form and `Upgrade` are refused with 400. The proxy follows no redirect: the guest's client follows it with a new request, which is checked again.
+**What the proxy checks.** The host of a request goes through the same guard as `web_fetch` ([Addresses inside your network]({{%relref "/features/chats-and-agents/web#addresses-inside-your-network" %}})): a canonical name or literal, no address zone, no numeric tricks, no `localhost`. A host the guard refuses is never resolved, so it does not leak through DNS. A name is resolved once; when any answer is not allowed the connection is refused, and the proxy dials the address it checked. The addresses of the node's own interfaces, the whole loopback range and the server's own addresses that LocalAI sends with each allow (see `egress.check`) are refused even when public. Only ports 80 and 443 by default (`chats_egress_ports`; 22 and 25 cannot be granted by this list; either needs its own exact destination grant). HTTPS goes as `CONNECT host:443`: after the tunnel opens, the first TLS record must be a ClientHello whose server name is the CONNECT host, or the tunnel is closed (this stops a tunnel to one tenant of a CDN that talks to another). A `CONNECT` to another allowed port (an always-allowed `host:8443`, or a port added to `chats_egress_ports`) may carry any protocol, and the server may speak first, so the proxy waits for nothing; but when the first bytes the command sends are a TLS record, they must be a ClientHello whose server name is the CONNECT host too, or the tunnel is closed with the audit reason `sni`. Plain HTTP goes as an absolute `http://` URL: each request of a kept-alive connection is decided on its own, the `Proxy-*` and hop-by-hop headers are dropped, a `Host` header that names another host is refused, and every request gets a new upstream connection. `CONNECT` to port 80, the origin form, `https://` in absolute form and `Upgrade` are refused with 400. The proxy follows no redirect: the guest's client follows it with a new request, which is checked again.
 
 **Cards.** When a command asks for a host that the chat's preset does not admit but the ceiling would, and a person watches the chat, LocalAI stores a card in the chat and the person sees it in the chat: *A command in this chat wants to reach* `host:port` (an international host name is checked and shown in its ASCII form, so a look-alike name such as `pаypal.com` with a Cyrillic `а` reads `xn--pypal-4ve.com`; a name with no valid ASCII form is refused), with **Allow once** (the rest of that command), **Allow for this chat** (a rule) and **Deny** (a deny rule, so the host does not ask again; it can be removed in the network panel). The connection waits for the answer for up to 60 seconds, and never past the call's own timeout, so `pip` goes on by itself after the click; without an answer it gets the 403 line with *the user did not answer*. A late answer still counts: *Allow for this chat* stores the rule, and *Allow once* lets the next call of the chat reach the host within ten minutes. A card nobody answered expires when the chat's turn ends; it stays visible as *Not answered* and can still be answered, with the same buttons, under the call that asked and in the network panel of the **Tools** menu. Ceiling `off` never shows a card; ceiling `registries` shows one only for a registry host (so a chat on Off can approve `pypi.org`); ceiling `all` for any public host. A host inside your network shows a card only with `chats_egress_allow_private` on, and only an administrator can allow it. A chat shows at most three cards at a time and one per host and port; a second connection to the same host waits on the same card. A card names the turn that asked it, and waits only while that turn holds the chat and its 60 seconds have not run out. When the frontend that ran a turn dies, its cards do not stay pending: they read as *Not answered* at once, do not count toward the three, and expire in the chat record when the reaper ends that turn, when the next turn starts, or when the next card is asked, whichever comes first. They can still be answered late, like any expired card. Unattended runs (triggers, connectors) and sub-agents get no card: the block is in their output. The card is written to the chat record before the answer is sent on the chat bus, and the waiting check reads it again every two seconds, so an answer given through any frontend reaches it within two seconds even when the bus message is lost. When the ceiling goes down while a card waits, the card is refused, and every answer to it gets `400 egress_above_ceiling` (the same answer twice to an answered card is `204`; another answer is `409 already_answered`). A card the ceiling cannot admit shows no buttons: it says that network access is off (or limited) on this server, names who can change it, and gives an administrator a link to the **Settings** tab of the add-on that runs the commands (the `network-policy` [host control]({{% relref "/addons/contract-reference/apps-and-pages#host-controls" %}})). The Network row of the chat's Tools menu says the same (*Off: the administrator has not allowed network access.*) when the ceiling is `off` or below `all`.
 
-**What the model reads.** The Sandbox `bash` says that the network is HTTP and HTTPS through the proxy only. When the Sandbox serves `bash`, each turn tells the model the preset in one line, such as *Network for commands: package registries only (Python (PyPI), ...). A blocked host asks the user; do not try to get around the proxy.* When no card can appear (a ceiling no wider than the preset, an unattended run, a sub-agent), the line says instead that a blocked host is refused and nothing asks the user, so the model names the host it needs in its answer. A blocked request gets `403` with one line of text in the tool output, for example *Blocked by LocalAI: example.com:443 is not allowed for this chat (off). Ask the user to allow it.* With ceiling `off`, or a chat preset above the ceiling, the note of the turn says that the server's setting keeps the network narrower, that no approval changes it, and that the model should tell the user instead of waiting or retrying. A request blocked for that reason gets the line *blocked by the server's setting for the Sandbox network, not by a missing approval*; a block that waits on a person keeps the *the user did not answer* line.
+**What the model reads.** When the Sandbox serves `bash`, each turn tells the model the preset in one line, such as *Network for commands: package registries only (Python (PyPI), ...). A blocked host asks the user; do not try to get around the proxy.* When no card can appear (a ceiling no wider than the preset, an unattended run, a sub-agent), the line says instead that a blocked host is refused and nothing asks the user, so the model names the host it needs in its answer. A blocked request gets `403` with one line of text in the tool output, for example *Blocked by LocalAI: example.com:443 is not allowed for this chat (off). Ask the user to allow it.* With ceiling `off`, or a chat preset above the ceiling, the note of the turn says that the server's setting keeps the network narrower, that no approval changes it, and that the model should tell the user instead of waiting or retrying. A request blocked for that reason gets the line *blocked by the server's setting for the Sandbox network, not by a missing approval*; a block that waits on a person keeps the *the user did not answer* line.
 
 **Only while a command runs.** The proxy knows the call in progress of each sandbox. A connection while no call runs (a background process left by an earlier command) is blocked with the reason `idle`, nothing is asked, and it is audited at the next call. When a call ends, every tunnel it opened is closed. The proxy caches no verdicts. Every new upstream connection requires a fresh `egress.check` from the owner, including each HTTP request on a kept-alive guest connection and every CONNECT tunnel. A tightened policy or an unavailable owner blocks the next connection immediately, even for the same host, port and command. Already-established streams may finish under their original authorization; a policy change does not interrupt them. Idle, byte and call-end limits still apply, but no verdict TTL bounds stream lifetime.
 
@@ -213,9 +284,9 @@ Wildcard grants remain inside the administrator's ceiling: a **Custom** ceiling 
 | Bytes from the guest, per call | 64 MiB |
 | Bytes to the guest, per call | 4 GiB |
 
-**Audit.** Every verdict is a line of the audit (who, which chat, host, port, kind, verdict, reason), and every allowed connection adds a `done` line with the address it reached, the bytes each way and how long it lasted. The reason names the rule that decided: `preset`, `allowed_host` (the administrator's always-allowed list), `rule`, `once`, `denied`, `ceiling`, `port`, `private` and the others the proxy adds, such as `idle` and `sni`. Lines older than `chats_egress_audit_days` (default 30) are removed daily, with the lines of the audit of the commands run on this machine.
+**Audit.** Every verdict is a line of the audit (who, which chat, host, port, kind, verdict, reason), and every allowed connection adds a `done` line with the address it reached, the bytes each way and how long it lasted. The reason names the rule that decided: `preset`, `allowed_destination` (an exact host and port), `allowed_host` (the administrator's always-allowed list), `rule`, `once`, `denied`, `ceiling`, `port`, `private` and the others the proxy adds, such as `idle` and `sni`. Lines older than `chats_egress_audit_days` (default 30) are removed daily, with the lines of the audit of the commands run on this machine.
 
-**What fails.** Tools that ignore the proxy variables, SSH remotes (`git@...`), raw TCP and UDP, ICMP and DNS from the guest fail, as before.
+**What fails.** Tools that connect directly, destinations not authorized by policy, direct TCP and UDP, ICMP and DNS from the guest fail, as before.
 
 **Residual risks.** The presets bound what a command reaches; they do not make every reachable host safe:
 
@@ -274,6 +345,32 @@ What the source tree does not prove: the images and the `runsc` download are not
 Add-on skill switches and tool-provider choices read the owner policy and update only the changed provider keys. Clearing a choice removes that pin without changing other add-ons. Revision conflicts retain edits for an explicit reload and rebase. Uncertain writes retry the same operation; an owner outage disables writes until reconciliation. Native add-on configuration remains separate.
 
 With add-ons enabled, Settings → Backends uses the owner policy for automatic upgrades rather than the frontend runtime file. Combined mode uses the embedded owner through the same API.
+
+### Backups and the guest images
+
+A backup of the add-on's data, and so the backup before an upgrade, holds the guest images
+in `images/`. A restore, or the rollback of a failed upgrade, brings back the images as
+they were, without a pull. KVM and macOS keep each image as a disk file. gVisor keeps the
+image as one compressed file (`rootfs.tar.gz`) and unpacks it into `unpacked/`.
+
+The add-on declares three folders of its data directory as cache folders (`data.cache` in
+its manifest), which a backup does not copy: `unpacked/` (the gVisor trees, which a backup
+cannot copy with their links and file modes), `runsc/` and `kvm-bin/` (the copies of the
+programs from its package). After a restore they are empty. The add-on copies the programs
+again from the package that runs, and the first command of a profile unpacks its saved
+image again.
+
+A restore changes the data, not the installed package. Each package names the images it
+uses by digest, so a restored image is used when the package that wrote the backup runs,
+as after the rollback of a failed upgrade. A later package uses its own images.
+
+An image that gVisor unpacked with an earlier build of the add-on has no
+`rootfs.tar.gz`. The add-on pulls it once more, and a backup made before that does not
+hold a usable copy of it. The backend settings and the image record
+(`profiles-cache.json`) are in the backup too.
+
+Because the images are in the backup, a backup is as large as they are, and the add-on is
+stopped while they are copied and checked. Each kept backup holds its own copy.
 
 ### Upgrade execution and polling
 

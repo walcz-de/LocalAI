@@ -19,7 +19,10 @@
     "trashCount_other": "Çöp Kutusu'nda {{count}} öğe"
   },
   "trash": {
-    "empty": "Çöp Kutusu boş.",
+    "loadMore": "Daha fazla yükle",
+    "previewFailed": "Silme önizlemesi yüklenemedi.",
+    "empty": "Geri yüklenecek öğe yok.",
+    "nothingToPurge": "Kalıcı olarak silinecek öğe yok.",
     "restore": "Geri yükle",
     "emptyAll": "Çöp Kutusu'nu boşalt",
     "purge": "Kalıcı olarak sil",
@@ -149,7 +152,8 @@
     },
     "ui": {
       "title": "Görünüm",
-      "lede": "LocalAI'nin senin için nasıl göründüğü. Değişiklikler hemen görünür; Kaydet onları korur."
+      "lede": "LocalAI'nin senin için nasıl göründüğü. Değişiklikler hemen görünür; Kaydet onları korur.",
+      "browserLede": "LocalAI'nin bu tarayıcıdaki görünümü. Değişiklik hemen uygulanır ve burada saklanır."
     },
     "shortcuts": {
       "title": "Kısayollar",
@@ -345,8 +349,25 @@
         }
       },
       "ui": {
-        "theme": {
+        "palette": {
           "label": "Tema",
+          "help": "Arayüzün renkleri. Her temanın koyu ve açık modu vardır.",
+          "options": {
+            "localai": "LocalAI",
+            "graphite": "Grafit",
+            "paper": "Kâğıt",
+            "black": "Siyah",
+            "high-contrast": "Yüksek karşıtlık",
+            "terminal": "Terminal",
+            "dusk": "Alacakaranlık",
+            "neon": "Neon",
+            "nord": "Nord",
+            "dracula": "Dracula",
+            "solarized": "Solarized"
+          }
+        },
+        "theme": {
+          "label": "Mod",
           "help": "Sistem, cihazının ayarını izler.",
           "options": {
             "dark": "Koyu",
@@ -666,7 +687,7 @@
   },
   "discovery": {
     "ex": {
-      "title": "LocalAI'yi kendine göre yap",
+      "title": "{{appName}}'yi kendine göre yap",
       "lede": "Bir sohbette söyle. Asistan kaydeder ve sen değiştirebilir veya geri alabilirsin.",
       "hide": "Bunları gizle",
       "hiddenToast": "Örnekler gizlendi.",
@@ -768,8 +789,8 @@
       "new": "Yeni şeyler hakkında notlar",
       "newHint": "Bir şey ilk kez göründüğünde kenar çubuğunda kısa bir \"Yeni\" etiketi.",
       "examples": "Ana sayfadaki örnekler",
-      "examplesShown": "\"LocalAI'yi kendine göre yap\" kartları, denemen gereken bir şey kaldığı sürece Ana sayfada görünür.",
-      "examplesHidden": "\"LocalAI'yi kendine göre yap\" kartlarını gizledin.",
+      "examplesShown": "\"{{appName}}'yi kendine göre yap\" kartları, denemen gereken bir şey kaldığı sürece Ana sayfada görünür.",
+      "examplesHidden": "\"{{appName}}'yi kendine göre yap\" kartlarını gizledin.",
       "showExamples": "Örnekleri yeniden göster",
       "examplesBack": "Örnekler Ana sayfaya geri döndü.",
       "dismissed": "Asistanın öğrendikleri",

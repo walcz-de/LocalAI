@@ -1,0 +1,78 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { allowedTools, asksFor, bindingNote, defaultTools, delegationRequest, toolOptions, unchangedTools } from '../../src/addons/delegationCalls.js'
+
+test('delegation: a read is a GET of the add-on\'s own route', () => {
+  assert.deepEqual(delegationRequest({ op: 'get', addonId: 'notes' }), {
+    method: 'GET', path: '/api/addons/notes/delegation', headers: { Accept: 'application/json' },
+  })
+})
+
+test('delegation: a change carries the own-session confirmation naming the add-on', () => {
+  const r = delegationRequest({ op: 'set', addonId: 'notes', binding: 'b1', model: 'm1' })
+  assert.equal(r.method, 'PUT')
+  assert.equal(r.headers['X-LocalAI-Confirm'], 'notes')
+  assert.deepEqual(r.body, { binding: 'b1', model: 'm1', agent: '', agentTools: [], agentToolHashes: {}, agentActs: [] })
+  const c = delegationRequest({ op: 'clear', addonId: 'notes' })
+  assert.equal(c.method, 'DELETE')
+  assert.equal(c.headers['X-LocalAI-Confirm'], 'notes')
+  assert.deepEqual(delegationRequest({ op: 'set', addonId: 'notes' }).body, { binding: '', model: '', agent: '', agentTools: [], agentToolHashes: {}, agentActs: [] })
+})
+
+test('delegation: a malformed call is refused before it is sent', () => {
+  for (const call of [{ op: 'get', addonId: '../x' }, { op: 'get' }, { op: 'grant', addonId: 'notes' }, { op: 'set', addonId: 'notes', model: 'm'.repeat(256) }, { op: 'set', addonId: 'notes', agentTools: ['web_search'] }, { op: 'set', addonId: 'notes', agent: 'a', agentTools: [''] }]) {
+    assert.throws(() => delegationRequest(call), TypeError, JSON.stringify(call))
+  }
+})
+
+test('delegation: the choices follow what the manifest asks for', () => {
+  assert.deepEqual(asksFor(['connector.notify']), { connection: true, model: false, agent: false })
+  assert.deepEqual(asksFor(['model.chat', 'delegation.get']), { connection: false, model: true, agent: false })
+  assert.deepEqual(asksFor(['agent.run', 'agent.result']), { connection: false, model: false, agent: true })
+  assert.deepEqual(asksFor(undefined), { connection: false, model: false, agent: false })
+})
+
+test('delegation: a connection that cannot carry a message says why', () => {
+  assert.equal(bindingNote({ enabled: false, notifyChat: true }), 'off')
+  assert.equal(bindingNote({ enabled: true, notifyChat: false }), 'noChat')
+  assert.equal(bindingNote({ enabled: true, notifyChat: true }), '')
+  assert.equal(bindingNote(undefined), '')
+})
+
+test('delegation: an agent goes with only the tools chosen for it, sorted and once', () => {
+  const toolChoices = [{ name: 'crm_lookup', writes: true, hash: 'c1' }, { name: 'web_search', writes: false, hash: 's1' }]
+  const r = delegationRequest({ op: 'set', addonId: 'notes', agent: 'ag1', agentTools: ['web_search', 'crm_lookup', 'web_search'], toolChoices, toolActs: ['act.spend'] })
+  assert.deepEqual(r.body, { binding: '', model: '', agent: 'ag1', agentTools: ['crm_lookup', 'web_search'], agentToolHashes: { crm_lookup: 'c1', web_search: 's1' }, agentActs: ['act.spend'] })
+  assert.equal(delegationRequest({ op: 'get', addonId: 'notes', agent: 'a b' }).path, '/api/addons/notes/delegation?agent=a%20b')
+})
+
+test('delegation: a tool the agent no longer has is not kept, and a new one is off', () => {
+  assert.deepEqual(allowedTools(['a', 'b', 'new'], ['b', 'gone', 'a']), ['a', 'b'])
+  assert.deepEqual(allowedTools(undefined, ['a']), [])
+})
+
+test('delegation: the tools offered are objects that say which may write or act', () => {
+  const offered = [{ name: 'web_search', writes: false }, { name: 'mail_send', writes: true }, { name: 'doc_search' }, { name: 'web_search', writes: true }]
+  assert.deepEqual(toolOptions(offered), [
+    { name: 'doc_search', writes: true, hash: '' },
+    { name: 'mail_send', writes: true, hash: '' },
+    { name: 'web_search', writes: false, hash: '' },
+  ])
+  assert.deepEqual(allowedTools(offered, ['mail_send', 'gone']), ['mail_send'])
+})
+
+test('delegation: a newly picked agent starts with only the tools that read', () => {
+  assert.deepEqual(defaultTools([{ name: 'mail_send', writes: true }, { name: 'web_search', writes: false }, { name: 'unknown' }]), ['web_search'])
+  assert.deepEqual(defaultTools(undefined), [])
+})
+
+test('delegation: a save carries what the person saw, and a tool they did not see cannot be saved', () => {
+  assert.throws(() => delegationRequest({ op: 'set', addonId: 'notes', agent: 'ag1', agentTools: ['web_search'], toolChoices: [] }), TypeError)
+  assert.throws(() => delegationRequest({ op: 'set', addonId: 'notes', agent: 'ag1', agentTools: ['web_search'], toolChoices: [{ name: 'web_search' }] }), TypeError)
+})
+
+test('delegation: after a change, only the tools that are as the person saw them stay', () => {
+  const before = [{ name: 'a', hash: '1' }, { name: 'b', hash: '2' }, { name: 'c', hash: '3' }]
+  const after = [{ name: 'a', hash: '1' }, { name: 'b', hash: '9' }, { name: 'd', hash: '4' }]
+  assert.deepEqual([...unchangedTools(before, after)], ['a'])
+})

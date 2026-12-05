@@ -1,0 +1,107 @@
+// SPDX-License-Identifier: MIT
+package application
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"time"
+
+	"github.com/mudler/LocalAI/core/config"
+	"github.com/mudler/LocalAI/core/services/addons/delegations"
+	"github.com/mudler/LocalAI/core/services/addons/hostops"
+	addonruntime "github.com/mudler/LocalAI/core/services/addons/runtime"
+	"github.com/mudler/LocalAI/core/services/studio"
+	"github.com/mudler/LocalAI/pkg/addons/contract"
+	. "github.com/onsi/ginkgo/v2"
+	. "github.com/onsi/gomega"
+)
+
+var _ = Describe("the delegated host operations of the application", func() {
+	build := func(dedicated bool) (*Application, *hostops.Broker) {
+		b := hostops.New(hostops.NewInFlight(), nil, contract.DefaultLimits())
+		a := &Application{
+			applicationConfig: &config.ApplicationConfig{DataPath: GinkgoT().TempDir(), Addons: config.AddonConfig{DedicatedOwner: dedicated}},
+			addonHostOps:      &addonruntime.HostOps{Broker: b},
+		}
+		Expect(a.RegisterAddonDelegated()).To(Succeed())
+		Expect(b.Ops()).To(ContainElements(contract.DelegatedOps))
+		return a, b
+	}
+	call := func(b *hostops.Broker, op string, args any) (int, contract.HostResponse) {
+		h := b.Handler("notes", "s", []string{"model.", "connector.", "delegation.", "agent."})
+		raw, _ := json.Marshal(args)
+		body, _ := json.Marshal(contract.HostRequest{OperationID: "bg", Op: op, Arguments: raw})
+		req := httptest.NewRequest(http.MethodPost, "/host", bytes.NewReader(body))
+		req.Header.Set(contract.HostCredentialHeader, "s")
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, req)
+		var out contract.HostResponse
+		_ = json.Unmarshal(rec.Body.Bytes(), &out)
+		return rec.Code, out
+	}
+
+	It("keeps a delegation of the one local owner under the owner name of the chats", func() {
+		a, _ := build(false)
+		Expect(a.AddonDelegationOwner("")).To(Equal(studio.AnonymousPrincipal))
+		Expect(a.AddonDelegationOwner("u1")).To(Equal(studio.AnonymousPrincipal), "without accounts there is one owner")
+	})
+
+	It("refuses model.chat on a dedicated add-on owner, which runs no models", func() {
+		a, b := build(true)
+		store, err := a.AddonDelegationsStore()
+		Expect(err).NotTo(HaveOccurred())
+		d, err := store.Put(context.Background(), studio.AnonymousPrincipal, "notes", "", "m1", time.Now())
+		Expect(err).NotTo(HaveOccurred())
+		code, out := call(b, contract.ModelChatOp, map[string]any{"delegation": d.ID, "messages": []any{map[string]string{"role": "user", "content": "hi"}}})
+		Expect(code).To(Equal(http.StatusConflict))
+		Expect(out.Error.Message).To(ContainSubstring("runs no models"))
+	})
+
+	It("refuses a message while connectors are off, as a delegation it cannot use", func() {
+		a, b := build(false)
+		store, _ := a.AddonDelegationsStore()
+		d, err := store.Put(context.Background(), studio.AnonymousPrincipal, "notes", "b1", "", time.Now())
+		Expect(err).NotTo(HaveOccurred())
+		code, out := call(b, contract.ConnectorNotifyOp, map[string]any{"delegation": d.ID, "text": "hi"})
+		Expect(code).To(Equal(http.StatusForbidden), "%+v", out)
+		Expect(out.Error.Code).To(Equal(contract.HostScope))
+	})
+
+	It("refuses agent.run on a dedicated add-on owner, which runs no chats, and where the chats are off", func() {
+		a, b := build(true)
+		store, _ := a.AddonDelegationsStore()
+		d, err := store.SetAgent(context.Background(), studio.AnonymousPrincipal, "notes", "ag1", delegations.AgentChoice{Tools: []delegations.AgentTool{{Name: "web_search"}}}, time.Now())
+		Expect(err).NotTo(HaveOccurred())
+		code, out := call(b, contract.AgentRunOp, map[string]any{"delegation": d.ID, "input": "x"})
+		Expect(code).To(Equal(http.StatusConflict))
+		Expect(out.Error.Message).To(ContainSubstring("runs no agents"))
+
+		a, b = build(false)
+		store, _ = a.AddonDelegationsStore()
+		d, err = store.SetAgent(context.Background(), studio.AnonymousPrincipal, "notes", "ag1", delegations.AgentChoice{}, time.Now())
+		Expect(err).NotTo(HaveOccurred())
+		code, out = call(b, contract.AgentRunOp, map[string]any{"delegation": d.ID, "input": "x"})
+		Expect(code).To(Equal(http.StatusConflict), "%+v", out)
+		Expect(out.Error.Code).To(Equal(contract.HostConflict))
+	})
+
+	It("reads the run policy of a delegation for its owner only", func() {
+		a, _ := build(false)
+		store, _ := a.AddonDelegationsStore()
+		d, err := store.SetAgent(context.Background(), "u1", "notes", "ag1", delegations.AgentChoice{
+			Tools: []delegations.AgentTool{{Name: "b", Source: "s", Hash: "h2"}, {Name: "a", Source: "s", Hash: "h1"}}, Acts: []string{"act.spend"}}, time.Now())
+		Expect(err).NotTo(HaveOccurred())
+		pol, ok, err := a.addonRunPolicy(context.Background(), "u1", d.ID)
+		Expect(err).NotTo(HaveOccurred())
+		Expect(ok).To(BeTrue())
+		Expect(pol).To(Equal(studio.AddonRunPolicy{AddonID: "notes", AgentID: "ag1", Acts: []string{"act.spend"},
+			Tools: []studio.AddonRunTool{{Name: "a", Source: "s", Hash: "h1"}, {Name: "b", Source: "s", Hash: "h2"}}}))
+		_, ok, _ = a.addonRunPolicy(context.Background(), "u2", d.ID)
+		Expect(ok).To(BeFalse())
+		_, ok, _ = a.addonRunPolicy(context.Background(), "u1", "dlg_missing")
+		Expect(ok).To(BeFalse())
+	})
+})

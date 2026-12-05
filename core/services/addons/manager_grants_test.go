@@ -185,7 +185,7 @@ var _ = Describe("install-time host operation grants in the manager", func() {
 		It("stages exactly the proxy check and audit until the install completes", func() {
 			ops := planned()
 			Expect(ops).To(Equal([]string{"egress.audit", "egress.check"}))
-			Expect(m.stageGrants(ctx, cmd, actor, rc, Status{Identity: "disk-one:sandbox"}, ops, "")).To(Succeed())
+			Expect(m.stageGrants(ctx, cmd, actor, rc, Status{Identity: "disk-one:sandbox"}, ops, nil, "")).To(Succeed())
 			Expect(g.staged["i1"].Generation).To(Equal(uint64(1)))
 			allowed, _ := g.Allows("sandbox", "egress.check")
 			Expect(allowed).To(BeFalse())
@@ -251,7 +251,7 @@ var _ = Describe("install-time host operation grants in the manager", func() {
 		It("refuses to stage anything but the verified defaults when locked", func() {
 			m.LockHostGrants()
 			_ = planned()
-			err := m.stageGrants(ctx, cmd, actor, rc, Status{Identity: "disk-one:sandbox"}, []string{"workspace.admin"}, "")
+			err := m.stageGrants(ctx, cmd, actor, rc, Status{Identity: "disk-one:sandbox"}, []string{"workspace.admin"}, nil, "")
 			var refusal *HostRequirementsRefusal
 			Expect(errors.As(err, &refusal)).To(BeTrue())
 			Expect(g.staged).To(BeEmpty())
@@ -438,6 +438,32 @@ var _ = Describe("install-time host operation grants in the manager", func() {
 		Expect(r.m.requests(st.Generations[0].Receipt).DeniedOptional).To(Equal([]string{"egress.check"}))
 	})
 
+	// The candidate calls the host while the manager still holds its lock.
+	It("knows the generation of an upgrade as not committed until it is", func() {
+		r := newUpdateRig(true)
+		newGrantSim(r.m)
+		v1 := publish(r, []string{"workspace.materialize"}, nil, "a")
+		_, e := install(r, "i1", &HostApproval{Digest: v1.Digest, Ops: []string{"workspace.materialize"}})
+		Expect(e).NotTo(HaveOccurred())
+		v2 := publish(r, []string{"workspace.materialize"}, nil, "b")
+		var during []bool
+		var operation string
+		watched := WithInstallProgress(ctx, func(p InstallProgress) {
+			if p.Phase != InstallPhaseStarting {
+				return
+			}
+			op, _, next := r.m.CandidateGeneration("sample", 2)
+			_, _, current := r.m.CandidateGeneration("sample", 1)
+			operation, during = op, []bool{next, current}
+		})
+		_, e = r.m.Submit(watched, actor, LifecycleCommand{OperationID: "u1", AddonID: "sample", Action: "upgrade", ExpectedDigest: v1.Digest, CandidateDigest: v2.Digest})
+		Expect(e).NotTo(HaveOccurred())
+		Expect(during).To(Equal([]bool{true, false}))
+		Expect(operation).To(Equal("u1"))
+		_, _, left := r.m.CandidateGeneration("sample", 2)
+		Expect(left).To(BeFalse())
+	})
+
 	It("holds an upgrade that needs more required operations while the old version stays", func() {
 		r := newUpdateRig(true)
 		g := newGrantSim(r.m)
@@ -560,6 +586,41 @@ var _ = Describe("install-time host operation grants in the manager", func() {
 		st, _ = r.m.Status(ctx, "sample")
 		Expect(st.Installed).To(BeFalse())
 		Expect(g.removed).To(Equal([]string{"sample"}))
+	})
+
+	It("deletes the records of an add-on with its grants, and fails the uninstall closed when it cannot", func() {
+		r := newUpdateRig(false)
+		newGrantSim(r.m)
+		rec := &recordSim{ids: map[string]bool{"sample": true}}
+		r.m.SetAddonRecords(rec)
+		rel := publish(r, []string{"workspace.materialize"}, nil, "a")
+		_, e := install(r, "i1", &HostApproval{Digest: rel.Digest, Ops: []string{"workspace.materialize"}})
+		Expect(e).NotTo(HaveOccurred())
+
+		rec.err = errors.New("store is down")
+		_, e = r.m.Submit(ctx, actor, LifecycleCommand{OperationID: "x1", AddonID: "sample", Action: "uninstall"})
+		Expect(e).To(HaveOccurred())
+		st, _ := r.m.Status(ctx, "sample")
+		Expect(st.Installed).To(BeTrue(), "the uninstall failed closed")
+
+		rec.err = nil
+		_, e = r.m.Submit(ctx, actor, LifecycleCommand{OperationID: "x2", AddonID: "sample", Action: "uninstall"})
+		Expect(e).NotTo(HaveOccurred())
+		Expect(rec.deleted).To(Equal([]string{"sample"}))
+		Expect(rec.ids).To(BeEmpty())
+	})
+
+	It("deletes at reconcile the records of add-ons that are not installed", func() {
+		r := newUpdateRig(false)
+		newGrantSim(r.m)
+		rel := publish(r, []string{"workspace.materialize"}, nil, "a")
+		_, e := install(r, "i1", &HostApproval{Digest: rel.Digest, Ops: []string{"workspace.materialize"}})
+		Expect(e).NotTo(HaveOccurred())
+		rec := &recordSim{ids: map[string]bool{"sample": true, "gone": true}}
+		r.m.SetAddonRecords(rec)
+		Expect(r.m.ReconcileGrants(ctx)).To(Succeed())
+		Expect(rec.deleted).To(Equal([]string{"gone"}))
+		Expect(rec.ids).To(HaveKey("sample"))
 	})
 
 	It("holds an upgrade that comes from another library or signer until it is approved", func() {
@@ -764,3 +825,27 @@ var _ = Describe("install-time host operation grants in the manager", func() {
 		Expect(e).NotTo(HaveOccurred(), "the add-on starts again once the operation is allowed")
 	})
 })
+
+// recordSim stands in for the host's records of add-ons.
+type recordSim struct {
+	ids     map[string]bool
+	deleted []string
+	err     error
+}
+
+func (r *recordSim) Addons(context.Context) ([]string, error) {
+	var out []string
+	for id := range r.ids {
+		out = append(out, id)
+	}
+	return out, nil
+}
+
+func (r *recordSim) DeleteAddon(_ context.Context, id string) error {
+	if r.err != nil {
+		return r.err
+	}
+	delete(r.ids, id)
+	r.deleted = append(r.deleted, id)
+	return nil
+}

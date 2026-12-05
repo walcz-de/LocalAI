@@ -56,6 +56,14 @@ func New(opts ...config.AppOption) (*Application, error) {
 	// loading): the settings endpoint uses it to tell env-provided API
 	// keys apart from runtime-managed ones.
 	startupConfigCopy := *options
+	// The copy shares state behind pointers (the chat selection) with the
+	// live configuration, so take the env values of the cluster settings
+	// now, before the file or the cluster changes them.
+	startupClusterEnv := config.EnvClusterSettings(options)
+	startupClusterValues, _ := config.SplitClusterSettings(options.ToRuntimeSettings())
+	// The runtime API keys start empty; the keys of the environment are a
+	// source of their own.
+	startupClusterValues.ApiKeys = &[]string{}
 
 	// Merge persisted runtime settings BEFORE anything consumes options:
 	// model-config defaults (ToConfigLoaderOptions), gallery services, the
@@ -79,6 +87,8 @@ func New(opts ...config.AppOption) (*Application, error) {
 	trace.ConfigureBackendTracePersistence(options.DataPath)
 	application := newApplication(options)
 	application.startupConfig = &startupConfigCopy
+	application.startupClusterEnv = startupClusterEnv
+	application.startupClusterValues = startupClusterValues
 	startupComplete := false
 	defer func() {
 		if !startupComplete {
@@ -361,6 +371,10 @@ func New(opts ...config.AppOption) (*Application, error) {
 	}
 	if distSvc != nil {
 		application.distributed = distSvc
+		// Before the cluster settings attach: they can start the P2P layer.
+		if err := application.startP2PCluster(); err != nil {
+			return nil, err
+		}
 		// Before failoverManager.Run starts below: the gate and sync must be
 		// in place for its first tick.
 		application.startFailoverDistributed(options.Context)
@@ -740,7 +754,7 @@ func loadRuntimeSettingsFromFile(options *config.ApplicationConfig) {
 	// ReadPersistedSettings treats a missing file as zero settings, so probe
 	// for it here only to keep the log honest: "loaded" must mean a file was
 	// actually read, not that we merged an all-nil struct.
-	if _, err := os.Stat(filepath.Join(options.DynamicConfigsDir, "runtime_settings.json")); os.IsNotExist(err) {
+	if _, err := os.Stat(filepath.Join(options.DynamicConfigsDir, "runtime_settings.json")); os.IsNotExist(err) && !options.Distributed.Enabled {
 		xlog.Debug("runtime_settings.json not found, using defaults")
 		return
 	}
@@ -758,6 +772,35 @@ func loadRuntimeSettingsFromFile(options *config.ApplicationConfig) {
 		memory, settings = config.SplitMemorySettings(settings)
 		if keys := memory.SetKeys(); len(keys) > 0 {
 			xlog.Warn("Ignoring the memory settings in runtime_settings.json: in distributed mode they are cluster settings. Change them in Settings.", "keys", keys)
+		}
+		// Once the frontend has joined the cluster (it holds a cache of the
+		// cluster document), the cluster-wide settings of the file are
+		// ignored too: the file keeps them only for a rollback. Until the
+		// cluster settings are applied, and if the database cannot be
+		// reached, run with the last cluster runtime document this frontend
+		// applied. Before the first join the file's values apply until
+		// then, as before the upgrade: the defaults could be looser (no API
+		// keys, for one).
+		if options.HasClusterSettingsCache() {
+			var cluster config.RuntimeSettings
+			cluster, settings = config.SplitClusterSettings(settings)
+			if keys := cluster.SetKeys(); len(keys) > 0 {
+				xlog.Info("Ignoring the cluster-wide settings in runtime_settings.json: in distributed mode they are cluster settings. Change them in Settings.", "keys", keys)
+			}
+		}
+		cached, err := options.ReadClusterSettingsCache()
+		if err != nil {
+			xlog.Warn("failed to read the cached cluster settings", "error", err)
+		}
+		// The env and flags of this frontend are a floor the cached
+		// document cannot lower, as for the live one (a value given
+		// explicitly at its default included).
+		if floor := config.StricterSettings(config.EnvClusterSettings(options), cached); !floor.IsEmpty() {
+			cached.MergeNonNil(floor)
+		}
+		settings.MergeNonNil(cached)
+		if settings.ApiKeys != nil {
+			options.SetAPIKeys(config.APIKeysFromRuntime, *settings.ApiKeys)
 		}
 	}
 	options.ApplyRuntimeSettingsAtStartup(&settings)

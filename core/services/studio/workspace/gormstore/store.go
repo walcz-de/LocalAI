@@ -21,6 +21,7 @@ import (
 	"fmt"
 	"os"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/mudler/xlog"
@@ -52,6 +53,9 @@ type Options struct {
 	// records the other one, the database is changed to this backend instead
 	// of refusing the node. Empty means no switch is accepted.
 	AcceptBlobBackend string
+	// Gate hides children of one folder per principal (see ChildGate). Nil
+	// hides nothing.
+	Gate *ChildGate
 }
 
 // Workspace is a workspace.Store.
@@ -66,6 +70,9 @@ type Workspace struct {
 	acceptBackend    string
 	life             context.Context // ends the removals that wait for their grace
 	endLife          context.CancelFunc
+	trashRepair      atomic.Bool
+	gate             *ChildGate
+	gateSegs         []string // the path segments of gate.Folder
 }
 
 var (
@@ -97,13 +104,30 @@ func New(db *gorm.DB, blobs blob.Store, o Options) (*Workspace, error) {
 	if err := migrate(context.Background(), c); err != nil {
 		return nil, err
 	}
+	var gateSegs []string
+	if o.Gate != nil {
+		segs, err := splitPath(o.Gate.Folder)
+		if err != nil || len(segs) == 0 || o.Gate.Allow == nil {
+			return nil, fmt.Errorf("%w: the gate needs a folder below the root and an Allow function", ErrInvalid)
+		}
+		gateSegs = segs
+	}
 	now := o.Now
 	if now == nil {
 		now = time.Now
 	}
 	fs, direct := blobs.(blob.Filesystem)
 	life, endLife := context.WithCancel(context.Background())
-	return &Workspace{db: c, blobs: blobs, admin: o.Admin, maxSize: o.MaxFileSize, now: now, grace: o.BlobGrace, sharedFilesystem: direct && fs.IsFilesystem() && d.name == "postgres", acceptBackend: o.AcceptBlobBackend, life: life, endLife: endLife}, nil
+	s := &Workspace{db: c, blobs: blobs, admin: o.Admin, maxSize: o.MaxFileSize, now: now, grace: o.BlobGrace, sharedFilesystem: direct && fs.IsFilesystem() && d.name == "postgres", acceptBackend: o.AcceptBlobBackend, life: life, endLife: endLife, gate: o.Gate, gateSegs: gateSegs}
+	_, caughtUp, err := trashState(life, c)
+	if err != nil {
+		endLife()
+		return nil, err
+	}
+	if !caughtUp {
+		s.scheduleTrashRepair()
+	}
+	return s, nil
 }
 
 // Close ends the blob removals that still wait for their grace. It does not
@@ -202,7 +226,20 @@ type tx struct {
 }
 
 func (c *conn) BeginTx(ctx context.Context) (*tx, error) {
-	t, err := c.DB.BeginTx(ctx, nil)
+	return c.begin(ctx, nil)
+}
+
+// beginRead pins path resolution, permission checks, and totals to one snapshot.
+func (c *conn) beginRead(ctx context.Context) (*tx, error) {
+	opts := &sql.TxOptions{ReadOnly: true}
+	if c.d.name == "postgres" {
+		opts.Isolation = sql.LevelRepeatableRead
+	}
+	return c.begin(ctx, opts)
+}
+
+func (c *conn) begin(ctx context.Context, opts *sql.TxOptions) (*tx, error) {
+	t, err := c.DB.BeginTx(ctx, opts)
 	if err != nil {
 		return nil, err
 	}

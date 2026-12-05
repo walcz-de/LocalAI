@@ -177,5 +177,10 @@
       "active": "{{count}} diatur",
       "sort": "Urutkan"
     }
+  },
+  "groups": {
+    "workspace": "Ruang kerja",
+    "build": "Bangun",
+    "recent": "Terbaru"
   }
 }

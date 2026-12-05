@@ -78,7 +78,7 @@ The four compatibility ranges above are integers that every published add-on sta
 without making every published add-on incompatible, so the host also has a **feature
 level**: one integer that counts the additive manifest features it understands.
 
-- The host declares its level (`contract.HostFeatureLevel`). This version has level 15.
+- The host declares its level (`contract.HostFeatureLevel`). This version has level 22.
   A host that predates the levels is level 1.
 - A manifest may set `featureLevel` (a positive integer, default 1). It states the level
   the add-on needs. A manifest that uses a field of a higher level must say so: the
@@ -99,6 +99,26 @@ level**: one integer that counts the additive manifest features it understands.
   Level 15 adds no manifest field: a host of level 15 sends the privacy level of each call
   (see [Privacy level of a call](#privacy-level-of-a-call)) to an add-on that declares
   `featureLevel: 15` or higher.
+  `chatFiles` on a write tool definition (see
+  [Save a file into the chat's files]({{% relref "/features/addon-sdk#save-a-file-into-the-chats-files" %}})) is level 16.
+- Level 17 adds `capabilities.credentialHosts`: the registry hosts for which the add-on
+  asks to set a username and password with `credentials.set`. Each is a `host` or
+  `host:port` name in lower case, without scheme, path, wildcard, user or the port 443.
+  The list holds at most 32 hosts and needs `credentials.set` in `hostOperations`.
+  See [Registry credentials]({{% relref "/addons/contract-reference/host-operations#registry-credentials" %}}).
+- Level 18 adds `ui.setup`: the page of the add-on that sets up the server.
+  See [Setup page]({{% relref "/addons/contract-reference/host-operations#setup-page" %}}).
+- Level 19 adds typed events: the lifecycle `occurred` and `icon`, `hint`, `fieldsVersion`,
+  `fields`, `dynamicFields`, `setup`, `detect` and `minIntervalSeconds` on `capabilities.events[]`.
+  See [Typed events]({{% relref "/addons/contract-reference/host-operations#typed-events-feature-level-19" %}}).
+- Level 20 adds `data` (see [Cache folders](#cache-folders)).
+- Level 21 adds `effects`, `output` and `idempotent` on a tool definition, `capabilities.subscribes` and the
+  `events.deliver` op. See [What a tool does, and subscriptions]({{% relref "/addons/contract-reference/host-operations#what-a-tool-does-and-subscriptions-feature-level-21" %}}).
+- Level 22 adds `execution.customProfiles` on the tool definition that replaces `bash`. It
+  says that the add-on can run [sandbox profiles]({{% relref "/addons/catalogue/work/sandbox-settings#sandbox-profiles" %}})
+  that an administrator adds, each with its own image. It needs a non-empty
+  `execution.profiles`. For such a profile, the host puts the image and the limits in the
+  `custom` field of the options of a call. The model cannot set that field.
 - A host with a lower level refuses the add-on with the plain reason **needs a newer
   LocalAI**. The add-on is not installed and not upgraded. A failed install or upgrade has
   the cause `needs_newer_host`, and an update check shows the add-on as incompatible with
@@ -137,6 +157,7 @@ needs none of them.
 |---|---|
 | `launchMode` (top level) | Absent or `always`: the owner runs the addon while it is enabled. `on-demand` is reserved and, like any other value, is rejected at install. |
 | `ui.mainPage` | The page the Open action navigates to. It must be one of `ui.pages`. Without it the addon has no Open action. `ui.entry` keeps its meaning: the packaged ES module. |
+| `ui.setup` | Optional, feature level 18. The page that administrators are sent to from the home page until the add-on calls `setup.complete`. It must be one of `ui.pages`, so it cannot name an address or a page of another add-on. It works only with a grant of `setup.complete`; `setup.reopen` alone is not enough. See [Setup page]({{% relref "/addons/contract-reference/host-operations#setup-page" %}}). |
 | `ui.icon` | A packaged image: `.png`, `.webp`, `.jpg` or `.jpeg`, a normalized package-relative path of at most 256 bytes, at most 256 KiB. A remote URL, a `data:` URL, an absolute path and a traversal are rejected. It cannot also be the module or a stylesheet. |
 | `ui.glyph` | Optional, feature level 14. The mark of the icon alone: one colour on a transparent canvas, with the shape in the alpha channel. `.png` or `.webp` only (a JPEG has no alpha), under the same path and size rules as `ui.icon`, and a file of its own (not the icon, the module or a stylesheet). The host draws it as a mask in the text colour where a coloured tile would not fit, such as the chat composer buttons. Without it the host draws the first letter of the title there. |
 | `ui.title`, `ui.description` | Plain text: one string, or a map of BCP 47 language tag to string (at most 16 tags). At most 80 and 280 characters. Markup characters (`<`, `>`), control characters and direction overrides are rejected. |
@@ -157,6 +178,31 @@ copy of a file), it asks `env.Request.KeepsContent()`. It is false for `zero-ret
 the add-on skips the write and says so in its answer instead of claiming it saved
 something. Deleting is always allowed. `memory-off` keeps the long-term memory of the
 host out of the chat, and an add-on may still keep what the person asked for.
+
+### Cache folders
+
+An add-on can name folders of its data directory that hold only files it can make again,
+such as trees it unpacks from files it keeps or programs it copies from its package:
+
+```json
+"featureLevel": 20,
+"data": {"cache": ["runsc", "unpacked"]}
+```
+
+A backup of the add-on's data does not copy, hash or verify these folders, and they do
+not count in the free-space check. This keeps a backup short, and the add-on is stopped for
+less time during an upgrade. A restore, and the rollback of a failed upgrade, gives each
+folder back empty. The add-on must cope with an empty or missing cache folder and fill it
+again. Use `data.cache` only for files that are safe to lose.
+
+Each entry is a path relative to the data directory: slash-separated ASCII letters,
+digits, `_`, `.` and `-`, at most 256 bytes, with no empty, `.` or `..` segment and no
+leading or trailing slash. Absolute paths, backslashes and drive letters are refused. An
+entry must not repeat another or lie inside another, and there are at most 16 entries.
+The check is lexical. The host never follows a symbolic link at a cache path: a backup
+skips a link, and a restore creates a real, empty folder. An empty list is valid and
+leaves out nothing. The host takes the list from the package that wrote the data, so the
+first upgrade to a package that adds the field still copies everything once.
 
 ### Translated text
 

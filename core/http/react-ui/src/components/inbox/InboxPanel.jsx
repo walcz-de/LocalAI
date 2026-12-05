@@ -5,6 +5,7 @@ import { useNavigate } from 'react-router-dom'
 import { useAuth } from '../../context/AuthContext'
 import { useActivitySummary } from '../../hooks/useActivityFeed'
 import { usePendingChanges } from '../../hooks/usePendingChanges'
+import { useApprovals } from '../../hooks/useApprovals'
 import { disablePush, enablePush, pushState } from '../../utils/chatPush'
 import { relativeDate } from '../../utils/fileBrowser'
 import { cssVars } from '../../utils/modelLedger'
@@ -17,6 +18,7 @@ import { openingTab } from '../../utils/opsActivity'
 import ActionMenu from '../ActionMenu'
 import ActivityTab from './ActivityTab'
 import { WaitingRow } from '../addons/WaitingChanges'
+import ApprovalsWaiting from './ApprovalsWaiting'
 import Icon from '../Icon'
 import { Button, Callout, EmptyState, LoadError, Segmented, SkeletonRows, Tabs } from '../ui'
 import './inbox.css'
@@ -202,6 +204,8 @@ export default function InboxPanel({ inbox, addonWaiting = [], anchorEl, onClose
   // nothing here asks the server for notifications. The change proposals are a
   // part of the chats: without them nothing asks for those either.
   const waiting = usePendingChanges({ enabled: !opsOnly && chatsOn })
+  // The requests of automations that wait for this person, own or of a shared project.
+  const approvals = useApprovals({ enabled: !opsOnly && chatsOn })
   const panelRef = useRef(null)
 
   // Administrators get a second tab, Activity, for the operations (installs,
@@ -449,6 +453,7 @@ export default function InboxPanel({ inbox, addonWaiting = [], anchorEl, onClose
           {...(tabs ? { role: 'tabpanel', id: `${titleId}-panel-notifications`, 'aria-labelledby': `${titleId}-tab-notifications` } : {})}
         >
           <AddonWaiting rows={addonWaiting} tc={t} />
+          <ApprovalsWaiting approvals={approvals} />
           {waiting.count > 0 && (
             <button
               type="button" className="nx-waiting" data-testid="inbox-proposals"
@@ -468,7 +473,7 @@ export default function InboxPanel({ inbox, addonWaiting = [], anchorEl, onClose
             <LoadError className="nx-load-error" title={t('inbox.loadError')} error={inbox.error} onRetry={() => inbox.refresh()} testId="inbox-load-error" />
           )}
           {firstLoad && <SkeletonRows count={4} />}
-          {empty}
+          {approvals.items.length === 0 && empty}
           {ready && inbox.filter === 'all' && inbox.unread === 0 && shown.length > 0 && (
             <p className="nx-note" data-testid="inbox-caught-up-note"><Icon name="check-circle" />{t('inbox.caughtUp')}</p>
           )}

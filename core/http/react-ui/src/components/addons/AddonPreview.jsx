@@ -6,6 +6,7 @@ import { apiUrl } from '../../utils/basePath'
 import { StateChip, AppIcon, BuiltinIcon, UnknownNotice, UpdateChip, VersionText } from './AddonBits'
 import AddonMenu from './AddonMenu'
 import AddonSkills from './AddonSkills'
+import AddonDelegation from './AddonDelegation'
 import AddonSettings from './AddonSettings'
 import { addedByAddon, appActions, attentionOf, localizedText, screenshotsOf } from './addonState'
 import { updateView, upgradeAvailability } from './updateState'
@@ -153,6 +154,7 @@ function PreviewBody({ app, title, language, pinned, onPin, actions, onStartStop
         )}
         <Button size="sm" variant="ghost" icon="pin" aria-pressed={pinned} onClick={onPin}>{pinned ? t('drawer.pinned') : t('drawer.pinLabel')}</Button>
       </div>
+      {isAdmin && app.admin?.required && <Callout tone="info" testId="pane-required">{t('required.note')}</Callout>}
       {working && <p className="ao-card__note" role="status">{t('apps.working')}</p>}
       {pending
         ? <UnknownNotice addonId={app.id} actions={actions} className="ao-card__note" />
@@ -197,6 +199,7 @@ function PreviewBody({ app, title, language, pinned, onPin, actions, onStartStop
       </section>
       <ConnectionList app={app} connections={connections} agents={agents} kinds={kinds} />
       <AddonSkills app={app} isAdmin={isAdmin} />
+      <AddonDelegation app={app} />
       <dl className="dk-kv ao-kv ao-pane__facts" data-testid="preview-facts">
         <dt>{t('preview.version')}</dt><dd>{app.version}</dd>
         {isAdmin && <><dt>{t('trust.library')}</dt><dd data-testid="preview-source">{source ? `${source.sourceId || '—'}${source.channel ? ` · ${source.channel}` : ''}` : t('preview.sourceUnknown')}</dd></>}

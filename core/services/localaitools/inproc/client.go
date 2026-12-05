@@ -12,6 +12,7 @@ import (
 	p2papi "github.com/mudler/LocalAI/core/http/endpoints/p2p"
 	"github.com/mudler/LocalAI/pkg/enginesettings"
 	"github.com/mudler/LocalAI/pkg/enginesettings/builtin"
+	"gorm.io/gorm"
 	"os"
 	"path/filepath"
 	"slices"
@@ -97,6 +98,11 @@ type Client struct {
 	// runtime_settings.json otherwise. nil makes set_model_memory_policy
 	// report it unavailable.
 	MemorySettings func(ctx context.Context, patch config.RuntimeSettings, by string) error
+	// RuntimeSettings stores and applies other runtime settings the same
+	// way: the cluster-wide ones to the cluster store in distributed mode,
+	// the rest to runtime_settings.json. nil: the tools write the file and
+	// the config of this process themselves.
+	RuntimeSettings func(ctx context.Context, patch config.RuntimeSettings, by string) error
 
 	// FallbackUser is the identity of a call whose context carries no user
 	// (see localaitools.WithUser), and only when SingleUser is set. With
@@ -172,6 +178,14 @@ type Client struct {
 	// because the chats start after the assistant; nil or a nil service makes
 	// the tools report that the chats are off.
 	SharedFolders func() *sharedfolders.Service
+	// AuthDB returns the account database, or nil when authentication is off.
+	// It backs the user add-on access tools. AddonMetas names the installed
+	// add-ons for them, read as the acting administrator.
+	AuthDB     func() *gorm.DB
+	AddonMetas auth.ListAddonMetas
+	// SaveUserAddons saves a user's add-ons and takes the removed ones away,
+	// as the REST route does. Nil only saves.
+	SaveUserAddons auth.SaveAddonAccess
 	// Chats backs the built-in chat tools (list_chat_tools,
 	// list_host_exec_events). It is read at each call, like SharedFolders.
 	Chats func() *studio.Service
@@ -1284,21 +1298,16 @@ func (c *Client) ToggleModelPinned(ctx context.Context, name string, action mode
 
 // ---- Branding ----
 
-// brandingAssetURL returns the same URL the public REST endpoint would
-// emit (including the cache-busting version) so MCP and HTTP clients see
-// identical wire output.
-func brandingAssetURL(cfg *config.ApplicationConfig, kind, file, defaultURL string) string {
-	return cfg.BrandingAssetURL(kind, file, defaultURL)
-}
-
 func (c *Client) currentBranding() *localaitools.Branding {
-	b := c.AppConfig.Branding
+	b := c.AppConfig.EffectiveBranding()
 	return &localaitools.Branding{
 		InstanceName:      b.InstanceName,
 		InstanceTagline:   b.InstanceTagline,
-		LogoURL:           brandingAssetURL(c.AppConfig, "logo", b.LogoFile, "/static/logo.png"),
-		LogoHorizontalURL: brandingAssetURL(c.AppConfig, "logo_horizontal", b.LogoHorizontalFile, "/static/logo_horizontal.png"),
-		FaviconURL:        brandingAssetURL(c.AppConfig, "favicon", b.FaviconFile, "/favicon.svg"),
+		LogoURL:           b.LogoURL,
+		LogoHorizontalURL: b.LogoHorizontalURL,
+		FaviconURL:        b.FaviconURL,
+		AccentLight:       b.AccentLight,
+		AccentDark:        b.AccentDark,
 	}
 }
 
@@ -1306,7 +1315,13 @@ func (c *Client) GetBranding(_ context.Context) (*localaitools.Branding, error) 
 	return c.currentBranding(), nil
 }
 
-func (c *Client) SetBranding(_ context.Context, req localaitools.SetBrandingRequest) (*localaitools.Branding, error) {
+func (c *Client) SetBranding(ctx context.Context, req localaitools.SetBrandingRequest) (*localaitools.Branding, error) {
+	if c.RuntimeSettings != nil {
+		if err := c.RuntimeSettings(ctx, config.RuntimeSettings{InstanceName: req.InstanceName, InstanceTagline: req.InstanceTagline}, "assistant"); err != nil {
+			return nil, err
+		}
+		return c.currentBranding(), nil
+	}
 	settings, err := c.AppConfig.ReadPersistedSettings()
 	if err != nil {
 		return nil, err
@@ -1939,7 +1954,9 @@ func (c *Client) CancelModelLoad(ctx context.Context, model, jobID string) (loca
 		return result, errors.New("load cancellation is only available in distributed mode")
 	}
 	svc := &nodes.LoadCancelService{Registry: c.NodeRegistry, Stopper: c.LoadStopper}
-	out, err := svc.Cancel(ctx, nodes.LoadJobRef{TrackingKey: model, Generation: jobID})
+	// Jobs are listed under the model that serves the request, as for the
+	// endpoint.
+	out, err := svc.CancelListed(ctx, append(c.ConfigLoader.ServingModelNames(model), model), jobID)
 	if errors.Is(err, nodes.ErrLoadCancelConflict) {
 		return result, fmt.Errorf("a different load attempt is current (job_id %s); read load-status again", out.CurrentJobID)
 	}
@@ -2163,6 +2180,12 @@ func (c *Client) SetChatEgressCeiling(ctx context.Context, ceiling string) (*loc
 	}
 	if c.AppConfig == nil {
 		return nil, errors.New("settings are unavailable")
+	}
+	if c.RuntimeSettings != nil {
+		if err := c.RuntimeSettings(ctx, config.RuntimeSettings{ChatsEgressCeiling: &ceiling}, "assistant"); err != nil {
+			return nil, err
+		}
+		return c.GetChatEgress(ctx)
 	}
 	settings, err := c.AppConfig.ReadPersistedSettings()
 	if err != nil {

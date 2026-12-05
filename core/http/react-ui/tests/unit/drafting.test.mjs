@@ -6,6 +6,7 @@ import {
 import {
   CUSTOM_MODE, draftKinds, readDraftMode, writeDraftMode, offeredModes, modeAvailable, draftCandidates,
   nameFamily, draftFit, modelFacts, draftEstimateBody, draftMemory, VOCAB_TOLERANCE, applyDraftProfile, shownDraftMode,
+  readDraftLength, writeDraftLength, automaticDraft,
 } from '../../src/utils/drafting.js'
 import { readProfile, DRAFTING_SET, CUSTOM_PROFILE } from '../../src/utils/engineSettings.js'
 // The answer of the real handler (pkg/enginesettings), saved for the specs.
@@ -27,7 +28,8 @@ test('drafting: the schema names the kind, the model, the streams option and fou
   assert.equal(d.modelItem.id, 'draft_model')
   assert.equal(d.offType, 'none')
   assert.deepEqual(d.modes.map(m => m.id), ['off', 'ngram', 'model', 'mtp'])
-  assert.deepEqual(d.modes[3].set, { 'options.spec_n_max': 6, 'options.spec_p_min': 0.75 })
+  // MTP writes no values: the backend picks the draft length and threshold.
+  assert.deepEqual(d.modes[3].set, {})
   assert.deepEqual(d.modes[2].fields, ['options.spec_n_min', 'options.spec_n_max', 'options.spec_p_min'])
   // spec_max_streams is not in the table of this build: it becomes a
   // setting of its own, so it reads, writes and lists like any other.
@@ -68,18 +70,62 @@ test('drafting: the streams option is not a raw option', () => {
   assert.deepEqual(rawOptions(['spec_max_streams:2', 'keep:1'], owned), ['keep:1'])
 })
 
-test('drafting: the adaptive draft length is the section\'s toggle, not a "more options" field', () => {
-  assert.equal(d.adaptive.id, 'options.spec_adaptive')
-  assert.equal(d.adaptive.type, 'bool')
-  assert.equal(d.adaptive.drafting, true)
-  assert.ok(!draftingMoreItems(schema).some(i => i.id === 'options.spec_adaptive'))
+test('drafting: the draft length is the section\'s choice, not a "more options" field', () => {
+  assert.equal(d.length.item.id, 'options.spec_mode')
+  assert.equal(d.length.legacy.id, 'options.spec_adaptive')
+  assert.deepEqual(d.length.choices, ['auto', 'adaptive', 'fixed'])
+  for (const id of ['options.spec_mode', 'options.spec_adaptive']) {
+    assert.ok(!draftingMoreItems(schema).some(i => i.id === id))
+  }
+  assert.ok(ownedOptionNames(schema).has('spec_mode'))
   assert.ok(ownedOptionNames(schema).has('spec_adaptive'))
 })
 
-test('drafting: Off removes the adaptive draft length, another mode keeps it', () => {
-  const on = { options: ['spec_type:ngram-mod', 'spec_adaptive:true'] }
+test('drafting: the draft length reads spec_mode first, then the older spec_adaptive', () => {
+  const read = (...options) => readDraftLength(schema, { options })
+  assert.deepEqual(read(), { value: 'auto', set: false })
+  assert.deepEqual(read('spec_mode:auto'), { value: 'auto', set: false })
+  assert.deepEqual(read('spec_mode:automatic'), { value: 'auto', set: false })
+  assert.deepEqual(read('spec_mode:fixed'), { value: 'fixed', set: true })
+  assert.deepEqual(read('spec_adaptive:true'), { value: 'adaptive', set: true })
+  assert.deepEqual(read('spec_adaptive:false'), { value: 'fixed', set: true })
+  assert.deepEqual(read('spec_adaptive:true', 'spec_mode:fixed'), { value: 'fixed', set: true })
+  assert.deepEqual(read('spec_adaptive:true', 'spec_mode:auto'), { value: 'auto', set: false })
+  // A spelling the backend ignores does not hide the older option.
+  assert.deepEqual(read('spec_mode:bogus', 'spec_adaptive:true'), { value: 'adaptive', set: true })
+})
+
+test('drafting: changing the draft length writes spec_mode and removes spec_adaptive', () => {
+  const write = (value) => {
+    const draft = { options: ['keep:1', 'spec_adaptive:true'] }
+    writeDraftLength(schema, draft, value)
+    return draft.options
+  }
+  assert.deepEqual(write('fixed'), ['keep:1', 'spec_mode:fixed'])
+  assert.deepEqual(write('auto'), ['keep:1'])
+})
+
+test('drafting: spec_mode off reads as Off, and picking a mode removes it', () => {
+  const values = { draft_model: 'small.gguf', options: ['spec_mode:off'] }
+  assert.equal(readDraftMode(schema, values).mode, 'off')
+  assert.equal(readDraftMode(schema, { options: ['spec_mode:none', 'spec_type:ngram-mod'] }).mode, 'off')
+  assert.equal(apply(values, 'model', { file: 'small.gguf' }).options, undefined)
+})
+
+test('drafting: Off removes the draft length, another mode keeps it', () => {
+  const on = { options: ['spec_type:ngram-mod', 'spec_mode:adaptive', 'spec_adaptive:true'] }
   assert.deepEqual(apply(on, 'off').options, undefined)
-  assert.deepEqual(apply(on, 'model', { file: 'small.gguf' }).options, ['spec_adaptive:true'])
+  assert.deepEqual(apply(on, 'model', { file: 'small.gguf' }).options, ['spec_mode:adaptive', 'spec_adaptive:true'])
+})
+
+test('drafting: what the loaded model reports for Automatic', () => {
+  const report = (extra) => ({ mode: 'auto', setBy: 'default', types: ['draft-mtp'], nMax: 6, ...extra })
+  assert.equal(automaticDraft(null), null)
+  assert.deepEqual(automaticDraft(report()), { kind: 'auto', count: 6 })
+  assert.deepEqual(automaticDraft(report({ setBy: 'model' })), { kind: 'auto', count: 6 })
+  assert.deepEqual(automaticDraft(report({ types: ['ngram-mod'] })), { kind: 'auto', count: null })
+  assert.deepEqual(automaticDraft(report({ mode: 'fixed', setBy: 'flag' })), { kind: 'other', mode: 'fixed', flag: true })
+  assert.equal(automaticDraft(report({ mode: 'fixed', setBy: 'model' })), null)
 })
 
 const profile = (id) => schema.draftProfiles.find(p => p.id === id)
@@ -92,45 +138,45 @@ const pick = (values, id, opts = {}) => {
 
 test('drafting profiles: a file reads back as the profile of its mode and settings', () => {
   assert.equal(held({}), 'draftOff')
-  assert.equal(held({ options: ['spec_type:ngram-mod', 'spec_adaptive:false'] }), 'draftCode')
-  // n-grams with the adaptive length on are not the code editing setup.
-  assert.equal(held({ options: ['spec_type:ngram-mod', 'spec_adaptive:true'] }), CUSTOM_PROFILE)
-  assert.equal(held({ draft_model: 'small.gguf', options: ['spec_adaptive:true'] }), 'draftChat')
-  assert.equal(held({ draft_model: 'small.gguf' }), CUSTOM_PROFILE)
+  assert.equal(held({ options: ['spec_type:ngram-mod', 'spec_mode:fixed'] }), 'draftCode')
+  // n-grams with the adaptive length are not the code editing setup.
+  assert.equal(held({ options: ['spec_type:ngram-mod', 'spec_mode:adaptive'] }), CUSTOM_PROFILE)
+  assert.equal(held({ draft_model: 'small.gguf' }), 'draftChat')
+  assert.equal(held({ draft_model: 'small.gguf', options: ['spec_mode:adaptive'] }), CUSTOM_PROFILE)
   // MTP, written or turned on by the backend for a model with a head.
   assert.equal(held({ options: ['spec_type:draft-mtp'] }), 'draftMtp')
   assert.equal(held({}, MTP), 'draftMtp')
   // Chat picked, waiting for the draft model file.
-  assert.equal(held({ options: ['spec_adaptive:true'] }, {}, 'model'), 'draftChat')
+  assert.equal(held({}, {}, 'model'), 'draftChat')
 })
 
-test('drafting profiles: Chat turns the adaptive length on and asks for the draft model', () => {
-  const { draft, pending } = pick({ options: ['keep:1', 'spec_type:ngram-mod', 'spec_adaptive:false'] }, 'draftChat')
+test('drafting profiles: Chat leaves the length automatic and asks for the draft model', () => {
+  const { draft, pending } = pick({ options: ['keep:1', 'spec_type:ngram-mod', 'spec_mode:fixed'] }, 'draftChat')
   assert.equal(pending, 'model')
-  assert.deepEqual(draft.options, ['keep:1', 'spec_adaptive:true'])
+  assert.deepEqual(draft.options, ['keep:1'])
   // With a draft model already in the file, nothing waits.
-  const withFile = pick({ draft_model: 'small.gguf' }, 'draftChat')
+  const withFile = pick({ draft_model: 'small.gguf', options: ['spec_adaptive:true'] }, 'draftChat')
   assert.equal(withFile.pending, null)
   assert.equal(withFile.draft.draft_model, 'small.gguf')
+  assert.equal(withFile.draft.options, undefined)
   assert.equal(held(withFile.draft), 'draftChat')
 })
 
-test('drafting profiles: Code editing writes ngram-mod with a fixed length, Off and MTP clear what Chat set', () => {
+test('drafting profiles: Code editing writes ngram-mod with a fixed length, Off and MTP clear it', () => {
   const chat = { draft_model: 'small.gguf', options: ['spec_adaptive:true', 'spec_n_max:8'] }
   const code = pick(chat, 'draftCode')
   assert.equal(code.pending, null)
   assert.equal(code.draft.draft_model, undefined)
-  assert.deepEqual(code.draft.options, ['spec_adaptive:false', 'spec_n_max:8', 'spec_type:ngram-mod'])
+  assert.deepEqual(code.draft.options, ['spec_n_max:8', 'spec_mode:fixed', 'spec_type:ngram-mod'])
   assert.equal(held(code.draft), 'draftCode')
 
   const off = pick(code.draft, 'draftOff')
   assert.equal(off.draft.options, undefined)
   assert.equal(held(off.draft), 'draftOff')
 
-  const mtp = pick(chat, 'draftMtp', { facts: MTP })
-  assert.equal(mtp.draft.draft_model, undefined)
-  // The adaptive length came from Chat, so it goes; the mode writes its values.
-  assert.deepEqual(mtp.draft.options, ['spec_n_max:8', 'spec_type:draft-mtp', 'spec_p_min:0.75'])
+  const mtp = pick(code.draft, 'draftMtp', { facts: MTP })
+  // The fixed length came from Code editing, so it goes; MTP writes only its kind.
+  assert.deepEqual(mtp.draft.options, ['spec_n_max:8', 'spec_type:draft-mtp'])
   assert.equal(held(mtp.draft, MTP), 'draftMtp')
   // Off of a model that drafts by itself says none.
   assert.deepEqual(pick(mtp.draft, 'draftOff', { facts: MTP }).draft.options, ['spec_type:none'])
@@ -186,10 +232,21 @@ test('drafting: picking a mode writes the kind, the model and the mode values, a
 
   const mtp = apply(model, 'mtp', { facts: MTP })
   assert.equal(mtp.draft_model, undefined)
-  assert.deepEqual(mtp.options, ['keep_me:true', 'draft_gpu_layers:10', 'spec_type:draft-mtp', 'spec_n_max:6', 'spec_p_min:0.75'])
-  // A value the person set is not replaced by the mode's value.
-  const kept = apply({ options: ['spec_n_max:2'] }, 'mtp', { facts: MTP })
-  assert.deepEqual(kept.options, ['spec_n_max:2', 'spec_type:draft-mtp', 'spec_p_min:0.75'])
+  assert.deepEqual(mtp.options, ['keep_me:true', 'draft_gpu_layers:10', 'spec_type:draft-mtp'])
+})
+
+test('drafting: a mode with values writes them, and keeps the ones the person set', () => {
+  // No llama.cpp mode sets values today; the schema still allows it.
+  const raw = structuredClone(SCHEMA)
+  raw.drafting.modes.find(m => m.id === 'mtp').set = { spec_n_max: 6, spec_p_min: 0.75 }
+  const s = normalizeSchema(raw)
+  const write = (values) => {
+    const draft = { ...values }
+    writeDraftMode(s, draft, 'mtp', { facts: MTP })
+    return draft.options
+  }
+  assert.deepEqual(write({}), ['spec_type:draft-mtp', 'spec_n_max:6', 'spec_p_min:0.75'])
+  assert.deepEqual(write({ options: ['spec_n_max:2'] }), ['spec_n_max:2', 'spec_type:draft-mtp', 'spec_p_min:0.75'])
 })
 
 test('drafting: Off removes the drafting setup and says none for a model that drafts by itself', () => {

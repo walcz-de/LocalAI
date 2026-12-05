@@ -71,16 +71,18 @@ var allowed = []entry{
 	// Third-party services: the login, the release source, the token issuer.
 	{"core/cli/run.go", "GitHub OAuth App", "help of the GitHub OAuth login: GitHub the service, not the add-on"},
 	{"core/http/endpoints/studio/triggerhook.go", `github`, "the source of an event that carries the GitHub delivery header: the sender, not the add-on"},
-	{ui + "pages/AgentTaskDetails.jsx", `placeholder="github"`, "an example source of an event trigger: the sender, not the add-on"},
 	{"core/http/auth/models.go", `github`, "the id of the GitHub OAuth login provider"},
 	{"core/services/plugins/store/types.go", `github`, "the kind of a plugin marketplace hosted on GitHub: the service, not the add-on"},
 	{"core/services/plugins/fetch/fetch.go", `github`, "the kind of a plugin marketplace hosted on GitHub: the service, not the add-on"},
+	{"core/services/addons/hostops/instance.go", `github`, "the github: URI scheme of the model installers, refused in a gallery name: the service, not the add-on"},
 	{ui + "pages/Login.jsx", "github", "the GitHub OAuth login button: the service, not the add-on"},
 	{ui + "pages/Login.jsx", "'GitHub'", "the GitHub OAuth login button: the service, not the add-on"},
 	{ui + "App.jsx", `name="github"`, "the GitHub glyph of the footer link to the project"},
 	{ui + "utils/faIcon.js", "github:", "maps the glyph name of the GitHub brand icon"},
 	{locales, "login.signInWithGitHub", "the GitHub OAuth login button"},
 	{locales, "footer.github", "the link to the project on GitHub"},
+	{locales, "automations.caller.repohook", "a repository webhook as the caller of an automation: GitHub the sender, not the add-on"},
+	{locales, "automations.setup.repoNote", "the X-Hub-Signature-256 convention of the webhook sender, not the add-on"},
 	{locales, "egress.presetHint.registries", "GitHub releases are a package source that commands reach"},
 	{"core/services/routing/piipattern/builtins.go", "GitHub access token", "secret pattern: GitHub issues the token"},
 	{"core/services/routing/piipattern/builtins.go", "GitHub fine-grained personal access token", "secret pattern: GitHub issues the token"},
@@ -120,6 +122,7 @@ var allowed = []entry{
 	// The profiles of the environment that runs commands. Any add-on that
 	// runs commands can declare them; "sandbox" here is the kind of
 	// environment, not the add-on.
+	{"pkg/sandboxpolicy/custom.go", `office`, "the reserved id of a shipped sandbox profile, which a custom profile may not take: the profile, not the add-on"},
 	{"core/services/studio/skills/parse.go", `sandbox`, "the frontmatter key a skill uses to name the profile of the environment that runs its commands"},
 	{locales, "sandboxProfile.", "the name of the profile feature of the environment that runs commands"},
 	{locales, "create.sandboxProfile", "the name of the profile feature of the environment that runs commands"},

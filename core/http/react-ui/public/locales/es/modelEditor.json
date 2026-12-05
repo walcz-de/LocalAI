@@ -4,6 +4,11 @@
         "hint": "Actívalo si el modelo remoto acepta imágenes. LocalAI no puede comprobarlo. Las imágenes adjuntas se envían al modelo con el mensaje."
     },
     "engineSettings": {
+        "prefill": {
+            "tokens": "Tokens por paso (para expertos)",
+            "tokensAuto": "Se adapta a la carga",
+            "tradeoff": "Activado: los otros chats se congelan menos mientras se lee un prompt largo. El prompt largo empieza a responder más tarde, y la velocidad total baja cuando llegan muchos prompts largos a la vez."
+        },
         "title": "Ajuste del tiempo de ejecución",
         "leadNoCommand": "Cómo {{engine}} carga y ejecuta este modelo. Un campo vacío mantiene el valor predeterminado.",
         "loading": "Cargando los ajustes de {{engine}}",
@@ -46,7 +51,7 @@
             "options_ubatch": "Tamaño del microlote",
             "options_paged_kv": "Servicio paginado",
             "options_paged_preempt": "Pausar con la caché llena",
-            "options_prefill_budget": "Presupuesto de prefill",
+            "options_prefill_budget": "Mantener ágiles los otros chats mientras se leen prompts largos",
             "backend_sampling": "Muestreo en GPU",
             "options_kv_pool_tokens": "Tokens del pool KV",
             "options_kv_output_reserve": "Reserva de salida",
@@ -136,12 +141,16 @@
             "options_localai_drop_page_cache": "Liberar la copia extra del modelo en memoria",
             "options_localai_fast_sample": "Elección más rápida de cada palabra",
             "options_localai_graph_arenas": "Menos preparación entre palabras",
+            "options_localai_split_gate": "Respuestas más rápidas de modelos pequeños en Jetson Thor",
+            "options_localai_small_k_inclusive": "Respuestas más rápidas de más modelos pequeños en Jetson Thor",
             "options_localai_rdna35_q6k_mmq": "Prompts más rápidos para modelos Q6_K en AMD",
             "options_localai_rdna35_fa_wmma_nogqa": "Prompts más rápidos para más modelos en AMD",
             "options_localai_metal_moe_fewrow": "Modelos mixture-of-experts más rápidos en Apple",
             "options_localai_metal_fa_gqa": "Respuestas más rápidas en chats largos en Apple",
             "options_localai_moe_stream": "Prompts rápidos con modelos que no caben en memoria",
-            "options_spec_adaptive": "Longitud de borrador adaptativa"
+            "options_localai_moe_prefetch": "Leer antes los siguientes expertos en modelos que no caben en memoria",
+            "options_spec_adaptive": "Longitud adaptativa (opción anterior)",
+            "options_spec_mode": "Longitud del borrador"
         },
         "choices": {
             "load_mode": {
@@ -366,19 +375,19 @@
                 "line": "Sin borrador."
             },
             "draftChat": {
-                "name": "Chat: modelo borrador, adaptativo",
+                "name": "Chat: modelo borrador",
                 "short": "Chat",
-                "text": "Un modelo borrador pequeño propone tokens, y la longitud adaptativa elige cuántos en cada paso.",
-                "bestFor": "Chat y prosa. Medido entre un 22 % y un 59 % más rápido que una longitud fija.",
-                "line": "Un modelo borrador con longitud adaptativa, para chat y prosa.",
+                "text": "Un pequeño modelo borrador propone tokens. La longitud es automática: se mide mientras sirve.",
+                "bestFor": "Chat y prosa.",
+                "line": "Un modelo borrador con longitud automática, para chat y prosa.",
                 "note": "Elige el modelo borrador en la sección Borrador de abajo."
             },
             "draftCode": {
                 "name": "Edición de código: n-gram",
                 "short": "Código",
-                "text": "El borrador n-gram propone texto que ya está en el contexto. Sin modelo extra. La longitud adaptativa queda desactivada.",
+                "text": "Los borradores por n-gramas proponen texto que ya está en el contexto. Sin modelo adicional. La longitud sigue fija.",
                 "bestFor": "Ediciones de código y otra salida que repite su entrada.",
-                "line": "Borrador n-gram con longitud fija, para ediciones de código."
+                "line": "Borradores por n-gramas con longitud fija, para editar código."
             },
             "draftMtp": {
                 "name": "MTP",
@@ -496,7 +505,9 @@
             },
             "streams": {
                 "label": "Pausar el borrador con más de N flujos",
-                "hint": "El borrador se pausa mientras generan a la vez más solicitudes que este número, y se reanuda cuando baja la carga. 0 nunca pausa."
+                "hint": "El borrador se pausa mientras generan a la vez más solicitudes que este número, y se reanuda cuando baja la carga. 0 nunca pausa.",
+                "autoDefault": "1 con MTP, 0 con otros borradores",
+                "autoHint": "En Automática, MTP hace borradores para una solicitud a la vez: para que más solicitudes usen borradores, pon un número mayor (0 nunca pausa), o elige Desactivado para dejar de usarlos. Los otros borradores no se pausan: Automática solo los mantiene donde son más rápidos."
             },
             "picker": {
                 "label": "Modelo borrador",
@@ -531,10 +542,29 @@
                 "none": "No hay estimación para este modelo.",
                 "unmatched": "Sin estimación: cuenta con el tamaño del archivo más una caché KV tan grande como el contexto del modelo."
             },
-            "adaptive": {
-                "label": "Longitud de borrador adaptativa",
-                "default": "activada con un modelo borrador, desactivada en otro caso",
-                "hint": "Elige en cada paso cuántos tokens propone cada solicitud, según la aceptación y el tiempo de paso medidos, y pausa el borrador mientras no compensa. Ayuda a un modelo borrador en chat y prosa. Puede ser más lento con borradores n-gram en ediciones de código con 4 o más solicitudes en paralelo."
+            "length": {
+                "label": "Longitud del borrador",
+                "choices": {
+                    "auto": "Automática",
+                    "adaptive": "Adaptativa",
+                    "fixed": "Fija"
+                },
+                "docs": {
+                    "auto": "Se mide mientras sirve: usa borradores cuando es más rápido con la carga actual y elige cada longitud.",
+                    "adaptive": "Siempre usa borradores y elige cada longitud hasta el máximo de tokens.",
+                    "fixed": "Siempre propone el máximo de tokens, como llama.cpp."
+                },
+                "auto": {
+                    "upTo": "Automática: hasta {{count}} tokens",
+                    "drafts": "Automática: {{engine}} propone borradores de hasta {{count}} tokens cuando es más rápido con la carga actual, y si no decodifica sin el generador de borradores.",
+                    "draftsNoCount": "Automática: {{engine}} propone borradores cuando es más rápido con la carga actual, y si no decodifica sin el generador de borradores.",
+                    "adaptive": "Automática: longitud adaptativa",
+                    "fixed": "Automática: longitud fija",
+                    "off": "Automática: sin borradores",
+                    "flag": "Lo decide un flag pasado al motor."
+                },
+                "override": "Fijada en {{mode}} para este modelo.",
+                "notLoaded": "Carga el modelo para ver qué hace Automática."
             }
         },
         "memory": {
@@ -580,11 +610,14 @@
             "options_localai_drop_page_cache": "En una GPU que comparte memoria con la CPU, un modelo leído desde su archivo deja una segunda copia de los pesos en la caché de páginas. Esta opción descarta esa copia durante la carga, de modo que los pesos ocupan la memoria una sola vez y cabe un modelo o un contexto mayor. La velocidad no cambia. Volver a cargar el mismo modelo lee el archivo del disco otra vez.",
             "options_localai_fast_sample": "El muestreo toma los logits más altos directamente de la fila de salida en lugar de construir y ordenar una lista de candidatos sobre todo el vocabulario. Los tokens muestreados son los mismos. Decodificación entre un 2,7 % y un 3,8 % más rápida en GB10 con Qwen3-8B a 1 y 8 flujos; en Thor la diferencia está dentro del ruido.",
             "options_localai_graph_arenas": "Los pasos de decodificación y de verificación especulativa conservan el grafo de cada forma de lote en lugar de reconstruirlo cada vez que cambia el número de flujos o de tokens propuestos. Backport de una pull request abierta de llama.cpp. Con un modelo borrador, decodificación entre un 5 % y un 8 % más rápida en GB10 con Qwen3-8B; la decodificación normal y MTP igual o más rápida.",
+            "options_localai_split_gate": "Decodificación de modelos con filas cortas (modelos pequeños): el kernel matriz-vector lee los pesos gate en un bucle propio. Backport de una pull request abierta de llama.cpp, con resultados idénticos. Automático lo usa solo en Jetson Thor, donde Qwen2.5 1.5B y 3B decodificaron entre un 3 % y un 4 % más rápido. Activado lo usa en todas las GPU que tienen este kernel: en GB10 no cambió nada, y su autor informa de un 11 % a un 21 % en una RTX 3060, que LocalAI no ha medido. Desactivado usa el código original.",
+            "options_localai_small_k_inclusive": "Decodificación de modelos cuyas filas están justo en el límite de las filas cortas (2048 valores para Q4_K, por ejemplo): también usan el kernel matriz-vector para filas cortas. De una revisión anterior de una pull request abierta de llama.cpp, con resultados idénticos. Automático lo usa solo en Jetson Thor, donde Qwen2.5-3B Q4_K_M decodificó un 18 % más rápido y OLMoE un 7 %, o un 22 % y un 18 % junto con el bucle de pesos gate. Activado lo usa en todas las GPU que tienen este kernel: en GB10 fue entre un 1 % y un 3 % más lento. Desactivado usa el código original.",
             "options_localai_rdna35_q6k_mmq": "Los pesos Q6_K con 257 a 512 tokens de prompt usan el kernel de matmul cuantizado en lugar de una descuantización y un matmul de hipBLAS. Procesamiento del prompt de un 8,7 % a un 10,1 % más rápido con un modelo Q6_K de 8B en Strix Halo.",
             "options_localai_rdna35_fa_wmma_nogqa": "Los modelos sin atención de consulta agrupada (GQA), como OLMoE, ejecutan la atención del prompt en el kernel WMMA de atención flash. Procesamiento del prompt de un 2 % a un 6 % más rápido con OLMoE en Strix Halo.",
             "options_localai_metal_moe_fewrow": "Modelos MoE con expertos Q8_0: de 8 a 31 tokens enviados al mismo experto comparten una sola lectura de sus pesos. OLMoE decodificó de 1,5 a 1,7 veces más rápido con 8 a 16 secuencias.",
             "options_localai_metal_fa_gqa": "La atención de decodificación lee cada elemento K/V una vez para todas las cabezas de consulta de un grupo GQA, desde una KV de 4096 tokens. Hasta 1,10 veces más rápido con un contexto de 32K.",
-            "options_localai_moe_stream": "Cuando un modelo MoE no cabe en memoria, sus expertos se quedan en el archivo del modelo y la caché MoE guarda los que están en uso. Los prompts leen cada experto una vez cada 4096 tokens con varios hilos, en lugar de un fallo de página a la vez. En GB10 los prompts fueron de 1,6 a 1,7 veces más rápidos que con los expertos en la CPU desde el mapeo y de 2,5 a 5 veces más rápidos que desactivado, con la misma salida y la mitad de la RAM máxima. Desactivado lee todo el mapeo como antes."
+            "options_localai_moe_stream": "Cuando un modelo MoE no cabe en memoria, sus expertos se quedan en el archivo del modelo y la caché MoE guarda los que están en uso. Los prompts leen cada experto una vez cada 4096 tokens con varios hilos, en lugar de un fallo de página a la vez. En GB10 los prompts fueron de 1,6 a 1,7 veces más rápidos que con los expertos en la CPU desde el mapeo y de 2,5 a 5 veces más rápidos que desactivado, con la misma salida y la mitad de la RAM máxima. Desactivado lee todo el mapeo como antes.",
+            "options_localai_moe_prefetch": "Mientras una capa de un modelo MoE que funciona en parte desde disco lee un prompt, los expertos de la capa siguiente que más usó se leen del disco, tantos como el disco lee en ese tiempo, en 384 MiB de memoria del host tomados del nivel del dispositivo de la caché MoE. En GB10, Jetson Thor y un Apple M4 de 16 GB los prompts leídos del disco fueron de 1,09x a 1,20x más rápidos, y de 0,99x a 1,06x con el modelo en la caché de páginas, con la misma salida y la generación dentro del 2 %. Off lee cada experto cuando la capa lo necesita."
         },
         "fieldHints": {
             "options_localai_mmq_stream_k_order": "El modelo empieza a responder algo antes con prompts largos; en Automático solo se usa en NVIDIA GB10 (DGX Spark). Desactívalo si necesitas resultados idénticos a los de no usarlo, porque pueden variar muy poco.",
@@ -595,23 +628,26 @@
             "options_localai_drop_page_cache": "Donde el procesador y la GPU comparten memoria, cabe un modelo o contexto más grande. Desactívalo si recargas a menudo el mismo modelo y quieres que arranque antes.",
             "options_localai_fast_sample": "Las respuestas se escriben algo más rápido, eligiendo las mismas palabras.",
             "options_localai_graph_arenas": "Las respuestas llegan algo antes, sobre todo con un modelo borrador.",
+            "options_localai_split_gate": "Los modelos pequeños escriben las respuestas un poco más rápido en NVIDIA Jetson Thor, con resultados idénticos. Automático lo usa solo allí.",
+            "options_localai_small_k_inclusive": "Algunos modelos pequeños, como Qwen2.5-3B, escriben las respuestas claramente más rápido en NVIDIA Jetson Thor, con resultados idénticos. Automático lo usa solo allí.",
             "options_localai_rdna35_q6k_mmq": "Los prompts se leen antes con archivos Q6_K en gráficos AMD RDNA3.5, como Strix Halo.",
             "options_localai_rdna35_fa_wmma_nogqa": "Algunos modelos, como OLMoE, leen los prompts algo antes en gráficos AMD RDNA3.5.",
             "options_localai_metal_moe_fewrow": "Los modelos mixture-of-experts en formato Q8_0 responden antes a muchas peticiones en GPU Apple.",
             "options_localai_metal_fa_gqa": "En GPU Apple las respuestas son más rápidas cuando el chat o documento es largo.",
             "options_localai_moe_stream": "Los modelos mixture-of-experts que funcionan en parte desde disco leen antes los prompts y usan menos memoria.",
+            "options_localai_moe_prefetch": "Los modelos mixture-of-experts que funcionan en parte desde disco leen antes los prompts, con la misma memoria.",
             "options_fit_stream": "Qué hacer cuando el modelo no cabe en la memoria del sistema. Automático lee los expertos del SSD solo cuando el modelo no cabe en la memoria. Activado los lee siempre del SSD. Desactivado se niega a cargar un modelo así, con un error claro, en lugar de leer del SSD. El valor predeterminado de toda la instancia es la variable de entorno LOCALAI_FIT_STREAM, y este ajuste tiene prioridad. El streaming solo lee del SSD y nunca escribe en él."
         },
         "hardware": "Solo cambia {{hardware}}. En otro hardware este ajuste no hace nada.",
         "patches": {
             "environment": {
-              "off": "El entorno del servidor lo fija en Desactivado ({{env}}). El ajuste del modelo no tiene efecto.",
-              "on": "El entorno del servidor lo fija en Activado ({{env}}). El ajuste del modelo no tiene efecto."
+                "off": "El entorno del servidor lo fija en Desactivado ({{env}}). El ajuste del modelo no tiene efecto.",
+                "on": "El entorno del servidor lo fija en Activado ({{env}}). El ajuste del modelo no tiene efecto."
             },
             "backToAutomatic": "Volver a Automático",
             "override": {
-              "off": "Desactivado para este modelo.",
-              "on": "Activado para este modelo."
+                "off": "Desactivado para este modelo.",
+                "on": "Activado para este modelo."
             },
             "auto": {
               "plain": "Automático",
@@ -631,8 +667,8 @@
             "counts": "Modelo cargado: {{on}} activados, {{off}} desactivados, {{unused}} sin uso.",
             "notLoaded": "Cargue el modelo para ver qué se aplica a esta GPU.",
             "memory": {
-              "separate": "{{name}}, memoria de GPU propia",
-              "shared": "{{name}}, memoria compartida"
+                "separate": "{{name}}, memoria de GPU propia",
+                "shared": "{{name}}, memoria compartida"
             },
             "detected": "Detectado: {{devices}}",
             "unusedHere": "No se usan aquí ({{count}})",

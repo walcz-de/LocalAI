@@ -71,13 +71,62 @@ inline int32_t adaptive_prefill_budget(int32_t n_decoding, int32_t n_batch) {
     return std::min(hi, std::max((int32_t) 128, (int32_t) (2048 / n_decoding)));
 }
 
+// Decoding streams the adaptive budget protects in this step: the streams that
+// were already decoding when the oldest prompt the budget holds back arrived.
+//
+// t_decode       when each decoding stream started to decode (0 when unknown:
+//                such a stream counts as protected).
+// t_prompt_first arrival of the oldest prompt the budget holds back, < 0 when
+//                no such prompt waits (then every decoding stream counts).
+//
+// A stream that started to decode after that prompt arrived was not waiting
+// for its tokens when the prompt came in. Mostly it is one of the same burst
+// that finished its own prompt first. Counting it shrank every step of the
+// burst: 32 equal 4K-token prompts were read in chunks of 100-400 tokens, and
+// each chunk paid the full fixed cost of a prompt step.
+inline int32_t protected_streams(const std::vector<int64_t> & t_decode, int64_t t_prompt_first) {
+    if (t_prompt_first < 0) {
+        return (int32_t) t_decode.size();
+    }
+    int32_t n = 0;
+    for (const int64_t t : t_decode) {
+        n += t < t_prompt_first;
+    }
+    return n;
+}
+
 // The budget of this step for a prefill_budget option: a fixed value (> 0),
-// off (0), or adaptive (< 0).
+// off (0), or adaptive (< 0). For the adaptive budget, n_decoding is the
+// count of protected_streams.
 inline int32_t step_prefill_budget(int32_t option, int32_t n_decoding, int32_t n_batch) {
     if (option < 0) {
         return adaptive_prefill_budget(n_decoding, n_batch);
     }
     return option;
+}
+
+// Whether a prompt step near the end of the prompt makes a context checkpoint.
+//
+// Upstream makes one at the start of every step that ends within n_ubatch
+// tokens of the prompt end, and splits the prompt so that one step starts
+// min(n_batch, 4 + n_ubatch) tokens and one 4 tokens before the end (both
+// capped at n_batch). With whole-batch steps
+// that gives two checkpoints. When the prefill budget or prefill_cap reads the
+// prompt in small steps, every step in that window made one: 12 per 4K-token
+// prompt with 175-token steps, each a copy of the recurrent state with the GPU
+// idle. Keep the first one in the window and the one 4 tokens before the end,
+// which the next turn of the conversation restores.
+//
+// n_prompt   tokens of the prompt.
+// n_start    prompt tokens before this step.
+// n_ckpt     position of the last checkpoint this request made, -1 if none.
+inline bool near_end_checkpoint(int64_t n_prompt, int64_t n_start, int64_t n_ckpt, int32_t n_ubatch, int32_t n_batch) {
+    const int64_t n_last   = std::min<int64_t>(n_batch, 4);
+    const int64_t n_window = std::min<int64_t>(n_batch, 4 + (int64_t) n_ubatch);
+    if (n_prompt - n_start <= n_last) {
+        return true;
+    }
+    return n_ckpt < n_prompt - n_window;
 }
 
 // Free cells a request must find beyond its prompt before it starts.
@@ -326,6 +375,8 @@ enum class drafter_kind {
     draft_model, // a separate draft model: draft-simple, eagle3
     ngram,       // the n-gram family: no draft model
     other,       // MTP (mixed on GB10), DFlash, DSpark and the rest (not measured)
+    mtp,         // the model's own MTP head (for resolve_spec_adaptive: as other)
+    block,       // DFlash, DFlash2, DSpark, LiliCorr: a block per step (as other)
 };
 
 // Whether the adaptive draft length (spec_adaptive, patches/0017) is on. The
@@ -344,12 +395,112 @@ inline bool resolve_spec_adaptive(std::optional<bool> option,
     }
     bool draft_model = false;
     for (const drafter_kind k : drafters) {
-        if (k == drafter_kind::other) {
+        if (k == drafter_kind::other || k == drafter_kind::mtp || k == drafter_kind::block) {
             return false;
         }
         draft_model = draft_model || k == drafter_kind::draft_model;
     }
     return draft_model;
+}
+
+// How the draft length is chosen (spec_mode, patches/0017).
+//   automatic: llama.cpp measures drafting and plain decoding as it serves and
+//              keeps the faster one for the current load; when it drafts, the
+//              length is adaptive up to spec_n_max. The drafter stays idle
+//              while plain decoding is chosen.
+//   adaptive:  always draft; adaptive length up to spec_n_max.
+//   fixed:     always draft spec_n_max tokens (upstream behaviour).
+//   off:       no drafting; the drafter types are cleared.
+enum class spec_mode { automatic, adaptive, fixed, off };
+
+inline std::optional<spec_mode> parse_spec_mode(const std::string & s) {
+    if (s == "auto" || s == "automatic") {
+        return spec_mode::automatic;
+    }
+    if (s == "adaptive") {
+        return spec_mode::adaptive;
+    }
+    if (s == "fixed") {
+        return spec_mode::fixed;
+    }
+    if (s == "off" || s == "none") {
+        return spec_mode::off;
+    }
+    return std::nullopt;
+}
+
+inline const char * spec_mode_name(spec_mode m) {
+    switch (m) {
+        case spec_mode::automatic: return "auto";
+        case spec_mode::adaptive:  return "adaptive";
+        case spec_mode::fixed:     return "fixed";
+        case spec_mode::off:       return "off";
+    }
+    return "auto";
+}
+
+// The draft ceiling of automatic mode when neither the model nor a flag sets
+// spec_n_max (and spec_p_min): the longest draft the mode may choose. The
+// mode measures, so the ceiling only bounds a probe; 0 keeps llama.cpp's
+// value. A block drafter (DFlash family) clamps it to its block size - 1.
+struct draft_ceiling {
+    int   n_max = 0;
+    float p_min = -1.0f; // < 0: keep llama.cpp's value
+    int   max_streams = 0; // spec_max_streams of automatic mode (0: never pause)
+};
+
+inline draft_ceiling auto_draft_ceiling(const std::vector<drafter_kind> & drafters) {
+    draft_ceiling c;
+    for (const drafter_kind k : drafters) {
+        switch (k) {
+            case drafter_kind::draft_model:
+                c.n_max = std::max(c.n_max, 16);
+                break;
+            case drafter_kind::mtp:
+                // MTP drafts at one stream only: on GB10 (Ornith-35B-A3B) automatic mode
+                // without a cap was 6% slower than plain decoding on prose at 8 streams,
+                // with the cap within 5% at every count but code at 2 streams
+                c.n_max = std::max(c.n_max, 6);
+                c.p_min = 0.75f;
+                c.max_streams = 1;
+                break;
+            case drafter_kind::block:
+                c.n_max = std::max(c.n_max, 16);
+                break;
+            case drafter_kind::ngram:
+            case drafter_kind::other:
+                break;
+        }
+    }
+    return c;
+}
+
+// The draft mode. The spec_mode model option wins, then the older
+// spec_adaptive option (true: adaptive, false: fixed), then a passthrough flag
+// (--spec-auto, --spec-adaptive and their --no- forms, already folded into
+// `flag` by the caller). Without any of them the mode is automatic for every
+// drafter when the build has it (`have_auto`), else the spec_adaptive default.
+inline spec_mode resolve_spec_mode(std::optional<spec_mode> option,
+                                   std::optional<bool> adaptive_option,
+                                   std::optional<spec_mode> flag,
+                                   bool have_auto,
+                                   const std::vector<drafter_kind> & drafters) {
+    spec_mode m;
+    if (option) {
+        m = *option;
+    } else if (adaptive_option) {
+        m = *adaptive_option ? spec_mode::adaptive : spec_mode::fixed;
+    } else if (flag) {
+        m = *flag;
+    } else if (have_auto) {
+        m = spec_mode::automatic;
+    } else {
+        m = resolve_spec_adaptive(std::nullopt, std::nullopt, drafters) ? spec_mode::adaptive : spec_mode::fixed;
+    }
+    if (m == spec_mode::automatic && !have_auto) {
+        m = spec_mode::adaptive;
+    }
+    return m;
 }
 
 // Order of waiting requests (the deferred queue, the pool admission wait and

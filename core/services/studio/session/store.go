@@ -243,6 +243,15 @@ const (
 	// tool that acts at once and cannot create triggers: its first message was
 	// written by a page, not typed by the person.
 	OriginPage = "page"
+	// OriginWorkflow marks the chat of an agent step of a workflow run;
+	// OriginID is "<run>/<step>/<item>". Like a trigger run it is unattended:
+	// it acts only within the grants of the workflow and of the agent.
+	OriginWorkflow = "workflow"
+	// OriginAddon marks the chat of a run of a saved agent that an add-on
+	// started for the person who delegated the agent to it (agent.run);
+	// OriginID is the delegation. Its first message is data from the
+	// add-on, and it gets only the tools the person allowed for such runs.
+	OriginAddon = "addon"
 )
 
 // Chat kinds.

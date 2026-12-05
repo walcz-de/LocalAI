@@ -176,5 +176,10 @@
       "active": "{{count}} set",
       "sort": "Sort"
     }
+  },
+  "groups": {
+    "workspace": "Workspace",
+    "build": "Build",
+    "recent": "Recent"
   }
 }

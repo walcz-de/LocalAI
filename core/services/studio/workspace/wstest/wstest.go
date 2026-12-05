@@ -48,6 +48,8 @@ func RunStoreSuite(newStore NewStore) {
 	describeUpperOwn(newStore)
 	describeSandboxAccess(newStore)
 	describePurge(newStore)
+	describeTrash(newStore)
+	describeRecreatedTrash(newStore)
 	describeFence(newStore)
 	describeNodeByID(newStore)
 	describeDataMode(newStore)

@@ -466,21 +466,77 @@ The LocalAI Assistant has the tools `get_p2p_status`, `list_p2p_devices`,
 
 ## Several frontends
 
-In [distributed mode]({{% relref "/administration/distributed-mode" %}}) each frontend
-has its own identity and its own P2P host. An invite names the frontend that
-created it, so the device pairs with that frontend. Devices and invites are in the
-shared database, so every frontend lists them. When a frontend pairs or revokes a
-device, it tells the others over the message bus, and they reload their
-allowlists at once. Every frontend also reloads its allowlist every 30 seconds,
-so a revoke reaches every frontend within 30 seconds even if a message is lost.
+In [distributed mode]({{% relref "/administration/distributed-mode" %}}) one frontend
+runs P2P for each identity key. You can use the P2P pages and API through any
+frontend, also behind a load balancer.
 
-The relay pass of an invite is kept in the memory of the frontend that made the
-invite, until the invite ends. Only that frontend can cancel the pass: when
-another frontend cancels the invite, or after a restart, the pass is not
-cancelled and ends with its time limit. The same holds for the count of wrong
-invite codes and of wrong device credentials, which each frontend keeps for
-itself (per-instance state), so an attacker gets the limit once for each
-frontend.
+The mode (`p2p_mode`), `p2p_public_dht` and `p2p_bootstrap_peers` are cluster
+settings: a change through any frontend starts, stops or restarts P2P on every
+frontend. A frontend whose environment sets a stricter mode (for example `off`)
+keeps that mode: it neither runs P2P nor forwards to a frontend that does. The
+relays (`p2p_relays`, `p2p_relay_paired`), the relay service (`p2p_relay_mode`,
+`p2p_relay_rate_limit`) and `p2p_mdns` stay settings of each frontend.
+
+### Frontends that share an identity
+
+The key is in `<data path>/p2p/identity.key` unless `--p2p-identity` names another
+file. Frontends that share a data path (one volume mounted by several replicas,
+which Files needs when there is no S3 storage) share that key and so one peer ID.
+Nothing needs to be configured for this:
+
+- One frontend holds a lock on the peer ID in the database and runs P2P. Paired
+  devices, workers and remotes connect to it.
+- The others send every P2P request (status, invites, devices, relays, split
+  workers, the identity and the pairing of signed-in users) to it over the
+  [peer link]({{% relref "/administration/distributed-mode" %}}#peer-link), and
+  answer what it answers. The frontend that receives a request authenticates and
+  authorizes it; no cookie, key or header is forwarded. Only the frontends and
+  chat workers of the cluster can open the peer link.
+- A request that was sent and got no answer returns `503` and is not sent again:
+  check the result before you repeat it.
+- When the frontend that runs P2P stops, another one takes over with the same
+  peer ID, so devices stay paired. After a clean stop this takes a few seconds.
+  After a crash the database first has to drop its session (at once when the
+  process dies, about 30 seconds when its machine does), then another frontend
+  retries within 10 seconds.
+- While no frontend that runs P2P can be reached, the status of P2P says so and
+  the other P2P requests return `503`. Disabling or deleting a user still revokes
+  the sign-in devices of that user.
+- The frontend that runs P2P keeps the identity when its host restarts after a
+  change of settings.
+- The relays go with the identity. The frontend that runs P2P records its
+  `p2p_relays` list (addresses and labels, no secret) in the database, and a
+  frontend that takes the identity over uses that list and saves it as its own,
+  an empty list included once relays were removed. A change of `p2p_relays` on a
+  frontend that does not run P2P is replaced at the next takeover: change relays
+  on the **Relays** page, which any frontend forwards. A frontend started with a
+  relay override from its flags or environment uses the override and records
+  nothing.
+- The relay pass of an invite and the counts of wrong invite codes and device
+  credentials are kept in the memory of the frontend that runs P2P, so the limits
+  apply to the whole cluster. They are lost when another frontend takes over: it
+  cannot cancel a pass made before, which ends with the time limit of the invite,
+  and the counts start again.
+
+While a host runs, its frontend checks the lock every 15 seconds; when the lock
+is lost (for example after the database session ends), the host stops at once and
+starts again once the lock can be taken. When the database cannot be reached, the
+retries grow less frequent, up to every 5 minutes.
+
+During a rolling upgrade, a frontend of the new release that finds the identity
+run by an older release does not run P2P and cannot forward to it. Its status
+says that another frontend runs the identity, until the old one is replaced.
+
+### Frontends with separate identities
+
+To run a P2P host on every frontend, give each one its own `--p2p-identity`, on a
+disk of its own or at a path that differs per replica, and keep that file across
+restarts. Nothing is forwarded between them. An invite names the frontend that
+created it, so the device pairs with that frontend, and each frontend keeps its
+own relay passes and attempt counts. Devices and invites are in the shared
+database, so every frontend lists them. When a frontend pairs or revokes a
+device, it tells the others over the message bus; every frontend also reloads its
+allowlist every 30 seconds.
 
 ## Command line
 

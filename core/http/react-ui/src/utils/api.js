@@ -421,7 +421,9 @@ export const filesApi = {
   mkdir: (path) => postJSON(API_CONFIG.endpoints.filesFolders, { path }),
   move: (from, to) => postJSON(API_CONFIG.endpoints.filesMove, { from, to }),
   remove: (path) => fetchJSON(API_CONFIG.endpoints.files + q({ path }), { method: 'DELETE' }),
-  trash: () => fetchJSON(API_CONFIG.endpoints.filesTrash),
+  trashCount: () => fetchJSON(`${API_CONFIG.endpoints.filesTrash}/count`),
+  trashEntries: (before) => fetchJSON(`${API_CONFIG.endpoints.filesTrash}/entries` + q({ before, limit: 50 })),
+  trashPreview: (rev) => fetchJSON(`${API_CONFIG.endpoints.filesTrash}/preview` + q({ rev })),
   // Deletes for good: everything in the Trash, or the one entry of a revision.
   // Neither can be undone. Both answer { files, folders, bytes }.
   emptyTrash: () => fetchJSON(API_CONFIG.endpoints.filesTrash, { method: 'DELETE' }),
@@ -430,7 +432,7 @@ export const filesApi = {
   // Answers { dest, rev, files, folders, bytes, skipped, skipped_count, conflicts }.
   extract: (path, dest) => postJSON(API_CONFIG.endpoints.filesExtract, dest ? { path, dest } : { path }),
   undo: (rev, skipConflicts = false) => postJSON(API_CONFIG.endpoints.filesUndo, { rev, skip_conflicts: skipConflicts }),
-  history: (path = '/') => fetchJSON(API_CONFIG.endpoints.filesHistory + q({ path })),
+  history: (path = '/', limit) => fetchJSON(API_CONFIG.endpoints.filesHistory + q({ path, limit })),
   search: (query, path = '/') => fetchJSON(API_CONFIG.endpoints.filesSearch + q({ q: query, path })),
 }
 
@@ -594,10 +596,15 @@ export const chatHostExecApi = {
 
 // The network of a chat's isolated commands: its preset, rules and cards, for
 // the chat's owner; the settings and the audit, for administrators.
+const destinationDenialPath = (chat, host, port, provider) =>
+  `/api/chats/${enc2(chat)}/egress/destination-denials/${enc2(host)}/${enc2(String(port))}?provider=${enc2(provider)}`
+
 export const chatEgressApi = {
   get: (chat) => fetchJSON(`/api/chats/${enc2(chat)}/egress`),
   draft: (model, agentId) => fetchJSON(`/api/chats/draft/egress${draftQuery(model, agentId)}`),
   setPreset: (chat, preset) => fetchJSON(`/api/chats/${enc2(chat)}/egress`, { method: 'PUT', body: JSON.stringify({ preset }) }),
+  denyDestination: (chat, host, port, provider) => fetchJSON(destinationDenialPath(chat, host, port, provider), { method: 'PUT' }),
+  removeDestinationDenial: (chat, host, port, provider) => fetchJSON(destinationDenialPath(chat, host, port, provider), { method: 'DELETE' }),
   deleteRule: (chat, host, port) => fetchJSON(`/api/chats/${enc2(chat)}/egress/rules/${enc2(host)}/${enc2(String(port))}`, { method: 'DELETE' }),
   consent: (chat, id, decision) => fetchJSON(`/api/chats/${enc2(chat)}/egress/consent`, { method: 'POST', body: JSON.stringify({ id, decision }) }),
   admin: () => fetchJSON('/api/chats/admin/egress'),
@@ -606,12 +613,14 @@ export const chatEgressApi = {
 
 // The sandbox profiles: the environment a chat's isolated commands run in.
 // get/set are the chat's own choice; list is what any user may pick from (and
-// the default); admin is the administrator's view with the limits and images.
+// the default); admin is the administrator's view with the limits and images;
+// prepare asks for the image of a custom profile now (202, no body).
 export const chatSandboxProfileApi = {
   get: (chat) => fetchJSON(`/api/chats/${enc2(chat)}/sandbox-profile`),
   set: (chat, profile) => fetchJSON(`/api/chats/${enc2(chat)}/sandbox-profile`, { method: 'PUT', body: JSON.stringify({ profile }) }),
   list: () => fetchJSON('/api/chats/sandbox-profiles'),
   admin: () => fetchJSON('/api/chats/admin/sandbox-profiles'),
+  prepare: (id) => fetchJSON(`/api/chats/admin/sandbox-profiles/${enc(id)}/prepare`, { method: 'POST' }),
 }
 
 // The built-in chat tools an add-on may replace (Settings > Tools) and the
@@ -696,7 +705,9 @@ export const chatAgentsApi = {
   create: (body) => postJSON('/api/chats/agents', body),
   update: (id, body) => fetchJSON(`/api/chats/agents/${enc2(id)}`, { method: 'PUT', body: JSON.stringify(body) }),
   // memory says what to do with the agent's own notes: keep (the default) or delete.
-  remove: (id, memory) => fetchJSON(`/api/chats/agents/${enc2(id)}${q({ memory })}`, { method: 'DELETE' }),
+  // force deletes an agent that automations use (automations lists them).
+  remove: (id, memory, force) => fetchJSON(`/api/chats/agents/${enc2(id)}${q({ memory, force: force ? 'true' : undefined })}`, { method: 'DELETE' }),
+  automations: (id) => fetchJSON(`/api/chats/agents/${enc2(id)}/automations`),
   // Moves the agent to another project, or out of its project (project_id ''):
   // the only way to change the project of a saved agent. With dry_run true the
   // answer is the report of what the move touches and nothing is written.
@@ -731,6 +742,10 @@ export const chatAdminApi = {
   triggerRuns: (id) => fetchJSON(`/api/chats/admin/triggers/${enc2(id)}/runs`),
   disableTrigger: (id) => postJSON(`/api/chats/admin/triggers/${enc2(id)}/disable`, {}),
   deleteTrigger: (id) => fetchJSON(`/api/chats/admin/triggers/${enc2(id)}`, { method: 'DELETE' }),
+  workflows: () => fetchJSON('/api/chats/admin/workflows'),
+  workflowRuns: (id) => fetchJSON(`/api/chats/admin/workflows/${enc2(id)}/runs`),
+  disableWorkflow: (id) => postJSON(`/api/chats/admin/workflows/${enc2(id)}/disable`, {}),
+  deleteWorkflow: (id) => fetchJSON(`/api/chats/admin/workflows/${enc2(id)}`, { method: 'DELETE' }),
   connectors: () => fetchJSON('/api/chats/admin/connectors'),
   disableConnector: (id) => postJSON(`/api/chats/admin/connectors/${enc2(id)}/disable`, {}),
   deleteConnector: (id) => fetchJSON(`/api/chats/admin/connectors/${enc2(id)}`, { method: 'DELETE' }),
@@ -782,6 +797,49 @@ export const chatOAuthClientsApi = {
 }
 
 // Triggers: work that starts by itself, as the user, in a new chat.
+// The one list of what starts by itself, and what an automation is built from.
+export const automationsApi = {
+  list: () => fetchJSON('/api/chats/automations'),
+  catalog: (lang) => fetchJSON(`/api/chats/automations/catalog${q({ lang })}`),
+  exportTrigger: (id) => fetchJSON(`/api/chats/triggers/${enc2(id)}/export`),
+  exportWorkflow: (id) => fetchJSON(`/api/chats/workflows/${enc2(id)}/export`),
+  importFile: (file, setup) => postJSON('/api/chats/automations/import', { file, setup }),
+  // The values of the setup choices and the user-defined fields of one event.
+  describe: (body, lang) => postJSON(`/api/chats/automations/catalog/describe${q({ lang })}`, body),
+  sample: (id) => fetchJSON(`/api/chats/triggers/${enc2(id)}/sample`),
+  waitSample: (id) => postJSON(`/api/chats/triggers/${enc2(id)}/sample`, {}),
+  forgetSample: (id) => fetchJSON(`/api/chats/triggers/${enc2(id)}/sample`, { method: 'DELETE' }),
+}
+
+// Workflows: automations with steps. A save keeps the problems with the
+// workflow; turning one on that has problems, or a graph that cannot be
+// stored, is 400 with { problems }. A replace sends the version read: an
+// older one is 409.
+//   list()                 -> { workflows: [Workflow] }
+//   get(id)                -> Workflow (with problems)
+//   create(body)/update(id, body) -> { workflow }
+//   run(id, input)         -> Run (queued); works while the workflow is off
+//   testStep(id, step, inputs) -> { outputs, skip }
+//   runs(id, limit)        -> { runs: [Run] }, newest first
+//   run detail: getRun(rid) -> { run, steps: [StepRun] }
+//   eventsUrl(rid)         -> the server-sent events of a run (event "event", id = seq)
+export const workflowsApi = {
+  list: () => fetchJSON('/api/chats/workflows'),
+  create: (body) => postJSON('/api/chats/workflows', body),
+  // The workflow as a save would see it, stored nowhere: { problems, steps: [{ approval, risky }] }.
+  check: (body) => postJSON('/api/chats/workflows/check', body),
+  update: (id, body) => fetchJSON(`/api/chats/workflows/${enc2(id)}`, { method: 'PUT', body: JSON.stringify(body) }),
+  remove: (id) => fetchJSON(`/api/chats/workflows/${enc2(id)}`, { method: 'DELETE' }),
+  enable: (id) => postJSON(`/api/chats/workflows/${enc2(id)}/enable`, {}),
+  disable: (id) => postJSON(`/api/chats/workflows/${enc2(id)}/disable`, {}),
+  run: (id, input) => postJSON(`/api/chats/workflows/${enc2(id)}/run`, input ? { input } : {}),
+  testStep: (id, step, inputs) => postJSON(`/api/chats/workflows/${enc2(id)}/steps/${enc2(step)}/test`, { inputs: inputs || {} }),
+  runs: (id, limit = 50) => fetchJSON(`/api/chats/workflows/${enc2(id)}/runs${q({ limit })}`),
+  getRun: (rid) => fetchJSON(`/api/chats/workflows/runs/${enc2(rid)}`),
+  stopRun: (rid) => postJSON(`/api/chats/workflows/runs/${enc2(rid)}/stop`, {}),
+  eventsUrl: (rid) => apiUrl(`/api/chats/workflows/runs/${enc2(rid)}/events`),
+}
+
 export const chatTriggersApi = {
   list: () => fetchJSON('/api/chats/triggers'),
   create: (body) => postJSON('/api/chats/triggers', body),
@@ -832,6 +890,14 @@ export const chatChangesApi = {
   dismiss: (id) => postJSON(`/api/chats/changes/${enc2(id)}/dismiss`, {}),
   undo: (id) => postJSON(`/api/chats/changes/${enc2(id)}/undo`, {}),
   contextFiles: () => fetchJSON('/api/chats/context-files'),
+}
+
+// The requests of automations that wait for a person: list them, approve
+// (with edited inputs when the step allows it) or reject. The first answer counts.
+export const chatApprovalsApi = {
+  list: () => fetchJSON('/api/chats/approvals'),
+  approve: (id, edited) => postJSON(`/api/chats/approvals/${enc2(id)}/approve`, edited === undefined ? {} : { edited }),
+  reject: (id) => postJSON(`/api/chats/approvals/${enc2(id)}/reject`, {}),
 }
 
 // Your memory choices: the On or Off switch for all chats, and how a note is
@@ -1291,6 +1357,11 @@ export const adminUsersApi = {
     method: 'PUT', body: JSON.stringify({ enabled }), headers: { 'Content-Type': 'application/json' },
   }),
   setModels: (id, allowlist) => fetchJSON(`/api/auth/admin/users/${encodeURIComponent(id)}/models`, {
+    method: 'PUT', body: JSON.stringify(allowlist), headers: { 'Content-Type': 'application/json' },
+  }),
+  // The answer may carry `warning`: the access is saved, but taking away what
+  // it removed did not finish.
+  setAddons: (id, allowlist) => fetchJSON(`/api/auth/admin/users/${encodeURIComponent(id)}/addons`, {
     method: 'PUT', body: JSON.stringify(allowlist), headers: { 'Content-Type': 'application/json' },
   }),
   getQuotas: (id) => fetchJSON(`/api/auth/admin/users/${encodeURIComponent(id)}/quotas`),

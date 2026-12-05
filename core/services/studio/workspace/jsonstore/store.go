@@ -35,6 +35,7 @@ import (
 	"runtime"
 	"slices"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/mudler/xlog"
@@ -87,6 +88,8 @@ type Store struct {
 	blobGrace time.Duration
 	life      context.Context // ends the removals that wait for their grace
 	endLife   context.CancelFunc
+
+	previewState atomic.Pointer[previewState]
 }
 
 var (
@@ -115,6 +118,7 @@ func New(dir string, blobs blob.Store, o Options) (*Store, error) {
 		s.compactAt = defaultCompactAt
 	}
 	if dir == "" {
+		s.rebuildPreview()
 		return s, nil
 	}
 	abs, err := filepath.Abs(dir)
@@ -133,6 +137,7 @@ func New(dir string, blobs blob.Store, o Options) (*Store, error) {
 	if err := s.load(); err != nil {
 		return nil, err
 	}
+	s.rebuildPreview()
 	openDirs[abs] = struct{}{}
 	return s, nil
 }
@@ -322,6 +327,11 @@ func (d *data) restore(snap snapshot) {
 	for i := range snap.Sets {
 		d.addSet(snap.Sets[i])
 	}
+	for id, n := range d.nodes {
+		if n.Deleted {
+			d.refreshTrash(id)
+		}
+	}
 	for _, g := range snap.Grants {
 		d.putGrant(g)
 	}
@@ -367,6 +377,7 @@ func (d *data) apply(rec record) {
 	}
 	if rec.Set != nil {
 		d.addSet(*rec.Set)
+		d.updateTrash(rec)
 	}
 	for _, g := range rec.Grants {
 		d.putGrant(g)

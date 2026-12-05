@@ -75,6 +75,7 @@ Application shutdown has no context parameter; work that ignores cancellation ca
 | `--addons-carrier-dir` | | Directory with the carrier key set from `local-ai util addons-carrier-keys`. Required for the `owner` and `frontend` roles | `$LOCALAI_ADDONS_CARRIER_DIR` |
 | `--addons-enabled` | `true` | Run the add-on owner. `--addons-enabled=false` turns add-ons off completely. See [The addons feature gate]({{% relref "/addons/contract-reference/owner#the-addons-feature-gate" %}}) | `$LOCALAI_ADDONS_ENABLED` |
 | `--addons-ownership-mode` | `local-owner` without authentication, `named-user` with it | `named-user` gives each account its own access to add-ons; `local-owner` makes every caller share one owner | `$LOCALAI_ADDONS_OWNERSHIP_MODE` |
+| `--addon-preinstall` | | Absolute path to a JSON file of add-ons to install at start from signed bundles. Single node only. See [Preinstall add-ons]({{% relref "/addons/install-and-update#preinstall-add-ons" %}}) | `$LOCALAI_ADDON_PREINSTALL` |
 | `--auto-upgrade-addons` | `false` | Upgrade installed add-ons on their own when a newer version appears in their library | `$LOCALAI_AUTO_UPGRADE_ADDONS` |
 | `--addons-official-library` | `true` | Register the official add-on library on the first start | `$LOCALAI_ADDONS_OFFICIAL_LIBRARY` |
 | `--addons-backend-library` | `true` | Register the backend library on the first start | `$LOCALAI_ADDONS_BACKEND_LIBRARY` |
@@ -261,6 +262,8 @@ See [Authentication & Authorization]({{%relref "/administration/authentication" 
 | `--incognito-max-level` | | The highest incognito level the server honours: `memory-off` or `zero-retention`. Empty: `zero-retention` | `$LOCALAI_INCOGNITO_MAX_LEVEL` |
 | `--disable-triggers` | `false` | Turn off triggers. Chats stay on | `$LOCALAI_DISABLE_TRIGGERS` |
 | `--disable-connectors` | `false` | Turn off the connector bots (Telegram, Slack) and the connectors API; the rest of the chats stays on | `$LOCALAI_DISABLE_CONNECTORS` |
+| `--automations-skip-approvals` | `false` | Let every automation send and delete without asking a person first: the steps that would ask run at once, and each skipped approval is written to the log of its run. See [Approvals]({{% relref "/features/chats-and-agents/workflows#approvals" %}}) | `$LOCALAI_AUTOMATIONS_SKIP_APPROVALS` |
+| `--automations-poll-interval` | `60s` | Shortest time between two checks of an event that LocalAI polls, such as new mail. Values under one minute count as one minute. See [Automations]({{% relref "/features/chats-and-agents/chats-automations" %}}) | `$LOCALAI_AUTOMATIONS_POLL_INTERVAL` |
 | `--disable-connector-talkback` | `false` | Turn off the tool with which an agent writes to a chat of its connection, and the reports of triggers to a channel (the rest of the connectors stays on) | `$LOCALAI_DISABLE_CONNECTOR_TALKBACK` |
 | `--skip-binding-caps-migration` | `false` | Do not give the usual permissions, once, to connector bindings saved before permissions were enforced (they stay with none until the owner chooses); also skip the one-time add of loops.wait to existing bindings | `$LOCALAI_SKIP_BINDING_CAPS_MIGRATION` |
 | `--agent-job-retention-days` | `30` | Days to keep ended agent jobs | `$LOCALAI_AGENT_JOB_RETENTION_DAYS`, `$AGENT_JOB_RETENTION_DAYS` |

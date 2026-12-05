@@ -29,15 +29,20 @@ import (
 	"github.com/mudler/LocalAI/core/library"
 	"github.com/mudler/LocalAI/core/services/addons"
 	"github.com/mudler/LocalAI/core/services/addons/backendlib"
+	"github.com/mudler/LocalAI/core/services/addons/brandlayer"
 	"github.com/mudler/LocalAI/core/services/addons/catalog"
+	"github.com/mudler/LocalAI/core/services/addons/delegations"
 	"github.com/mudler/LocalAI/core/services/addons/gateway"
 	"github.com/mudler/LocalAI/core/services/addons/hostops"
 	"github.com/mudler/LocalAI/core/services/addons/hostsettings"
+	"github.com/mudler/LocalAI/core/services/addons/managedcreds"
 	"github.com/mudler/LocalAI/core/services/addons/packages"
 	"github.com/mudler/LocalAI/core/services/addons/pins"
 	"github.com/mudler/LocalAI/core/services/addons/policy"
+	"github.com/mudler/LocalAI/core/services/addons/preinstall"
 	"github.com/mudler/LocalAI/core/services/addons/recovery"
 	addonruntime "github.com/mudler/LocalAI/core/services/addons/runtime"
+	"github.com/mudler/LocalAI/core/services/addons/setupstate"
 	"github.com/mudler/LocalAI/core/services/addons/updates"
 	"github.com/mudler/LocalAI/core/services/addons/uploads"
 	"github.com/mudler/LocalAI/core/services/addons/usersettings"
@@ -78,6 +83,7 @@ import (
 	"github.com/mudler/LocalAI/core/services/studio/store"
 	"github.com/mudler/LocalAI/core/services/studio/textindex"
 	"github.com/mudler/LocalAI/core/services/studio/triggers"
+	wfstore "github.com/mudler/LocalAI/core/services/studio/workflows/store"
 	"github.com/mudler/LocalAI/core/services/upgraderun"
 	"github.com/mudler/LocalAI/core/services/voiceprofile"
 	"github.com/mudler/LocalAI/core/services/voicerecognition"
@@ -150,8 +156,24 @@ type Application struct {
 	libraryJobsMu  sync.Mutex
 	libraryJobs    *backendlib.JobRunner
 	libraryJobsFor *backendlib.Installer
-	addonManager   *addons.Manager
-	addonHostOps   *addonruntime.HostOps
+	// addonCredentials is nil in a process that keeps no managed credentials.
+	addonCredentials *managedcreds.Manager
+	// addonBranding is nil where add-ons cannot brand.
+	addonBranding *brandlayer.Manager
+	// addonSetup is nil where no add-on can hold the setup page.
+	addonSetup   *setupstate.Manager
+	addonManager *addons.Manager
+	addonHostOps *addonruntime.HostOps
+	// installedAddons lists the installed add-ons for the revocation of a
+	// user's access; nil reads the manager (see listInstalledAddons).
+	installedAddons func(context.Context) ([]string, error)
+	// bindingsOff switches off a user's connector bindings of an add-on;
+	// nil uses the connector service (see switchOffBindings).
+	bindingsOff func(ctx context.Context, userID, addonID string) error
+	// addonDeliveries bounds the deliveries of events to each subscriber.
+	addonDeliveries deliveryLimiter
+	// addonDeliveryRuns are the deliveries that run.
+	addonDeliveryRuns deliveryRuns
 	// hostAuthority answers what each add-on may call; see addonAuthority.
 	hostAuthority      hostops.Authority
 	addonAuthorityOnce sync.Once
@@ -181,6 +203,12 @@ type Application struct {
 	addonUserSettings     usersettings.Store
 	addonUserSettingsErr  error
 
+	// The delegations of add-ons are built once: the routes, the host
+	// operations and the connector manager share the store.
+	addonDelegationsOnce sync.Once
+	addonDelegations     delegations.Store
+	addonDelegationsErr  error
+
 	// The pin store is built once so the routes and the retention sweep share it.
 	addonPinStoreOnce    sync.Once
 	addonPinStore        pins.Store
@@ -193,13 +221,16 @@ type Application struct {
 	startupConfig        *config.ApplicationConfig // Stores original config from env vars (before file loading)
 	templatesEvaluator   *templates.Evaluator
 	galleryService       *galleryop.GalleryService
-	collectionsService   atomic.Pointer[collections.Service]
-	faceRegistry         facerecognition.Registry
-	voiceRegistry        voicerecognition.Registry
-	voiceProfileStore    *voiceprofile.Store
-	studioStore          store.Store  // the studio loop's chats; see initStudioStore
-	studioStoreKind      string       // "gorm", "json" or "memory"
-	studioAgents         agents.Store // saved agents; same kind as the chats store
+	// addonRecommend is the source of models.recommend, set by the HTTP setup.
+	addonRecommend atomic.Pointer[func(context.Context) (hostops.ModelRecommendations, error)]
+
+	collectionsService atomic.Pointer[collections.Service]
+	faceRegistry       facerecognition.Registry
+	voiceRegistry      voicerecognition.Registry
+	voiceProfileStore  *voiceprofile.Store
+	studioStore        store.Store  // the studio loop's chats; see initStudioStore
+	studioStoreKind    string       // "gorm", "json" or "memory"
+	studioAgents       agents.Store // saved agents; same kind as the chats store
 	// notifier is the notification center. It starts with the application
 	// and does not depend on the chats; see initNotifications.
 	notifier *notify.Service
@@ -226,6 +257,9 @@ type Application struct {
 	studioJobs            *studio.Jobs
 	studioJobsStop        context.CancelFunc
 	studioTriggersStop    context.CancelFunc
+	studioWorkflowStore   wfstore.Store
+	studioWorkflows       *studio.Workflows
+	studioWorkflowsStop   context.CancelFunc
 	studioLoopStore       loops.Store
 	studioLoops           *studio.Loops
 	studioLoopsStop       context.CancelFunc
@@ -297,9 +331,34 @@ type Application struct {
 	// for; nil when failoverSync is nil.
 	failoverLock *advisorylock.HeldLock
 
-	// clusterSettings holds the memory settings every frontend shares in
-	// distributed mode; nil in standalone mode.
-	clusterSettings *clustersettings.Service
+	// clusterSettings holds the memory and runtime settings every frontend
+	// shares in distributed mode; nil in standalone mode.
+	clusterSettings atomic.Pointer[clustersettings.Service]
+	// clusterRuntimeApplied is the cluster runtime document this frontend
+	// last put into effect, so a new revision applies only what changed.
+	// Guarded by the service's apply serialisation.
+	clusterRuntimeApplied config.RuntimeSettings
+	// startupClusterEnv are the cluster-wide settings that env or flags set
+	// on this frontend, and startupClusterValues the values of all of them
+	// before runtime_settings.json: a key the cluster document does not
+	// hold takes that value, not the file's.
+	// clusterRuntimeReady is set once this frontend has seeded the cluster
+	// runtime document; until then a document is not applied or cached, so
+	// a failed seed leaves the frontend on its own settings and the next
+	// attempt offers them again. clusterRuntimeMu orders the applies.
+	clusterRuntimeReady atomic.Bool
+	clusterRuntimeMu    sync.Mutex
+	// clusterStartHook runs in tests at a stage of StartClusterSettings
+	// ("memory", "runtime"), just before the stored document is applied, to
+	// deliver a newer document at that moment.
+	clusterStartHook func(stage string)
+	// seedRuntime replaces the seed of the cluster runtime document in
+	// tests; nil seeds the store.
+	seedRuntime          func(ctx context.Context, svc *clustersettings.Service, env, file config.RuntimeSettings) (bool, error)
+	startupClusterEnv    config.RuntimeSettings
+	startupClusterValues config.RuntimeSettings
+	// settingsHooks run with every settings change put into effect here.
+	settingsHooks settingsHooks
 	// watchdogReady is set once the boot watchdog exists, so a cluster
 	// settings change before it only updates the config.
 	watchdogReady atomic.Bool
@@ -321,6 +380,12 @@ type Application struct {
 	// upgradeRunTweak changes the options of the service before it starts;
 	// tests set it to hand in fake checks and job paths.
 	upgradeRunTweak func(*upgraderun.Options)
+	// addonRunService replaces the upgrade runs of the add-on operations in
+	// specs, which cannot open the run store.
+	addonRunService addonRuns
+	// addonInstallMu makes the check and the enqueue of an add-on model
+	// install one step.
+	addonInstallMu sync.Mutex
 
 	// autoRuns starts the upgrade runs of the automatic update passes; made
 	// on first use (autoRunner).
@@ -815,6 +880,8 @@ func (a *Application) Shutdown() error {
 		// A chat worker stops taking starts first: a start that arrived now
 		// would meet a closing service. Its running turns end as interrupted.
 		a.stopChatWorker()
+		// No event is delivered to an add-on from here on.
+		a.addonDeliveryRuns.stop()
 		if a.studioMCPConns != nil {
 			a.studioMCPConns.Close()
 		}
@@ -849,6 +916,12 @@ func (a *Application) Shutdown() error {
 		}
 		if a.studioTriggers != nil {
 			a.studioTriggers.Close()
+		}
+		if a.studioWorkflowsStop != nil {
+			a.studioWorkflowsStop()
+		}
+		if a.studioWorkflows != nil {
+			a.studioWorkflows.Close()
 		}
 		if a.studioLoopsStop != nil {
 			a.studioLoopsStop()
@@ -1019,6 +1092,9 @@ func (a *Application) start() (startErr error) {
 		return nil
 	}
 	assistantClient.Chats = a.StudioService
+	assistantClient.AuthDB = a.AuthDB
+	assistantClient.AddonMetas = a.InstalledAddonMeta
+	assistantClient.SaveUserAddons = a.SaveUserAddons
 	// The Plugins service starts after the assistant; the tool reads it at
 	// each call. An install it queues shows in /api/operations like one
 	// from the REST API.
@@ -1090,6 +1166,7 @@ func (a *Application) start() (startErr error) {
 	assistantClient.RouterVectorStore = a.VectorStore
 	// The memory settings go where POST /api/settings sends them.
 	assistantClient.MemorySettings = a.UpdateMemorySettings
+	assistantClient.RuntimeSettings = a.UpdateRuntimeSettings
 	// Failover chains: failoverManager does not exist yet at this point
 	// in startup (New() in startup.go builds it after start() returns),
 	// so it can't be wired here like the fields above. New() sets
@@ -1184,6 +1261,25 @@ func (a *Application) AddonSources() *catalog.Sources { return a.addonSources }
 
 func (a *Application) startAddons() error {
 	c := a.applicationConfig.Addons
+	seeds := a.applicationConfig.AddonPreinstall
+	if len(seeds.Addons) > 0 {
+		// Refused rather than skipped: a deployment that asked for add-ons
+		// must not come up without them and without a word.
+		if a.applicationConfig.Distributed.Enabled || c.IsFrontend() || c.DedicatedOwner {
+			return errors.New("the add-on preinstall file works on a single node only: remove it in distributed mode and with the owner and frontend add-on roles")
+		}
+		if !c.Enabled && c.Unwritable {
+			// A failed preinstall never stops the start. There is no add-on
+			// owner to list it, so the log is the report.
+			for _, e := range seeds.Addons {
+				xlog.Error("Could not preinstall an add-on: LocalAI cannot write the add-on folder", "addon", e.ID)
+			}
+			return nil
+		}
+		if !c.Enabled {
+			return errors.New("the add-on preinstall file is set while add-ons are turned off")
+		}
+	}
 	if !c.Enabled {
 		return nil
 	}
@@ -1249,6 +1345,9 @@ func (a *Application) startAddons() error {
 	if err != nil {
 		return err
 	}
+	if c.RequireVerifiedManualFiles {
+		m.RequireVerifiedFiles()
+	}
 	started := false
 	defer func() {
 		if !started {
@@ -1270,9 +1369,22 @@ func (a *Application) startAddons() error {
 		a.openAddonHostGrants(c.Root)
 		a.addonGrants.bind(m)
 	}
+	// Without an account database there are no users to restrict.
+	if a.authDB != nil {
+		m.SetAccessOf(auth.NewManagerAddonAccessOf(a.authDB, mode))
+	}
 	m.SetHostOps(a.applicationConfig.AddonHostOps)
 	m.SetAuthority(a.addonAuthority())
 	m.SetGrantStore(a.addonGrantStore)
+	// What people delegated to an add-on goes with its grants at uninstall.
+	if c.InstanceID == c.OwnerID {
+		if store, derr := a.AddonDelegationsStore(); derr == nil {
+			m.SetAddonRecords(store)
+		} else {
+			xlog.Warn("Add-on delegations are not removed at uninstall: the store cannot be opened", "error", derr)
+		}
+	}
+	a.openAddonCredentials(m, cat.Sources)
 	if c.InstanceID == c.OwnerID {
 		// Data recovery sits beside the manager: an upgrade of an add-on that
 		// has data goes through it, and its journals are settled before any
@@ -1304,6 +1416,17 @@ func (a *Application) startAddons() error {
 			return err
 		}
 	}
+	if c.InstanceID == c.OwnerID {
+		// Before any command can run: what the file requires is refused from
+		// the first one.
+		m.SetRequired(preinstall.Required(seeds))
+	}
+	// Missing preinstalled add-ons are installed before any add-on process
+	// starts, and before the refresh so it reads their libraries too.
+	var seeding *preinstall.Run
+	if c.InstanceID == c.OwnerID && len(seeds.Addons) > 0 {
+		seeding = preinstall.Start(a.applicationConfig.Context, m, seeds)
+	}
 	if cat.Sources != nil {
 		startLibraryRefresh(a.applicationConfig.Context, cat.Sources.RefreshEnabled)
 	}
@@ -1311,6 +1434,12 @@ func (a *Application) startAddons() error {
 		limits := contract.DefaultLimits()
 		a.writeModelsProbe()
 		a.addonHostOps = a.newAddonHostOps(m, limits)
+		if err := a.registerAddonCredentialOps(a.addonHostOps.Broker); err != nil {
+			return err
+		}
+		if err := a.registerAddonInstanceOps(a.addonHostOps.Broker); err != nil {
+			return err
+		}
 		a.addonDataRoot = filepath.Join(c.Root, "data")
 		supervisor, err := addonruntime.NewSupervisor(addonruntime.Config{StateRoot: filepath.Join(c.Root, "runtime"), DataRoot: filepath.Join(c.Root, "data"), Limits: limits, ReadyTimeout: limits.ReadTimeout, StableHealth: limits.BackoffMax, HostOps: a.addonHostOps, Preparation: a.addonHostSettings.PreparationHint, WSL: addonWSL(c.WSLDistro)})
 		if err != nil {
@@ -1338,6 +1467,11 @@ func (a *Application) startAddons() error {
 	}
 	if err := a.startAddonGateway(); err != nil {
 		return err
+	}
+	// Upgrades wait for the gateway: it gives data recovery the owner's access
+	// policy, and a new version must start before it replaces the old one.
+	if seeding != nil {
+		m.SetPreinstallFailures(seeding.Finish(a.applicationConfig.Context))
 	}
 	started = true
 	if closeSettings := a.addonHostSettingsClose; closeSettings != nil {

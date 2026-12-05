@@ -124,7 +124,7 @@ import { useHubAuth } from '../components/hub/useHubAuth'
 import { loadPhaseView, loadStatusPollEnabled } from '../utils/modelLoadPhase'
 import { formatDuration } from '../utils/uploadQueue'
 import { useLoadedModels } from '../hooks/useLoadedModels'
-import { withLoadedAliases } from '../utils/loadedAliases'
+import { servedModelId, withLoadedAliases } from '../utils/loadedAliases'
 import { copyToClipboard } from '../utils/clipboard'
 import { chatAddress, seqOfSearch } from '../utils/chatSearch'
 import Icon from '../components/Icon'
@@ -521,14 +521,16 @@ function ChatPage() {
         total: view.total,
       }
     }
-    const op = operations.find(o => o.taskType === 'staging' && o.name === model)
+    // Staging is listed under the model that serves the request.
+    const served = servedModelId(model, chatModels)
+    const op = operations.find(o => o.taskType === 'staging' && o.name === served)
     if (!op) return null
     return {
       label: op.nodeName ? t('streaming.transferringTo', { node: op.nodeName }) : t('streaming.transferring'),
       progress: op.progress || 0,
       detail: op.message || '',
     }
-  }, [operations, loadStatus, chat.running, model, t, i18n.language])
+  }, [operations, loadStatus, chat.running, model, chatModels, t, i18n.language])
 
   // Focus mode: once a conversation has a message we slim the surrounding
   // chrome (collapse the global app rail). Esc gives the user back the full
@@ -1041,7 +1043,7 @@ function ChatPage() {
   // read only when this page shows a chat that something else started.
   const hasAutomated = visibleChats.some(c => c.origin) || Boolean(activeChat?.origin)
   const originCtx = useOriginContext(hasAutomated)
-  const originTitle = (c) => resolveOrigin({ origin: c.origin, originId: c.originId }, originCtx).title
+  const originTitle = (c) => resolveOrigin({ origin: c.origin, originId: c.originId, originAddon: c.originAddon }, originCtx).title
 
   const promptDeleteAll = () => setConfirmDialog({
     title: t('deleteAllDialog.title'),
@@ -1185,12 +1187,22 @@ function ChatPage() {
     return () => window.removeEventListener(OPEN_CHAT_FILE_EVENT, on)
   }, [filesOn, openFile])
   // The files an answer's turn created or changed: chips under its last answer.
+  // One list a turn, kept until the files change, so the memoised row does not
+  // render again for each piece of a streamed answer.
+  const filesByTurn = useMemo(() => {
+    const out = new Map()
+    for (const turn of noteKeyByTurn.keys()) out.set(turn, turnFiles(chatFiles.files, turn))
+    return out
+  }, [chatFiles.files, noteKeyByTurn])
   const fileChipsFor = (row) => {
     if (!filesOn || row.kind !== 'msg' || row.msg.role !== 'assistant' || noteKeyByTurn.get(row.msg.turn) !== row.key) return null
-    const list = turnFiles(chatFiles.files, row.msg.turn)
-    if (list.length === 0) return null
+    const list = filesByTurn.get(row.msg.turn)
+    if (!list?.length) return null
     return <FileChipRow key={`fc-${row.msg.turn}`} files={list} onOpen={openFile} text={row.msg.text} />
   }
+
+  const attachToMessage = composer.attach
+  const dropOnPane = useCallback((list) => attachToMessage('file', list), [attachToMessage])
 
   const streaming = streamingParts(chat.live)
   // The streamed Markdown is parsed and sanitised for the whole text on every
@@ -1538,7 +1550,7 @@ function ChatPage() {
         )}
 
         {activeId && isAutomated(activeChat) && (() => {
-          const o = resolveOrigin({ origin: activeChat.origin, originId: activeChat.origin_id }, originCtx)
+          const o = resolveOrigin({ origin: activeChat.origin, originId: activeChat.origin_id, originAddon: activeChat.origin_addon || activeChat.originAddon }, originCtx)
           const kind = knownKind(o.kind)
           const name = o.title || t(`origin.kindFallback.${kind}`)
           if (isConnectorChat(activeChat)) {
@@ -1831,7 +1843,7 @@ function ChatPage() {
           focus={pane.focus}
           blocks={pane.blocks}
           onClose={pane.close}
-          onDropFiles={(list) => composer.attach('file', list)}
+          onDropFiles={dropOnPane}
           addToast={addToast}
         />
       )}

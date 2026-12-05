@@ -124,15 +124,16 @@ endif
 ## GOARCH=arm64, its VM backend), but its tests need Linux tools and the
 ## darwin ones need a signed binary and a guest image, so the add-on tests
 ## run on Linux only; sandbox-tests.yml vets the darwin build.
-## tests/addons/actione2e and tests/addons/clientflow are the
-## tests/addons suites that build everything they need themselves (clientflow
-## needs the auth build tag, which the coverage run sets); the other
+## tests/addons/actione2e, tests/addons/clientflow and tests/addons/delegatedflow
+## are the tests/addons suites that build everything they need themselves
+## (clientflow and delegatedflow need the auth build tag, which the coverage
+## run sets); the other
 ## tests/addons suites need the fixtures and executables that
 ## scripts/addons/verify.sh prepares, so the addons-tests workflow runs them
 ## through verify.sh.
 ifeq ($(OS),Linux)
-ADDON_TEST_PATHS:=./addons/... ./tests/addons/actione2e/... ./tests/addons/clientflow/...
-ADDON_COVERAGE_ROOTS:=./addons ./tests/addons/actione2e ./tests/addons/clientflow
+ADDON_TEST_PATHS:=./addons/... ./tests/addons/actione2e/... ./tests/addons/clientflow/... ./tests/addons/delegatedflow/...
+ADDON_COVERAGE_ROOTS:=./addons ./tests/addons/actione2e ./tests/addons/clientflow ./tests/addons/delegatedflow
 else
 ADDON_TEST_PATHS:=
 ADDON_COVERAGE_ROOTS:=
@@ -1985,7 +1986,7 @@ test-e2e-p2p:
 ## build (UI server, mock backend, browser). ADDON_SUITES picks the ones to run;
 ## `packaging` is left out because addons-package.yml runs it.
 ## Prepare first with: sh scripts/addons/prepare.sh --prepare, then --integration
-ADDON_SUITES?=prerequisites contracts catalog packages lifecycle runtime gateway policy proposals artifacts apps gallery-ui esm-ui host-slots library-sources foundation-acceptance recovery updates tables-databases tables-schema tables-rows tables-tools tables-admin tables-ui tables-csv tables-acceptance
+ADDON_SUITES?=prerequisites contracts catalog packages lifecycle runtime gateway policy proposals artifacts apps gallery-ui esm-ui host-slots library-sources foundation-acceptance distribution-acceptance access-acceptance recovery updates tables-databases tables-schema tables-rows tables-tools tables-admin tables-ui tables-csv tables-acceptance
 ## Compare the Ginkgo case inventories of scripts/addons/suites.json with the
 ## specs in the code, without running them (a dry run that builds the tests).
 ## Fails and names every missing or stale case. addons-inventory-write fixes the

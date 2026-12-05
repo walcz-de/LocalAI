@@ -281,10 +281,14 @@ const (
 	// just the one that handled the request.
 	SubjectCacheInvalidateBackends = "cache.invalidate.backends"
 	// SubjectCacheInvalidateP2PPeers is broadcast after a P2P device is paired
-	// or revoked. Each frontend has its own P2P identity and allowlist; peers
-	// reload theirs from the shared store at once instead of at the next
-	// periodic reload.
+	// or revoked. A frontend with a P2P host has its own allowlist; the others
+	// that run a host reload theirs from the shared store at once instead of at
+	// the next periodic reload.
 	SubjectCacheInvalidateP2PPeers = "cache.invalidate.p2ppeers"
+	// SubjectP2POwnerChanged is broadcast (CacheInvalidateEvent, Op claimed
+	// or released) when the frontend that runs a shared P2P identity
+	// changes.
+	SubjectP2POwnerChanged = "p2p.owner.changed"
 )
 
 // CacheInvalidateEvent is the payload for cache invalidation broadcasts.
@@ -318,6 +322,13 @@ func SubjectSyncStateDelta(name string) string {
 }
 
 const subjectSyncStatePrefix = "state."
+
+// P2POwnerCallSubject is the request and reply subject on which a replica
+// serves the P2P operations of the frontends that share its identity. It goes
+// over the peer link only.
+func P2POwnerCallSubject(instance string) string {
+	return "p2p.owner.call." + sanitizeSubjectToken(instance)
+}
 
 // Prefix-Cache Routing Sync (Pub/Sub - broadcast to all frontends)
 //

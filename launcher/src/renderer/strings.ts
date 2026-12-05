@@ -349,6 +349,7 @@ export const S = {
       sharedcache: 'People can learn from timing that someone else sent the same text.',
       hostexec: 'Commands run with your files and network. There is no sandbox.',
       blanket: 'Every add-on gets what it asks for, from any source.',
+      noapproval: 'Automations send and delete without asking anyone first.',
     },
   },
   // ---- the server settings, by flag -----------------------------------------
@@ -467,6 +468,7 @@ export const S = {
     'chats-host-exec': { label: 'Commands on this computer', help: 'Who may let chats run commands here, without a sandbox.', defaultText: 'automatic', options: { '': 'Automatic', off: 'Never', ask: 'Ask', on: 'Always' } },
     'disable-chats': { label: 'Chats', help: 'Includes saved agents, triggers and agent jobs.' },
     'disable-triggers': { label: 'Triggers', help: 'Start agents from a schedule or an event.' },
+    'automations-skip-approvals': { label: 'Automations run without approval', help: 'Steps that would ask a person before they send or delete run at once. Each skipped approval is written to the log of the run.' },
     'disable-mcp': { label: 'Tool servers (MCP)', help: '' },
     'disable-connectors': { label: 'Telegram and Slack bots', help: 'Telegram and Slack bots. The bots themselves are set up in the web app.' },
     'disable-connector-talkback': { label: 'Agents may write back to connected chats', help: 'Let an agent write to a chat of its connection. The bots themselves are set up in the web app.' },
@@ -477,6 +479,7 @@ export const S = {
     'chats-model-load-wait': { label: 'Wait for a model to load', help: '' },
     'mcp-ci-job-timeout': { label: 'Longest agent job', help: '' },
     'agent-job-retention-days': { label: 'Keep finished jobs', help: '', unit: 'days' },
+    'automations-poll-interval': { label: 'Check watched sources at most every', help: 'Such as a mail folder. At least one minute.', defaultText: '1m' },
     'trigger-run-keep': { label: 'Runs kept per trigger', help: '-1 keeps all.' },
     'trigger-run-retention-days': { label: 'Keep trigger history', help: '-1 keeps it forever.', unit: 'days' },
     'disable-shared-pages': { label: 'Pages of shared folders', help: '' },
@@ -489,9 +492,11 @@ export const S = {
     'addon-host-ops': { label: 'Operations allowed per add-on', help: 'addon=prefix pairs, comma separated.' },
     'addon-host-deny': { label: 'Operations never allowed', help: 'Deny always wins.' },
     'addon-host-policy': { label: 'Policy file', help: 'JSON, read once at start.' },
+    'addon-preinstall': { label: 'Preinstall file', help: 'Add-ons to install at start, from signed files.' },
     'addon-host-ui-grants-without-auth': { label: 'Change access without sign-in', help: 'The launcher turns this on while LocalAI is only on this computer.' },
     'official-libraries': { label: 'Use the official libraries', help: 'Add-ons, engines and models.' },
     'addons-official-library': { label: 'Add the official add-on library on first start', help: '' },
+    'addons-require-verified-manual-files': { label: 'Require verified publishers for manual installs', help: 'Prevents administrators from allowing an unverified add-on file once.' },
     'addons-backend-library': { label: 'Add the engine library on first start', help: '' },
     'plugin-marketplaces': { label: 'Plugin marketplaces', help: 'Claude Code format, comma separated.' },
     'addons-backend-max-bytes': { label: 'Largest engine download', help: 'In bytes.', unit: 'bytes', defaultText: '8589934592 (8 GiB)' },
@@ -1085,6 +1090,14 @@ export const S = {
     hideDetails: 'Hide details',
     lastError: (w: string) => `Last error: ${w}`,
     nextTry: (s: number) => `Next try in ${s} s`,
+  },
+
+  pageFailed: {
+    title: (n: string) => `The page of ${n} did not load`,
+    crashedTitle: (n: string) => `The page of ${n} stopped working`,
+    body: 'The server answers, but this app could not show its page.',
+    reason: (r: string, code?: number) => (code === undefined ? `Reason: ${r}` : `Reason: ${r} (code ${code})`),
+    retry: 'Try again',
   },
 
   channel: {

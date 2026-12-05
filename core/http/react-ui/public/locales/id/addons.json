@@ -158,7 +158,10 @@
     "unavailable": "Add-on tidak tersedia saat ini. Coba lagi sebentar lagi.",
     "unknownOutcome": "Hasil tidak dapat dikonfirmasi. Periksa statusnya sebelum mencoba lagi.",
     "busy": "Server add-on sedang sibuk dan tidak menjawab tepat waktu. Coba lagi sebentar lagi.",
-    "needsNewerHost": "Add-on ini membutuhkan LocalAI yang lebih baru. Perbarui LocalAI, lalu coba lagi. Tidak ada yang terpasang."
+    "needsNewerHost": "Add-on ini membutuhkan LocalAI yang lebih baru. Perbarui LocalAI, lalu coba lagi. Tidak ada yang terpasang.",
+    "requiredByDeployment": "Server ini mewajibkan add-on ini. Tidak ada yang diubah.",
+    "identityChanged": "Berkas ini berasal dari pustaka, kanal, atau penanda tangan lain daripada add-on yang terpasang atau memiliki data di server ini. Copot dan hapus datanya terlebih dahulu.",
+    "incompatibleData": "Versi ini tidak dapat membaca data yang dimiliki add-on di server ini."
   },
   "installed": {
     "disabled": "Nonaktif",
@@ -556,7 +559,8 @@
       "auth": "Masuk lagi.",
       "denied": "Hanya administrator yang bisa melakukannya, dari sesi peramban mereka sendiri.",
       "network": "Layanan add-on tidak dapat dijangkau.",
-      "unavailable": "Layanan add-on tidak tersedia."
+      "unavailable": "Layanan add-on tidak tersedia.",
+      "required_by_deployment": "Server ini mewajibkan add-on ini, jadi datanya hanya dapat dibersihkan saat perlu dipulihkan."
     }
   },
   "updates": {
@@ -820,6 +824,10 @@
     }
   },
   "hostAccess": {
+    "credentialHosts": {
+      "body": "Add-on ini meminta untuk mengatur nama pengguna dan kata sandi untuk registry berikut:",
+      "title": "Kata sandi registry"
+    },
     "addonsTitle": "Add-on",
     "approve": {
       "action": "Setujui dan perbarui",
@@ -905,6 +913,7 @@
     "emptyTitle": "Belum ada add-on terpasang",
     "errors": {
       "approval_required": "Add-on ini butuh akses host. Setujui di dialog instalasi di browser.",
+      "unsigned_not_acknowledged": "Tidak ada yang dipasang. Tinjau add-on lagi dan konfirmasikan bahwa Anda memercayainya.",
       "approval_stale": "Paket berubah sejak Anda melihatnya. Tinjau daftar baru dan setujui lagi.",
       "blocked_by_policy": "Kebijakan administrator memblokir operasi yang dibutuhkan add-on ini. Tidak ada yang diubah.",
       "locked_by_deployment": "Akses host dikunci. Anda tidak dapat mengubahnya di sini.",
@@ -914,6 +923,7 @@
       "revision_conflict": "Akses host berubah di tempat lain. Halaman dibaca ulang. Periksa lalu coba lagi."
     },
     "family": {
+      "credentials": "Kredensial registry",
       "connector": "Konektor",
       "egress": "Pemeriksaan jaringan",
       "finetune": "Fine-tuning",
@@ -1029,7 +1039,7 @@
   "file": {
     "button": "Pasang dari berkas",
     "checking": "Memeriksa berkas…",
-    "pick": "Pilih berkas zip add-on",
+    "pick": "Pilih zip add-on atau bundle bertanda tangan",
     "rejected": "Berkas tidak diterima.",
     "gone": "Berkas sudah tidak ada. Berkas disimpan satu jam setelah diunggah. Unggah lagi.",
     "installTitle": "Pasang {{name}} dari berkas?",
@@ -1040,6 +1050,8 @@
     "upgraded": "{{name}} sekarang berjalan di versi {{version}}.",
     "unsignedTitle": "Berkas lokal, tanpa tanda tangan",
     "unsignedNotice": "Tidak ada yang menandatangani berkas ini, jadi LocalAI tidak bisa tahu siapa yang membuatnya. Pasang hanya jika Anda memercayai asalnya.",
+    "unsignedControlAck": "Saya memercayai berkas ini dan ingin memberinya kendali tersebut.",
+    "unsignedControlNotice": "Tidak ada tanda tangan pada berkas ini, sehingga LocalAI tidak dapat mengetahui pembuatnya. Berkas ini meminta kendali atas instance ini, termasuk kredensial unduhannya.",
     "unsignedShort": "Berkas lokal, tanpa tanda tangan",
     "badge": "Berkas lokal, tanpa tanda tangan",
     "sourceValue": "Berkas lokal, tanpa tanda tangan",
@@ -1060,7 +1072,16 @@
     },
     "progress": "Memasang {{name}} dari berkas. Proses berjalan di latar belakang.",
     "failedTitle": "Pemasangan {{name}} dari berkas gagal",
-    "failedHint": "Berkas disimpan satu jam. Pilih Coba lagi untuk memakainya sekali lagi."
+    "failedHint": "Berkas disimpan satu jam. Pilih Coba lagi untuk memakainya sekali lagi.",
+    "signed": {
+      "title": "Berkas bertanda tangan",
+      "signer": "Penanda tangan",
+      "issuer": "Masuk melalui",
+      "library": "Alamat pustaka",
+      "official": "Pustaka resmi LocalAI",
+      "newLibrary": "Tanda tangan sudah diperiksa. Tanda tangan tidak mencakup alamat pustaka, yang merupakan pernyataan berkas. Server ini tidak memiliki pustaka {{library}}: pemasangan yang selesai akan menambahkannya. Pustaka itu lalu hanya melayani add-on yang Anda pasang dari berkasnya, di sini pembaruannya, yang harus berasal dari penanda tangan ini. Untuk menjelajahinya, tambahkan sendiri: hapus dari daftar pustaka lalu tambahkan lagi.",
+      "knownLibrary": "Tanda tangan sudah diperiksa. Server ini sudah memiliki pustaka {{library}}, sumber pembaruan berikutnya."
+    }
   },
   "notice": {
     "enableFailedTitle": "{{name}} tidak dapat diaktifkan",
@@ -1409,5 +1430,71 @@
     "supporting": "Sebuah chat atau agen mengusulkan perubahan ini. Belum ada yang diubah: tinjau masing-masing lalu konfirmasi atau batalkan.",
     "connection": "dengan {{name}}",
     "expires": "berakhir {{time}}"
+  },
+  "required": {
+    "note": "Server ini mewajibkan add-on ini, jadi tidak dapat dimatikan atau dihapus.",
+    "noPurge": "Server ini mewajibkan add-on ini, jadi datanya hanya dapat dibersihkan saat perlu dipulihkan.",
+    "restoreRestarts": "Add-on berhenti selama pemulihan lalu berjalan kembali."
+  },
+  "setupPage": {
+    "bar": "Ini adalah halaman penyiapan server {{appName}} ini. Anda dapat keluar dan menyelesaikannya nanti.",
+    "skip": "Lewati dulu"
+  },
+  "delegation": {
+    "title": "Pilihan Anda untuk add-on ini",
+    "intro": "Add-on ini meminta untuk bertindak atas nama Anda saat Anda tidak menggunakannya. Pilih apa yang boleh digunakannya. Ia hanya melihat nama, dan Anda dapat menghentikannya kapan saja.",
+    "connection": "Koneksi tempat ia boleh mengirimi Anda pesan",
+    "model": "Model yang boleh dijalankannya untuk Anda",
+    "none": "Tidak ada",
+    "noConnections": "Anda belum punya koneksi. Tambahkan di Obrolan > Koneksi.",
+    "modelNote": "Panggilannya dihitung dalam penggunaan dan kuota Anda.",
+    "agent": "Agen yang boleh dijalankan untuk Anda",
+    "agentTools": "Alat yang boleh dipakai dalam proses ini",
+    "agentToolsNote": "Hanya alat yang Anda centang yang berjalan. Alat yang hanya membaca sudah tercentang; alat yang dapat menulis, mengirim, atau membelanjakan tetap mati sampai Anda mencentangnya. Alat yang ditambahkan ke agen nanti tetap mati sampai Anda mencentangnya di sini.",
+    "toolWrites": "dapat menulis atau bertindak",
+    "noTools": "Agen ini tidak punya alat.",
+    "noAgents": "Anda belum punya agen tersimpan. Buat satu di Agen.",
+    "agentGone": "Agen yang Anda pilih sudah tidak ada, jadi prosesnya ditolak. Pilih agen lain atau tidak ada.",
+    "reconfirm": "Ada yang berubah sejak Anda memilih: alat agen atau apa yang boleh dilakukannya. Prosesnya hanya memakai yang sudah Anda konfirmasi. Periksa alatnya dan simpan lagi.",
+    "toolsChanged": "Alat-alat ini berubah dan sekarang mati:",
+    "stale": "Agen berubah saat halaman ini terbuka: alatnya atau apa yang boleh dilakukannya. Tidak ada yang disimpan. Periksa alatnya dan simpan lagi.",
+    "agentNote": "Agen berjalan sebagai Anda, dengan model dan instruksi agen itu sendiri. Prosesnya dihitung dalam penggunaan dan kuota Anda dan tampil di riwayat agen, tempat Anda bisa menghentikannya.",
+    "save": "Simpan",
+    "stop": "Hentikan",
+    "saved": "Tersimpan.",
+    "loadFailed": "Tidak dapat memuat pilihan Anda.",
+    "saveFailed": "Tidak dapat menyimpan pilihan Anda.",
+    "ownSession": "Buka halaman ini di sesi browser Anda sendiri untuk mengubah pilihan.",
+    "note": {
+      "off": "Koneksi ini mati: pesan menunggu sampai Anda menyalakannya.",
+      "noChat": "Koneksi ini belum punya obrolan untuk notifikasi: atur satu sebelum add-on dapat mengirimi Anda pesan."
+    }
+  },
+  "blocked": {
+    "label": "Dibagikan kepada Anda di add-on yang tidak dapat Anda gunakan",
+    "shared_one": "{{owner}} membagikan {{count}} item kepada Anda.",
+    "shared_other": "{{owner}} membagikan {{count}} item kepada Anda.",
+    "someone": "Seseorang",
+    "fix": "Anda tidak memiliki akses ke add-on ini; mintalah kepada administrator."
+  },
+  "manual": {
+    "title": "Penerbit belum terverifikasi",
+    "question": "Tidak ada entri terverifikasi dalam log transparansi. Izinkan hanya berkas ini?",
+    "metadata": "ID dan versi yang tercantum dalam berkas",
+    "expires": "Tinjauan kedaluwarsa pada",
+    "required": "wajib",
+    "optional": "opsional",
+    "hosts": "Host yang dimintakan akses kredensial",
+    "approve": "Setujui izin ini",
+    "install": "Konfirmasi pemasangan",
+    "cancel": "Batal",
+    "allow": "Izinkan berkas ini sekali saja",
+    "installed": "Berkas sudah terpasang.",
+    "cancelled": "Tinjauan dibatalkan.",
+    "missing": "Hasil tinjauan ini tidak lagi tersedia. Periksa add-on yang terpasang sebelum mengambil tindakan apa pun.",
+    "unknown": "Hasilnya belum dikonfirmasi. Periksa status tinjauan; jangan kirim ulang permintaan.",
+    "stale": "Tinjauan ini tidak lagi berlaku. Tinjau kembali berkas tersebut.",
+    "strict": "Kebijakan penerapan mengharuskan penerbit terverifikasi.",
+    "refused": "Berkas ini tidak dapat diverifikasi."
   }
 }

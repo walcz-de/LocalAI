@@ -4,6 +4,11 @@
         "hint": "업스트림 모델이 이미지를 받으면 켜세요. LocalAI는 이를 확인할 수 없습니다. 첨부한 이미지는 메시지와 함께 모델로 전송됩니다."
     },
     "engineSettings": {
+        "prefill": {
+            "tokens": "단계당 토큰 (전문가용)",
+            "tokensAuto": "부하에 맞춰 조정",
+            "tradeoff": "켜짐: 긴 프롬프트를 읽는 동안 다른 채팅이 덜 멈춥니다. 긴 프롬프트는 더 늦게 답하기 시작하고, 긴 프롬프트가 한꺼번에 많이 오면 전체 속도가 떨어집니다."
+        },
         "title": "런타임 튜닝",
         "leadNoCommand": "{{engine}}가 이 모델을 불러와 실행하는 방식입니다. 비워 둔 필드는 기본값을 유지합니다.",
         "loading": "{{engine}} 설정을 불러오는 중",
@@ -46,7 +51,7 @@
             "options_ubatch": "마이크로배치 크기",
             "options_paged_kv": "페이지 방식 처리",
             "options_paged_preempt": "캐시가 가득 차면 일시 중지",
-            "options_prefill_budget": "프리필 예산",
+            "options_prefill_budget": "긴 프롬프트를 읽는 동안 다른 채팅의 응답성 유지",
             "backend_sampling": "GPU 샘플링",
             "options_kv_pool_tokens": "KV 풀 토큰",
             "options_kv_output_reserve": "출력 예약",
@@ -136,12 +141,16 @@
             "options_localai_drop_page_cache": "메모리의 불필요한 모델 복사본 비우기",
             "options_localai_fast_sample": "다음 단어를 더 빠르게 고르기",
             "options_localai_graph_arenas": "단어 사이의 준비 작업 줄이기",
+            "options_localai_split_gate": "Jetson Thor에서 작은 모델의 더 빠른 응답",
+            "options_localai_small_k_inclusive": "Jetson Thor에서 더 많은 작은 모델의 더 빠른 응답",
             "options_localai_rdna35_q6k_mmq": "AMD에서 Q6_K 모델의 프롬프트 읽기 가속",
             "options_localai_rdna35_fa_wmma_nogqa": "AMD에서 더 많은 모델의 프롬프트 읽기 가속",
             "options_localai_metal_moe_fewrow": "Apple에서 더 빠른 mixture-of-experts 모델",
             "options_localai_metal_fa_gqa": "Apple에서 긴 대화의 답변 가속",
             "options_localai_moe_stream": "메모리에 다 안 들어가는 모델의 프롬프트 가속",
-            "options_spec_adaptive": "적응형 초안 길이"
+            "options_localai_moe_prefetch": "메모리에 다 안 들어가는 모델의 다음 전문가 미리 읽기",
+            "options_spec_adaptive": "적응형 초안 길이(이전 옵션)",
+            "options_spec_mode": "초안 길이"
         },
         "choices": {
             "load_mode": {
@@ -366,19 +375,19 @@
                 "line": "초안 없음."
             },
             "draftChat": {
-                "name": "채팅: 초안 모델, 적응형",
+                "name": "채팅: 초안 모델",
                 "short": "채팅",
-                "text": "작은 초안 모델이 토큰을 제안하고, 적응형 초안 길이가 단계마다 몇 개를 쓸지 고릅니다.",
-                "bestFor": "채팅과 일반 글. 고정 초안 길이보다 22%~59% 빠르게 측정되었습니다.",
-                "line": "적응형 길이를 쓰는 초안 모델, 채팅과 일반 글용.",
+                "text": "작은 초안 모델이 토큰을 제안합니다. 초안 길이는 자동이며 서비스 중에 측정합니다.",
+                "bestFor": "채팅과 산문.",
+                "line": "채팅과 산문용, 자동 길이의 초안 모델.",
                 "note": "아래 초안 생성 섹션에서 초안 모델을 고르세요."
             },
             "draftCode": {
                 "name": "코드 편집: n-gram",
                 "short": "코드",
-                "text": "n-gram 초안은 이미 컨텍스트에 있는 텍스트를 제안합니다. 추가 모델이 없습니다. 적응형 초안 길이는 꺼 둡니다.",
+                "text": "N-gram 초안은 컨텍스트에 이미 있는 텍스트를 제안합니다. 추가 모델이 없습니다. 초안 길이는 고정입니다.",
                 "bestFor": "코드 편집처럼 입력을 되풀이하는 출력.",
-                "line": "고정 길이 n-gram 초안, 코드 편집용."
+                "line": "코드 편집용 고정 길이 N-gram 초안."
             },
             "draftMtp": {
                 "name": "MTP",
@@ -496,7 +505,9 @@
             },
             "streams": {
                 "label": "스트림이 N개를 넘으면 초안 일시 중지",
-                "hint": "동시에 생성하는 요청이 이 값보다 많으면 초안을 멈추고, 부하가 줄면 다시 시작합니다. 0이면 멈추지 않습니다."
+                "hint": "동시에 생성하는 요청이 이 값보다 많으면 초안을 멈추고, 부하가 줄면 다시 시작합니다. 0이면 멈추지 않습니다.",
+                "autoDefault": "MTP는 1, 다른 초안 방식은 0",
+                "autoHint": "자동에서는 MTP가 한 번에 한 요청에만 초안을 만듭니다: 더 많은 요청에 초안을 쓰려면 더 큰 값을 입력하고(0이면 멈추지 않음), 초안을 멈추려면 끔을 선택하세요. 다른 초안 방식은 멈추지 않으며, 자동은 더 빠를 때만 초안을 유지합니다."
             },
             "picker": {
                 "label": "초안 모델",
@@ -531,10 +542,29 @@
                 "none": "이 모델의 추정치가 없습니다.",
                 "unmatched": "추정치 없음: 대략 파일 크기에 모델 컨텍스트만큼의 KV 캐시를 더한 만큼을 예상하세요."
             },
-            "adaptive": {
-                "label": "적응형 초안 길이",
-                "default": "초안 모델이 있으면 켜짐, 그 외에는 꺼짐",
-                "hint": "측정된 수락률과 단계 시간으로 매 단계마다 각 요청이 초안할 토큰 수를 고르고, 이득이 없는 동안에는 초안을 멈춥니다. 채팅과 일반 글에서 초안 모델에 도움이 됩니다. 병렬 요청이 4개 이상일 때 코드 편집에서 n-gram 초안과 함께 쓰면 더 느려질 수 있습니다."
+            "length": {
+                "label": "초안 길이",
+                "choices": {
+                    "auto": "자동",
+                    "adaptive": "적응형",
+                    "fixed": "고정"
+                },
+                "docs": {
+                    "auto": "서비스 중에 측정합니다. 현재 부하에서 더 빠를 때 초안을 만들고 초안마다 길이를 고릅니다.",
+                    "adaptive": "항상 초안을 만들며, 최대 초안 토큰 수 안에서 길이를 고릅니다.",
+                    "fixed": "llama.cpp처럼 항상 최대 초안 토큰 수만큼 만듭니다."
+                },
+                "auto": {
+                    "upTo": "자동: 최대 {{count}} 토큰",
+                    "drafts": "자동: 현재 부하에서 더 빠를 때 {{engine}}가 최대 {{count}} 토큰까지 초안을 만들고, 그렇지 않으면 초안 생성기 없이 디코딩합니다.",
+                    "draftsNoCount": "자동: 현재 부하에서 더 빠를 때 {{engine}}가 초안을 만들고, 그렇지 않으면 초안 생성기 없이 디코딩합니다.",
+                    "adaptive": "자동: 적응형 길이",
+                    "fixed": "자동: 고정 길이",
+                    "off": "자동: 초안 없음",
+                    "flag": "엔진에 전달된 플래그가 이를 결정합니다."
+                },
+                "override": "이 모델에는 {{mode}}(으)로 설정되어 있습니다.",
+                "notLoaded": "자동이 무엇을 하는지 보려면 모델을 로드하세요."
             }
         },
         "memory": {
@@ -580,11 +610,14 @@
             "options_localai_drop_page_cache": "CPU와 메모리를 공유하는 GPU에서는 파일에서 읽은 모델이 페이지 캐시에 가중치의 두 번째 사본을 남깁니다. 이 옵션은 모델을 로드하는 동안 그 사본을 버려서 가중치가 메모리를 한 번만 차지하게 하므로 더 큰 모델이나 컨텍스트가 들어갑니다. 속도는 변하지 않습니다. 같은 모델을 다시 로드하면 디스크에서 파일을 다시 읽습니다.",
             "options_localai_fast_sample": "샘플링이 전체 어휘에 대한 후보 목록을 만들고 정렬하는 대신 출력 행에서 가장 큰 로짓을 바로 가져옵니다. 샘플링되는 토큰은 같습니다. GB10에서 Qwen3-8B로 1개와 8개 스트림일 때 디코딩이 2.7%~3.8% 빨라지고, Thor에서는 차이가 노이즈 범위 안입니다.",
             "options_localai_graph_arenas": "디코딩과 추측 검증 단계가 스트림 수나 초안 토큰 수가 바뀔 때마다 그래프를 다시 만드는 대신 배치 형태마다 그래프를 유지합니다. 열려 있는 llama.cpp 풀 리퀘스트의 백포트입니다. 초안 모델을 쓰면 GB10에서 Qwen3-8B 디코딩이 5%~8% 빨라지고, 일반 디코딩과 MTP는 같거나 더 빠릅니다.",
+            "options_localai_split_gate": "행이 짧은 모델(작은 모델)의 디코드: 행렬-벡터 커널이 gate 가중치를 별도 루프에서 읽습니다. 아직 열려 있는 llama.cpp pull request의 백포트이며 결과는 동일합니다. 자동은 Jetson Thor에서만 실행하며, 여기서 Qwen2.5 1.5B와 3B의 디코드가 3%~4% 빨라졌습니다. 켬은 이 커널이 있는 모든 GPU에서 실행합니다. GB10에서는 변화가 없었고, 작성자는 RTX 3060에서 11%~21%를 보고했지만 LocalAI는 측정하지 않았습니다. 끔은 원본 코드를 실행합니다.",
+            "options_localai_small_k_inclusive": "행이 짧은 행 한계에 정확히 해당하는 모델(예: Q4_K의 2048개 값)의 디코드: 이 모델도 짧은 행용 행렬-벡터 커널을 사용합니다. 아직 열려 있는 llama.cpp pull request의 이전 개정판에서 가져왔으며 결과는 동일합니다. 자동은 Jetson Thor에서만 실행하며, 여기서 Qwen2.5-3B Q4_K_M은 18%, OLMoE는 7% 빨라졌고 gate 가중치 루프와 함께 쓰면 22%와 18%였습니다. 켬은 이 커널이 있는 모든 GPU에서 실행합니다. GB10에서는 1%~3% 느렸습니다. 끔은 원본 코드를 실행합니다.",
             "options_localai_rdna35_q6k_mmq": "프롬프트 토큰이 257~512개인 Q6_K 가중치는 역양자화 후 hipBLAS 행렬곱 대신 양자화 행렬곱 커널을 씁니다. Strix Halo에서 Q6_K 8B 모델의 프롬프트 처리가 8.7~10.1% 빨라집니다.",
             "options_localai_rdna35_fa_wmma_nogqa": "OLMoE처럼 그룹 쿼리 어텐션(GQA)이 없는 모델은 프롬프트 어텐션을 WMMA 플래시 어텐션 커널에서 실행합니다. Strix Halo에서 OLMoE의 프롬프트 처리가 2~6% 빨라집니다.",
             "options_localai_metal_moe_fewrow": "Q8_0 전문가를 쓰는 MoE 모델: 같은 전문가로 보내진 8~31개 토큰이 그 가중치를 한 번만 읽어 공유합니다. OLMoE는 8~16개 시퀀스에서 1.5~1.7배 빠르게 디코드했습니다.",
             "options_localai_metal_fa_gqa": "디코드 어텐션이 KV가 4096 토큰 이상일 때 GQA 그룹의 모든 쿼리 헤드를 위해 각 K/V 요소를 한 번만 읽습니다. 32K 컨텍스트에서 최대 1.10배 빠릅니다.",
-            "options_localai_moe_stream": "MoE 모델이 메모리에 들어가지 않으면 전문가 가중치는 모델 파일에 남고 MoE 캐시가 사용 중인 것을 보관합니다. 프롬프트는 페이지 폴트를 하나씩 기다리는 대신 여러 스레드로 4096 토큰마다 각 전문가를 한 번 읽습니다. GB10에서 프롬프트는 매핑에서 CPU로 전문가를 계산할 때보다 1.6~1.7배, 끈 상태보다 2.5~5배 빨랐고, 출력은 같았으며 최대 RAM 사용량은 절반이었습니다. 끄면 이전처럼 전체 매핑을 스트리밍합니다."
+            "options_localai_moe_stream": "MoE 모델이 메모리에 들어가지 않으면 전문가 가중치는 모델 파일에 남고 MoE 캐시가 사용 중인 것을 보관합니다. 프롬프트는 페이지 폴트를 하나씩 기다리는 대신 여러 스레드로 4096 토큰마다 각 전문가를 한 번 읽습니다. GB10에서 프롬프트는 매핑에서 CPU로 전문가를 계산할 때보다 1.6~1.7배, 끈 상태보다 2.5~5배 빨랐고, 출력은 같았으며 최대 RAM 사용량은 절반이었습니다. 끄면 이전처럼 전체 매핑을 스트리밍합니다.",
+            "options_localai_moe_prefetch": "일부를 디스크에서 실행하는 MoE 모델의 한 레이어가 프롬프트를 읽는 동안, 다음 레이어가 가장 많이 쓴 전문가를 그 시간에 디스크가 읽을 수 있는 만큼 MoE 캐시의 디바이스 계층에서 떼어 낸 384 MiB 호스트 메모리로 미리 읽습니다. GB10, Jetson Thor, 16 GB Apple M4에서 디스크에서 읽는 프롬프트는 1.09배에서 1.20배 빨랐고, 모델이 페이지 캐시에 있을 때는 0.99배에서 1.06배였으며, 출력은 같고 생성 속도는 2% 이내였습니다. 끄면 레이어가 필요할 때 각 전문가를 읽습니다."
         },
         "fieldHints": {
             "options_localai_mmq_stream_k_order": "긴 프롬프트에 조금 더 일찍 답하기 시작하며, 자동은 NVIDIA GB10(DGX Spark)에서만 사용합니다. 결과가 아주 조금 달라질 수 있으니 사용하지 않을 때와 똑같아야 하면 끄세요.",
@@ -595,23 +628,26 @@
             "options_localai_drop_page_cache": "프로세서와 GPU가 메모리를 공유하는 곳에서 더 큰 모델이나 컨텍스트가 들어갑니다. 같은 모델을 자주 다시 로드하고 더 빨리 시작하길 원하면 끄세요.",
             "options_localai_fast_sample": "같은 단어를 고르면서 답변이 조금 더 빨리 작성됩니다.",
             "options_localai_graph_arenas": "주로 초안 모델을 쓸 때 답변이 조금 더 빨라집니다.",
+            "options_localai_split_gate": "작은 모델이 NVIDIA Jetson Thor에서 응답을 조금 더 빠르게 작성하며 결과는 동일합니다. 자동은 그곳에서만 사용합니다.",
+            "options_localai_small_k_inclusive": "Qwen2.5-3B 같은 일부 작은 모델이 NVIDIA Jetson Thor에서 응답을 확실히 더 빠르게 작성하며 결과는 동일합니다. 자동은 그곳에서만 사용합니다.",
             "options_localai_rdna35_q6k_mmq": "Strix Halo 같은 AMD RDNA3.5 그래픽에서 Q6_K 파일의 프롬프트를 더 일찍 읽습니다.",
             "options_localai_rdna35_fa_wmma_nogqa": "OLMoE 같은 일부 모델이 AMD RDNA3.5 그래픽에서 프롬프트를 조금 더 일찍 읽습니다.",
             "options_localai_metal_moe_fewrow": "Q8_0 형식의 mixture-of-experts 모델이 Apple GPU에서 많은 요청에 더 빨리 답합니다.",
             "options_localai_metal_fa_gqa": "Apple GPU에서 대화나 문서가 길어졌을 때 답변이 더 빨리 작성됩니다.",
             "options_localai_moe_stream": "일부를 디스크에서 실행하는 mixture-of-experts 모델이 프롬프트를 더 일찍 읽고 메모리를 덜 씁니다.",
+            "options_localai_moe_prefetch": "일부를 디스크에서 실행하는 mixture-of-experts 모델이 같은 메모리로 프롬프트를 더 일찍 읽습니다.",
             "options_fit_stream": "모델이 시스템 메모리에 들어가지 않을 때의 동작입니다. 자동은 모델이 메모리에 들어가지 않을 때만 SSD에서 전문가를 읽습니다. 켜기는 항상 SSD에서 읽습니다. 끄기는 SSD에서 읽는 대신 그런 모델의 로드를 명확한 오류와 함께 거부합니다. 인스턴스 전체의 기본값은 환경 변수 LOCALAI_FIT_STREAM이며, 이 설정이 우선합니다. 스트리밍은 SSD에서 읽기만 하고 쓰지는 않습니다."
         },
         "hardware": "{{hardware}}에서만 바뀝니다. 다른 곳에서는 이 설정이 아무 일도 하지 않습니다.",
         "patches": {
             "environment": {
-              "off": "서버 환경에서 끄기로 고정했습니다 ({{env}}). 모델 설정은 효과가 없습니다.",
-              "on": "서버 환경에서 켜기로 고정했습니다 ({{env}}). 모델 설정은 효과가 없습니다."
+                "off": "서버 환경에서 끄기로 고정했습니다 ({{env}}). 모델 설정은 효과가 없습니다.",
+                "on": "서버 환경에서 켜기로 고정했습니다 ({{env}}). 모델 설정은 효과가 없습니다."
             },
             "backToAutomatic": "자동으로 되돌리기",
             "override": {
-              "off": "이 모델에서 끄기로 설정했습니다.",
-              "on": "이 모델에서 켜기로 설정했습니다."
+                "off": "이 모델에서 끄기로 설정했습니다.",
+                "on": "이 모델에서 켜기로 설정했습니다."
             },
             "auto": {
               "plain": "자동",
@@ -631,8 +667,8 @@
             "counts": "로드된 모델: {{on}}개 켜짐, {{off}}개 꺼짐, {{unused}}개 사용 안 함.",
             "notLoaded": "이 GPU에 무엇이 적용되는지 보려면 모델을 로드하세요.",
             "memory": {
-              "separate": "{{name}}, 별도 GPU 메모리",
-              "shared": "{{name}}, 공유 메모리"
+                "separate": "{{name}}, 별도 GPU 메모리",
+                "shared": "{{name}}, 공유 메모리"
             },
             "detected": "감지됨: {{devices}}",
             "unusedHere": "여기서 사용 안 함({{count}})",

@@ -36,6 +36,8 @@ var notSwitches = map[string]string{
 	"LLAMA_LOCALAI_MOE_STREAM_PIECE_KIB":   "the largest single read of MoE streaming, for tuning",
 	"LLAMA_LOCALAI_MOE_STREAM_LOG":         "logs one line per expert upload of MoE streaming, for debugging",
 	"LLAMA_LOCALAI_MOE_STREAM_UBATCH":      "the prompt ubatch fit_stream sets for MoE streaming (0 keeps the configured one), for A/B tests",
+	"LLAMA_LOCALAI_MOE_PREFETCH_MIB":       "the memory of the read-ahead slots of MoE streaming, which fit_stream takes from the device tier, for tuning",
+	"LLAMA_LOCALAI_MOE_PREFETCH_THREADS":   "the number of read-ahead threads of MoE streaming, for tuning",
 }
 
 var _ = Describe("the switches of the LocalAI llama.cpp patches", func() {
@@ -53,11 +55,14 @@ var _ = Describe("the switches of the LocalAI llama.cpp patches", func() {
 			"localai_drop_page_cache":      "LLAMA_LOCALAI_DROP_PAGE_CACHE",
 			"localai_fast_sample":          "LLAMA_LOCALAI_FAST_SAMPLE",
 			"localai_graph_arenas":         "LLAMA_LOCALAI_GRAPH_ARENAS",
+			"localai_split_gate":           "LLAMA_LOCALAI_SPLIT_GATE",
+			"localai_small_k_inclusive":    "LLAMA_LOCALAI_SMALL_K_INCLUSIVE",
 			"localai_rdna35_q6k_mmq":       "LLAMA_LOCALAI_RDNA35_Q6K_MMQ",
 			"localai_rdna35_fa_wmma_nogqa": "LLAMA_LOCALAI_RDNA35_FA_WMMA_NOGQA",
 			"localai_metal_moe_fewrow":     "LLAMA_LOCALAI_METAL_MOE_FEWROW",
 			"localai_metal_fa_gqa":         "LLAMA_LOCALAI_METAL_FA_GQA",
 			"localai_moe_stream":           "LLAMA_LOCALAI_MOE_STREAM",
+			"localai_moe_prefetch":         "LLAMA_LOCALAI_MOE_PREFETCH",
 		}))
 	})
 
@@ -116,7 +121,7 @@ var _ = Describe("the switches of the LocalAI llama.cpp patches", func() {
 				auto = append(auto, s.Option)
 			}
 		}
-		Expect(auto).To(Equal([]string{"localai_mmq_stream_k_order", "localai_fa_ncols2", "localai_moe_group_small"}))
+		Expect(auto).To(Equal([]string{"localai_mmq_stream_k_order", "localai_fa_ncols2", "localai_moe_group_small", "localai_split_gate", "localai_small_k_inclusive", "localai_moe_prefetch"}))
 		// The editor shows a default that is on or off, or Auto.
 		for _, f := range engine.Schema().Flags {
 			if f.Group == lc.GroupPatches {

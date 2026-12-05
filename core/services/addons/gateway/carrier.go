@@ -20,6 +20,7 @@ import (
 	"strconv"
 	"time"
 
+	"github.com/mudler/LocalAI/core/privacy"
 	"github.com/mudler/LocalAI/core/services/addons"
 	"github.com/mudler/LocalAI/core/services/addons/catalog"
 	"github.com/mudler/LocalAI/core/services/addons/hostops"
@@ -156,6 +157,9 @@ type wireRequest struct {
 	// OAuth marks an OAuth login or client call. Such a call is never a
 	// typed dispatch.
 	OAuth *OAuthCall `json:"oauth,omitempty"`
+	// AccessRemoved marks the revocation of a user's add-ons (see
+	// Gateway.AccessRemoved). Such a call is never a typed dispatch.
+	AccessRemoved *AccessRemovedCall `json:"accessRemoved,omitempty"`
 }
 
 // exclusive reports whether exactly one routing payload is set. Each branch of
@@ -164,7 +168,7 @@ type wireRequest struct {
 // claims.
 func (w wireRequest) exclusive() bool {
 	set := 0
-	for _, present := range []bool{w.ExecutionBinding != nil, w.Observation != nil, w.Relay != nil, w.Proposal != nil, w.Artifact != nil, w.Apps != nil, w.Resource != nil, w.Library != nil, w.HostGrants != nil, w.OAuth != nil} {
+	for _, present := range []bool{w.ExecutionBinding != nil, w.Observation != nil, w.Relay != nil, w.Proposal != nil, w.Artifact != nil, w.Apps != nil, w.Resource != nil, w.Library != nil, w.HostGrants != nil, w.OAuth != nil, w.AccessRemoved != nil} {
 		if present {
 			set++
 		}
@@ -202,6 +206,16 @@ func (c *Carrier) OwnerHandler(g *Gateway) (http.Handler, error) {
 			return
 		}
 		w.Header().Set("Cache-Control", "no-store")
+		if r.Method == http.MethodGet && r.URL.Path == automationSourcesPath {
+			sources, err := g.localAutomationSources(r.Context())
+			if err != nil {
+				typedError(w, err)
+				return
+			}
+			w.Header().Set("Content-Type", "application/json")
+			_ = json.NewEncoder(w).Encode(sources)
+			return
+		}
 		if g.serveConnectors(w, r) {
 			return
 		}
@@ -301,6 +315,15 @@ func (c *Carrier) OwnerHandler(g *Gateway) (http.Handler, error) {
 		if m.ChatTurn {
 			r = r.WithContext(WithChatTurn(r.Context()))
 		}
+		// The chain of reactions is signed too. Verify refused one that is
+		// not valid.
+		if m.Chain != nil {
+			r = r.WithContext(contract.WithEventChain(r.Context(), *m.Chain))
+		}
+		// So is the privacy level; Verify refused an unknown one.
+		if level, err := privacy.ParseLevel(m.Privacy); err == nil {
+			r = r.WithContext(privacy.WithLevel(r.Context(), level))
+		}
 		var wire wireRequest
 		if decode(bytes.NewReader(m.Body), &wire) != nil || wire.Request.OperationID != m.OperationID || (wire.Relay != nil && wire.Relay.Request.OperationID != m.OperationID) {
 			http.Error(w, "invalid binding", 400)
@@ -373,6 +396,16 @@ func (c *Carrier) OwnerHandler(g *Gateway) (http.Handler, error) {
 			g.oauthLocalReply(r.Context(), w, actor, call)
 			return
 		}
+		if wire.AccessRemoved != nil {
+			call := *wire.AccessRemoved
+			// The owner classifies by the call, not by the action the peer wrote.
+			if !wire.exclusive() || !call.valid() || wire.Request.Action != callAccessRemoved {
+				http.Error(w, "invalid binding", 400)
+				return
+			}
+			g.accessRemovedLocalReply(r.Context(), w, actor, call)
+			return
+		}
 		if wire.Library != nil {
 			call := *wire.Library
 			// The owner classifies by the call, not by the action the peer wrote.
@@ -403,7 +436,7 @@ func (c *Carrier) OwnerHandler(g *Gateway) (http.Handler, error) {
 				http.Error(w, "invalid binding", 400)
 				return
 			}
-			list, e := g.appsLocal(r.Context(), actor)
+			list, e := g.appsLocal(r.Context(), actor, wire.Apps.Shares)
 			if e != nil {
 				typedError(w, e)
 				return
@@ -682,7 +715,7 @@ func operationCause(e error) string {
 func IsOperationCause(code string) bool {
 	switch code {
 	case addons.CauseLibraryUnavailable, addons.CauseLibraryConflict, addons.CauseReleaseNotFound, addons.CausePackageFetch, addons.CauseInstallStorage,
-		addons.CauseFileMissing, addons.CauseVersionNotNewer, addons.CauseDowngradeRefused, addons.CauseInstalledIncompatible, addons.CauseNeedsNewerHost:
+		addons.CauseFileMissing, addons.CauseVersionNotNewer, addons.CauseDowngradeRefused, addons.CauseInstalledIncompatible, addons.CauseNeedsNewerHost, addons.CauseRequiredByDeployment, addons.CauseIdentityChanged, addons.CauseDataFormat:
 		return true
 	}
 	return false
@@ -796,15 +829,19 @@ func (c *Carrier) Reachable(ctx context.Context) error {
 	return e
 }
 
+func (c *Carrier) readTimeout() time.Duration {
+	if c.config.ReadTimeout > 0 {
+		return c.config.ReadTimeout
+	}
+	return DefaultReadTimeout
+}
+
 func (c *Carrier) send(ctx context.Context, a contract.Actor, wire wireRequest) (*http.Response, error) {
 	if quickRead(wire.Request.Action) && wire.Relay == nil {
 		// A page waits for these reads, so they have a short deadline of their
 		// own: an owner that is busy answers "busy" in seconds, not after the
 		// 65 s of the client.
-		d := c.config.ReadTimeout
-		if d <= 0 {
-			d = DefaultReadTimeout
-		}
+		d := c.readTimeout()
 		rctx, cancel := context.WithTimeout(ctx, d)
 		resp, e := c.sendCtx(rctx, a, wire)
 		if e != nil {
@@ -847,6 +884,12 @@ func (c *Carrier) sendCtx(ctx context.Context, a contract.Actor, wire wireReques
 	// Only a host access call carries the mark, whatever the context holds.
 	m.HumanSurface = wire.HostGrants != nil && HumanSurfaceOf(ctx)
 	m.ChatTurn = IsChatTurn(ctx)
+	if chain := contract.EventChainFrom(ctx); chain.Caused() {
+		m.Chain = &chain
+	}
+	if level := privacy.FromContext(ctx); level.Incognito() {
+		m.Privacy = level.String()
+	}
 	m.Sign(c.config.SigningKey)
 	b, _ := json.Marshal(m)
 	req, e := http.NewRequestWithContext(ctx, "POST", c.config.OwnerAddress+"/addons/forward", bytes.NewReader(b))
@@ -893,7 +936,7 @@ func (c *Carrier) sendCtx(ctx context.Context, a contract.Actor, wire wireReques
 				case wirePackage:
 					return nil, fmt.Errorf("%w: %w", addons.ErrOperationFailed, packages.ErrPackage)
 				case addons.CauseLibraryUnavailable, addons.CauseLibraryConflict, addons.CauseReleaseNotFound, addons.CausePackageFetch, addons.CauseInstallStorage,
-					addons.CauseFileMissing, addons.CauseVersionNotNewer, addons.CauseDowngradeRefused, addons.CauseInstalledIncompatible, addons.CauseNeedsNewerHost:
+					addons.CauseFileMissing, addons.CauseVersionNotNewer, addons.CauseDowngradeRefused, addons.CauseInstalledIncompatible, addons.CauseNeedsNewerHost, addons.CauseRequiredByDeployment, addons.CauseIdentityChanged, addons.CauseDataFormat:
 					return nil, fmt.Errorf("%w: %w", addons.ErrOperationFailed, &addons.FailureCause{Code: b.Type})
 				case wireNotPermitted:
 					return nil, ErrNotPermitted

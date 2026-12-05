@@ -56,6 +56,15 @@
     "help": "Let the UI change host grants although authentication is off. By default they are locked then, because anyone who can reach this server could change them"
   },
   {
+    "flag": "addon-preinstall",
+    "env": [
+      "LOCALAI_ADDON_PREINSTALL"
+    ],
+    "type": "string",
+    "group": "addons",
+    "help": "Absolute path to a JSON file naming add-ons to install at start from signed bundle files, read once at startup. Single node only"
+  },
+  {
     "flag": "addons-backend-library",
     "env": [
       "LOCALAI_ADDONS_BACKEND_LIBRARY"
@@ -140,6 +149,15 @@
     "type": "string",
     "group": "addons",
     "help": "Who may use add-ons: named-user (each account has its own access; needs authentication) or local-owner (every caller shares one owner). Default: local-owner when authentication is off, named-user when it is on"
+  },
+  {
+    "flag": "addons-require-verified-manual-files",
+    "env": [
+      "LOCALAI_ADDONS_REQUIRE_VERIFIED_MANUAL_FILES"
+    ],
+    "type": "bool",
+    "group": "addons",
+    "help": "Disable one-file publisher exceptions on the add-on owner"
   },
   {
     "flag": "addons-role",
@@ -503,6 +521,27 @@
     "group": "models",
     "help": "",
     "runtimeKey": "autoload_galleries"
+  },
+  {
+    "flag": "automations-poll-interval",
+    "env": [
+      "LOCALAI_AUTOMATIONS_POLL_INTERVAL"
+    ],
+    "type": "duration",
+    "default": "60s",
+    "group": "chats",
+    "help": "The shortest time between two checks of one source of a watched add-on event, such as a mail folder. Values under one minute are raised to one minute"
+  },
+  {
+    "flag": "automations-skip-approvals",
+    "env": [
+      "LOCALAI_AUTOMATIONS_SKIP_APPROVALS"
+    ],
+    "type": "bool",
+    "default": "false",
+    "group": "chats",
+    "help": "Turn off the approvals of the automations: the steps whose approval is on run at once, and each skipped approval is written to the log of its run. Approvals are opt-in per step. Off by default",
+    "runtimeKey": "automations_skip_approvals"
   },
   {
     "flag": "backend-dev-suffix",

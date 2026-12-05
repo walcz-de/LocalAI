@@ -42,11 +42,14 @@ int main() {
         { "localai_drop_page_cache",      "LLAMA_LOCALAI_DROP_PAGE_CACHE",      "0020" },
         { "localai_fast_sample",          "LLAMA_LOCALAI_FAST_SAMPLE",          "0021" },
         { "localai_graph_arenas",         "LLAMA_LOCALAI_GRAPH_ARENAS",         "0022" },
+        { "localai_split_gate",           "LLAMA_LOCALAI_SPLIT_GATE",           "0024" },
+        { "localai_small_k_inclusive",    "LLAMA_LOCALAI_SMALL_K_INCLUSIVE",    "0025" },
         { "localai_rdna35_q6k_mmq",       "LLAMA_LOCALAI_RDNA35_Q6K_MMQ",       "0040" },
         { "localai_rdna35_fa_wmma_nogqa", "LLAMA_LOCALAI_RDNA35_FA_WMMA_NOGQA", "0041" },
         { "localai_metal_moe_fewrow",     "LLAMA_LOCALAI_METAL_MOE_FEWROW",     "0070" },
         { "localai_metal_fa_gqa",         "LLAMA_LOCALAI_METAL_FA_GQA",         "0071" },
         { "localai_moe_stream",           "LLAMA_LOCALAI_MOE_STREAM",           "0082" },
+        { "localai_moe_prefetch",         "LLAMA_LOCALAI_MOE_PREFETCH",         "0084" },
     };
     for (const auto & e : expected) {
         const auto * sw = find_patch_switch(e.option);

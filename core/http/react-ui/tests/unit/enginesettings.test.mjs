@@ -95,7 +95,7 @@ test('engine settings: blocks follow the schema groups; composite settings are l
 
 test('engine settings: the patch switches carry their variable and hardware, in a group of their own', () => {
   const patches = groupItems(schema).find(g => g.id === 'localai_patches')
-  assert.deepEqual(patches.items.map(i => i.id), ['options.localai_mmq_stream_k_order', 'options.localai_fa_ncols2', 'options.localai_pdl_stage', 'options.localai_mmq_few_start', 'options.localai_moe_group_small', 'options.localai_drop_page_cache', 'options.localai_fast_sample', 'options.localai_graph_arenas', 'options.localai_rdna35_q6k_mmq', 'options.localai_rdna35_fa_wmma_nogqa', 'options.localai_metal_moe_fewrow', 'options.localai_metal_fa_gqa', 'options.localai_moe_stream'])
+  assert.deepEqual(patches.items.map(i => i.id), ['options.localai_mmq_stream_k_order', 'options.localai_fa_ncols2', 'options.localai_pdl_stage', 'options.localai_mmq_few_start', 'options.localai_moe_group_small', 'options.localai_drop_page_cache', 'options.localai_fast_sample', 'options.localai_graph_arenas', 'options.localai_split_gate', 'options.localai_small_k_inclusive', 'options.localai_rdna35_q6k_mmq', 'options.localai_rdna35_fa_wmma_nogqa', 'options.localai_metal_moe_fewrow', 'options.localai_metal_fa_gqa', 'options.localai_moe_stream', 'options.localai_moe_prefetch'])
   // Every switch is a bool of the LocalAI backend with its variable and hardware.
   for (const i of patches.items) {
     assert.equal(i.type, 'bool', i.id)
@@ -113,11 +113,14 @@ test('engine settings: the patch switches carry their variable and hardware, in 
     'options.localai_drop_page_cache': 'Linux, GPU that shares memory with the CPU',
     'options.localai_fast_sample': 'Every backend',
     'options.localai_graph_arenas': 'Every backend',
+    'options.localai_split_gate': 'NVIDIA CUDA and AMD ROCm (not RDNA)',
+    'options.localai_small_k_inclusive': 'NVIDIA CUDA and AMD ROCm (not RDNA)',
     'options.localai_rdna35_q6k_mmq': 'AMD ROCm, RDNA3.5',
     'options.localai_rdna35_fa_wmma_nogqa': 'AMD ROCm, RDNA3.5',
     'options.localai_metal_moe_fewrow': 'Apple Metal',
     'options.localai_metal_fa_gqa': 'Apple Metal',
     'options.localai_moe_stream': 'Any GPU, for mixture-of-experts models that run partly from disk',
+    'options.localai_moe_prefetch': 'Any GPU, for mixture-of-experts models that run partly from disk',
   })
   const fewrow = byId['options.localai_metal_moe_fewrow']
   assert.equal(fewrow.type, 'bool')
@@ -143,6 +146,8 @@ test('engine settings: the MoE group switch is Auto when unset, and On or Off wr
   assert.equal(byId['options.localai_pdl_stage'].default, 'on')
   assert.equal(byId['options.localai_mmq_stream_k_order'].default, 'auto')
   assert.equal(byId['options.localai_fa_ncols2'].default, 'auto')
+  assert.equal(byId['options.localai_split_gate'].default, 'auto')
+  assert.equal(byId['options.localai_small_k_inclusive'].default, 'auto')
   const values = { options: ['keep:1'] }
   assert.equal(readItem(values, item), undefined)
   writeItem(values, item, true)
@@ -503,7 +508,7 @@ test('engine settings: the patches profile reads Recommended, Upstream llama.cpp
   assert.ok(schema.patchProfiles.every(p => p.profile && p.set === PATCHES_SET))
   const [recommended, upstream] = schema.patchProfiles
   const switches = schema.items.filter(i => i.group === PATCHES_GROUP)
-  assert.equal(switches.length, 13)
+  assert.equal(switches.length, 16)
   // Both profiles name every switch of the group, so a new switch is part of them.
   assert.deepEqual(Object.keys(recommended.settings).sort(), switches.map(i => i.id).sort())
   assert.deepEqual(Object.keys(upstream.settings).sort(), switches.map(i => i.id).sort())
@@ -562,7 +567,7 @@ test('engine settings: picking a patches profile writes or removes the switches 
   const edited = { ...up, options: up.options.filter(e => e !== 'localai_pdl_stage:false') }
   assert.equal(held(edited), CUSTOM_PROFILE)
   const changes = describeChanges(schema, { context_size: 8192, options: ['keep:1'] }, up)
-  assert.equal(changes.length, 13)
+  assert.equal(changes.length, 16)
 })
 
 test('engine settings: the Inkling command fills every field', () => {
@@ -647,4 +652,35 @@ test('the prefill budget takes Auto, Off (0) or a fixed number', () => {
   assert.deepEqual(draft.options, ['prefill_budget:0', 'keep:1'])
   writeItem(draft, budget, validate(budget, '').value)
   assert.deepEqual(draft.options, ['keep:1'])
+})
+
+test('the prefill budget reads as Default, On or Off, and Default says what it resolves to', async () => {
+  const { prefillChoice, prefillDefault, prefillTokens, PREFILL_ON, PREFILL_OFF } = await import('../../src/utils/prefillBudget.js')
+  const { readEngineDefaults } = await import('../../src/utils/engineDefaults.js')
+  const budget = byId['options.prefill_budget']
+  const read = (options) => readItem({ options }, budget)
+  // Unset, the named values (by alias too), and a fixed number, which is On.
+  assert.equal(prefillChoice(budget, read([])), '')
+  assert.equal(prefillChoice(budget, read(['prefill_budget:auto'])), PREFILL_ON)
+  assert.equal(prefillChoice(budget, read(['max_prefill_tokens:adaptive'])), PREFILL_ON)
+  assert.equal(prefillChoice(budget, read(['prefill_budget:0'])), PREFILL_OFF)
+  assert.equal(prefillChoice(budget, read(['prefill_budget:512'])), PREFILL_ON)
+  // Only a fixed number shows in the box for experts.
+  assert.equal(prefillTokens(budget, read(['prefill_budget:512'])), '512')
+  assert.equal(prefillTokens(budget, read(['prefill_budget:auto'])), '')
+  assert.equal(prefillTokens(budget, read([])), '')
+
+  // Without a report, the default is the schema's default, a named value.
+  const fromSchema = namedChoice(budget, budget.default) === PREFILL_ON ? 'on' : 'off'
+  assert.equal(prefillDefault(schema, { options: [] }, budget, null), fromSchema)
+  // With paged serving off in the draft it is off, whatever was loaded.
+  const on = readEngineDefaults({ engine_defaults: { devices: [], switches: [{ option: 'prefill_budget', state: 'on', set_by: 'default', detail: 'auto' }] } })
+  const off = readEngineDefaults({ engine_defaults: { devices: [], switches: [{ option: 'prefill_budget', state: 'off', set_by: 'default' }] } })
+  assert.equal(prefillDefault(schema, { options: ['paged_kv:false'] }, budget, on), 'off')
+  // The loaded model's report wins over the schema when the default was used.
+  assert.equal(prefillDefault(schema, { options: [] }, budget, on), 'on')
+  assert.equal(prefillDefault(schema, { options: [] }, budget, off), 'off')
+  // A model that set the budget says nothing about the default.
+  const set = readEngineDefaults({ engine_defaults: { devices: [], switches: [{ option: 'prefill_budget', state: 'on', set_by: 'model' }] } })
+  assert.equal(prefillDefault(schema, { options: [] }, budget, set), fromSchema)
 })

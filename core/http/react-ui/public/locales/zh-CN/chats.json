@@ -145,7 +145,8 @@
     "pending": "正在删除",
     "mcp": "连接器及其保存的令牌、请求头和环境变量将被删除。引用它的已保存智能体将无法再使用它。",
     "task": "任务将被删除，其作业会保留到保留期限结束。",
-    "connector": "连接器将停止，其设置将被删除。"
+    "connector": "连接器将停止，其设置将被删除。",
+    "workflow": "将删除该工作流、其运行记录和起点。"
   },
   "memoryNotice": "聊天仅保存在内存中，服务器重启后将丢失。",
   "attach": {
@@ -480,6 +481,12 @@
         "dropped": "“{{title}}”的提醒已随监视一起删除。",
         "lastKnown": "已为下一次“{{title}}”设置提醒：{{when}}。这是已知的最后一次；修改该项目后会设置之后的提醒。",
         "seriesEnded": "不知道“{{title}}”之后的时间，所以现在没有提醒。修改该项目会设置下一次提醒。"
+      },
+      "approval": {
+        "title": "{{workflow}} 正在等你",
+        "step": "{{step}}：请在运行前批准或拒绝。",
+        "agentCall": "{{step}}：智能体想进行一次发送或删除的调用。",
+        "message": "{{step}}：{{message}}"
       }
     },
     "tabs": {
@@ -524,7 +531,27 @@
     "openUpdates": "打开更新",
     "updatesPending_one": "有 {{count}} 项可用更新",
     "updatesPending_other": "有 {{count}} 项可用更新",
-    "updatesNone": "全部已是最新"
+    "updatesNone": "全部已是最新",
+    "approvals": {
+      "title": "等待你处理",
+      "stepTitle": "{{workflow}}：{{step}}",
+      "callTitle": "{{workflow}} 想要使用 {{tool}}",
+      "ofOwner": "由 {{name}} 共享",
+      "until": "{{when}}关闭",
+      "readOnly": "你可以查看此请求，但只有能编辑该项目的人才能回复。",
+      "approve": "批准",
+      "approveEdited": "修改后批准",
+      "reject": "拒绝",
+      "edit": "先修改",
+      "badJson": "{{field}} 的格式不正确。请检查括号和引号。",
+      "offTitle": "此服务器已关闭审批。",
+      "offBody": "管理员已关闭审批：自动化会在不询问任何人的情况下发送和删除。",
+      "receipt": {
+        "approved": "已批准。自动化继续运行。",
+        "rejected": "已拒绝。该步骤不会运行。",
+        "closed": "已有人回复，或请求已关闭。"
+      }
+    }
   },
   "connectorsPage": {
     "title": "连接",
@@ -696,8 +723,8 @@
       "changes": "建议的更改",
       "memory": "记忆",
       "history": "以前的对话",
-      "localai_client": "LocalAI 客户端",
-      "localai_admin": "LocalAI 管理"
+      "localai_client": "{{appName}} 客户端",
+      "localai_admin": "{{appName}} 管理"
     },
     "builtinBy": "{{tools}} · 内置",
     "onDemand": "按需加载",
@@ -754,7 +781,7 @@
     },
     "consent": {
       "title": "在这台机器上运行此命令？",
-      "body": "命令在这台机器上运行，没有隔离。它们可以读取 LocalAI 能读取的文件，并访问互联网和你的网络。",
+      "body": "命令在这台机器上运行，没有隔离。它们可以读取 {{appName}} 能读取的文件，并访问互联网和你的网络。",
       "once": "运行一次",
       "always": "在此实例上始终允许",
       "deny": "不运行",
@@ -1242,6 +1269,8 @@
     "rules": "此聊天的规则",
     "cards": "此聊天的请求",
     "ruleAllow": "在此聊天中允许",
+    "removeSandboxLabel": "解除对隔离命令访问 {{host}} 的限制",
+    "ruleSandboxDeny": "已阻止此聊天中的隔离命令访问此目标",
     "ruleDeny": "在此聊天中拒绝",
     "aboveLimit": "超出限制，不生效",
     "remove": "移除",
@@ -1281,6 +1310,7 @@
     "allowedHostsOff": "网络开启时生效。",
     "allowedHostsNote": "管理员添加的域名：{{count}} 个。",
     "customDomains": "自定义可以访问软件包仓库和管理员设置的以下域名：",
+    "denyDestination": "在此聊天中屏蔽 {{host}}",
     "customEmpty": "自定义只能访问软件包仓库。管理员尚未添加其他域名。",
     "customLabel": "自定义域名",
     "customEdit": "编辑域名",
@@ -1968,6 +1998,7 @@
     "tools": "程序：{{tools}}",
     "notAllowed": "管理员没有授权你使用此配置",
     "absent": "此版本没有该配置的镜像",
+    "customAbsent": "此主机无法运行自定义镜像",
     "unavailable": "{{title}} 不可用：{{reason}}。",
     "draft": "新聊天从 {{title}} 开始。你可以在此选择配置，也可以稍后在聊天中更改。",
     "source": {
@@ -2012,7 +2043,50 @@
       "reload": "重新加载",
       "ownerError": "所有者设置不可用或已更改：{{message}}",
       "save": "保存",
-      "loadError": "无法读取沙箱配置。"
+      "loadError": "无法读取沙箱配置。",
+      "custom": {
+        "title": "自定义配置",
+        "intro": "使用您自己镜像的配置。只有管理员可以添加。每个镜像必须用摘要指定，并位于允许匿名拉取的镜像仓库中。",
+        "new": "新配置",
+        "providerDefault": "提供方默认值",
+        "toolsPlaceholder": "go, make",
+        "field": {
+          "id": "ID",
+          "title": "名称",
+          "description": "说明",
+          "image": "镜像（名称@sha256:…）",
+          "cpus": "CPU",
+          "memory_mib": "内存（MiB）",
+          "disk_mib": "磁盘（MiB）",
+          "tools": "镜像新增的程序，用逗号分隔"
+        },
+        "error": {
+          "id": "ID：小写字母、数字和 -，以字母开头，最多 32 个字符。不能重复，也不能是 base、media 或 office。",
+          "title": "名称：1 到 40 个字符的纯文本。",
+          "description": "说明：1 到 200 个字符的纯文本。",
+          "image": "镜像：请使用 名称@sha256:<digest>，最多 512 个字符。不接受标签。",
+          "cpus": "CPU：0 到 64。",
+          "memory_mib": "内存：0，或 256 到 262144 MiB。",
+          "disk_mib": "磁盘：0，或 64 到 1048576 MiB。",
+          "tools": "程序：最多 24 个，每个最多 40 个字符，不能重复。",
+          "count": "自定义配置过多。"
+        },
+        "phase": {
+          "idle": "尚未准备",
+          "ready": "就绪",
+          "pulling": "正在准备，{{percent}}%",
+          "failed": "失败",
+          "absent": "没有镜像"
+        },
+        "notOffered": "当前后端不提供",
+        "prepare": "立即准备",
+        "cannotPrepare": "当前后端无法准备该镜像。",
+        "prepareError": "无法准备镜像：{{message}}",
+        "remove": "删除配置",
+        "add": "添加配置",
+        "limit": "最多可以添加 {{max}} 个配置。",
+        "unsupported": "请更新此插件，以便添加使用您自己镜像的配置。"
+      }
     }
   },
   "harness": {
@@ -2088,6 +2162,8 @@
     "sourcePick": "选择插件",
     "types": "要跟进的变动",
     "typesHelp": "全部不勾选即跟进所有变动。",
+    "typeOneHelp": "请选择一种变动。一个自动化每次只能使用一种。",
+    "typeAny": "所有变动",
     "offset": "提醒我",
     "none": "没有默认提醒",
     "atTime": "准时",
