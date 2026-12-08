@@ -125,7 +125,11 @@ test.describe('Home setups', () => {
     await open(page)
     await expect(chipName(page)).toHaveText('Coding')
     await expect(page.getByTestId('home-model-chip')).toContainText('gemma-4-e4b-it-qat-q4_0')
-    await expect(line(page)).toContainText('Coding · gemma-4-e4b-it-qat-q4_0 · Your files, office · Effort High')
+    // Nothing is repeated under the composer while the setup is untouched: the
+    // setup name, model, tools and effort are on the chips, so the line falls
+    // back to the ready line.
+    await expect(line(page)).toHaveCount(0)
+    await expect(page.getByTestId('chat-ready')).toContainText('gemma-4-e4b-it-qat-q4_0')
     await expect(page.getByTestId('setup-chip-edited')).toHaveCount(0)
     await expect(await toolSwitch(page, 'Look things up online')).toBeVisible()
   })
@@ -138,7 +142,6 @@ test.describe('Home setups', () => {
     await expect(chipName(page)).toHaveText('Writing')
     await expect(page.getByTestId('home-model-chip')).toContainText('qwen3-32b-instruct')
     await expect(page.getByTestId('chat-effort-button')).toContainText('Low')
-    await expect(line(page)).toContainText('Effort Low')
     await expect(page.getByTestId('setup-chip-edited')).toHaveCount(0)
     const web = await toolSwitch(page, 'Look things up online')
     await expect(web).toHaveAttribute('aria-checked', 'true')
@@ -157,6 +160,9 @@ test.describe('Home setups', () => {
     // Reset puts the switch back.
     await page.getByTestId('setup-reset').click()
     await expect(page.getByTestId('setup-chip-edited')).toHaveCount(0)
+    // With no edit left, the line has nothing to offer and goes away.
+    await expect(page.getByTestId('setup-line')).toHaveCount(0)
+    await expect(page.getByTestId('chat-ready')).toBeVisible()
     files = await toolSwitch(page, 'Your files')
     await expect(files).toHaveAttribute('aria-checked', 'true')
     await files.click()
@@ -358,7 +364,7 @@ test.describe('Home setups', () => {
     await expect(page.getByTestId('setup-chip-edited')).toHaveCount(0)
   })
 
-  test('the tools summary of the line agrees with the Tools badge', async ({ page }) => {
+  test('the Tools badge agrees with the setup switches', async ({ page }) => {
     await server(page, {
       servers: [{ name: 'crm', off: false, usable: true }],
       setups: { default: 'addon', setups: [
@@ -368,17 +374,15 @@ test.describe('Home setups', () => {
       ] },
     })
     await open(page)
-    const text = page.getByTestId('setup-line-text')
+    // The setup name and the tools are shown by the chips only: the Tools badge
+    // is the single summary of the tools.
     await expect(chipName(page)).toHaveText('Addon only')
-    await expect(text).toContainText('· office ·')
+    await expect(line(page)).toHaveCount(0)
     await expect(page.getByTestId('chat-tools-count')).toHaveText('1')
     await pick(page, 'mcp')
-    await expect(text).toContainText('· crm ·')
     await expect(page.getByTestId('chat-tools-count')).toHaveText('1')
     await pick(page, 'all')
-    await expect(text).toContainText('· 4 tools ·')
     await expect(page.getByTestId('chat-tools-count')).toHaveText('4')
-    await expect(text).not.toContainText('No tools')
   })
 
   test('a switch changed right after a setup is applied still shows edited', async ({ page }) => {

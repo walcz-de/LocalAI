@@ -27,7 +27,6 @@ import ReasoningChips from '../components/chat/ReasoningChips'
 import { settingsWithEffort } from '../utils/chatSettings'
 import { useSetups } from '../hooks/useSetups'
 import { captureSetup, cleanName, isEdited } from '../utils/setups'
-import { toolsOnLabels } from '../utils/setupSummary'
 // eslint-disable-next-line no-unused-vars
 import SetupTabs from '../components/chat/SetupTabs'
 // eslint-disable-next-line no-unused-vars
@@ -256,9 +255,6 @@ export default function Home() {
   }, [agentPicked])
 
   const captureNow = (name, model = setupModel) => captureSetup({ name, model, tools: switches.draftSwitches(), effort: draftEffort })
-  // What the Tools badge counts: built-ins, add-ons, servers and connectors
-  // that are on and usable, named as the Tools menu names them.
-  const toolLabels = toolsOnLabels(switches, (b) => tc(`tools.builtin.${b.group}`, { defaultValue: b.title || b.group }))
 
   useEffect(() => {
     if (!setups.error) return
@@ -658,11 +654,12 @@ export default function Home() {
 
   // ----- Conversations -----------------------------------------------------
 
-  // The newest chat the server keeps. The list is best effort: a server without
-  // chats leaves the strip empty.
+  // The newest chats the server keeps. The widget shows five and the resume
+  // list shows eight before "Show more", so ask for enough to fill them; the
+  // list is best effort, a server without chats leaves the strip empty.
   useEffect(() => {
     let live = true
-    chatsApi.list(1, 'chat', 'person').then(r => {
+    chatsApi.list(20, 'chat', 'person').then(r => {
       if (!live) return
       setConversations(resumeItems(r.conversations))
       setChatServer({ files: r.files !== false, filesReason: r.files_reason || '', persistent: r.persistent !== false, imageModel: r.image_model || '', incognito: r.incognito || null })
@@ -939,14 +936,10 @@ export default function Home() {
           )}
           {addonUnavailable && <Callout tone="info" role="status">{t('notice.appUnavailable')}</Callout>}
           {help && <SlashHelpCard entries={help.entries} skills={help.skills} onClose={() => setHelp(null)} />}
-          {setupsShown && !agentPicked && (activeSetup || naming) ? (
+          {setupsShown && !agentPicked && (naming || (activeSetup && setupEdited) || keptMissing) ? (
             <SetupStatusLine
               active={activeSetup || null}
               edited={setupEdited}
-              model={selectedModel}
-              toolLabels={toolLabels}
-              effort={draftEffort}
-              warm={loadedIds.has(selectedModel)}
               warning={keptMissing ? tch('setup.modelMissing', { model: missingModel.model }) : ''}
               naming={naming}
               onUpdate={updateSetup}
