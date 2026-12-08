@@ -167,7 +167,15 @@ func (r VersionRange) isHostAPI() bool {
 // an event of type resource or with a path.
 // Level 22: capabilities.toolDefinitions[].execution.customProfiles (the
 // provider runs profiles an administrator added).
-const HostFeatureLevel uint64 = 23
+// Level 23: librarySources.
+// Level 24: several delegated agents (DelegationView.Agents and
+// AgentRunRequest.AgentID) and the tools of each (DelegationAgentRef.Tools).
+// Not a manifest field: an add-on declares the level to be given several
+// agents, see DelegatedAgentsFeatureLevel.
+// Level 25: tool.call, conversation.get and conversation.post. Not a manifest
+// field, see ConversationToolsFeatureLevel.
+// Level 26: inbox.post. Not a manifest field, see InboxFeatureLevel.
+const HostFeatureLevel uint64 = 26
 
 // CustomProfilesFeatureLevel is the feature level of execution.customProfiles.
 const CustomProfilesFeatureLevel uint64 = 22

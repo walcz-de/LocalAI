@@ -61,7 +61,10 @@ description. `patch` ignores all of it.
 | `0085-warmup-prompt-batch.patch` | After the two-token warmup of `common_init_from_params`, one decode of up to 128 tokens, so the first prompt does not pay the one-time setup of a prompt batch. Skipped with an encoder, a MoE cache, streamed weights or no GPU offload. No switch of its own: the model option `warmup:false` turns the whole warmup off. Costs load time, see "Rules for 0085" below. |
 | `0086-engram-fit.patch` | Compare the requested per-layer embedding placement with the upstream lazy CPU mapping before the general fit. Uses the 0061 host budget and `common_fit_measure`. Skipped when memory fitting is off; the no-allocation loader reports marked tensors. |
 | `0087-moe-stream-direct-auto.patch` | MoE streaming engine, read mode: in `auto`, the prompt reader of 0082 reads a streamed model through the page cache when the free memory holds it, and uses direct I/O only when it does not. At the first read of each model file it takes MemAvailable (capped by the room under a cgroup v2 memory limit) and reads through the page cache when that is at least the file, plus the files it already reads that way, plus 4 GiB. Otherwise, or when the free memory is not known (macOS), it uses direct I/O as before. The memory budget of the fit does not change. A warning line gives the choice and the reason. `LLAMA_LOCALAI_MOE_STREAM_DIRECT=on` or `off` forces it. Same bytes, same result. Rules below. |
+| `0088-igpu-own-memory.patch` | fit_stream (0061, 0083): an integrated GPU counts as unified memory (its weights charged to the RAM, the device tier capped by the RAM) only when it shares the system RAM, decided by `igpu_shares_system_ram()` in `moe_stream_policy.h` (the device's reported memory against `MemTotal`). An integrated GPU with a large BIOS carve-out is handled like a discrete GPU: a model that fits the device is not streamed, `fit_stream: off` does not refuse it. The devices of the fit are built as `llama_model_load` does (an integrated GPU only when no discrete GPU exists). No switch. Rules below. |
+| `0089-moe-stream-ubatch-first.patch` | MoE streaming fit, prompt ubatch: when the device tier and the compute buffer of the 4096-token prompt ubatch do not fit, `fit_stream` lets the device tier give up to 1 GiB of the tier the fit reserved (never less than one token's experts per layer) before it halves the ubatch. `auto` (default) turns it on for Metal on Apple silicon only. `LLAMA_LOCALAI_MOE_STREAM_UBATCH_FIRST=on` or `off` forces it. The fit line says when it is on and gives the floor. Rule in `moe_stream_policy.h` (`ubatch_first_on`, `ubatch_tier_floor`, `shrink_for_over`), unit tested. Rules below. |
 | `0090-localai-patch-report.patch` | ggml-cuda's backend registry hands out `ggml_backend_localai_patch_report`: per CUDA or HIP device its name, architecture, whether it is integrated, and for each switch of 0014, 0015, 0016, 0040 and 0041 whether the patch runs there, answered by the patch's own switch reader and GPU test. `grpc-server.cpp` returns it as `engine_defaults` with the load result (`patch_report.h`). Changes no decision, no switch. Rules below. |
+| `0091-moe-cache-preload.patch` | MoE cache, fill at load: at the end of the warmup of `common_init_from_params`, with a MoE cache on, one batch of 512 tokens runs with usage counting on. The copy callback counts the experts each layer selects and, once a layer's experts are on the device for the batch, copies the most used ones (the slots of the group divided by its layers) into the cache, device to device. The fill reads nothing more from the model file. Same output. On by default when a MoE cache is on; no effect without one. `LLAMA_LOCALAI_MOE_CACHE_PRELOAD=0`, or the model option `localai_moe_cache_preload:false`, leaves the cache empty at load as before. Rules below. |
 
 ## Runtime switches
 
@@ -489,7 +492,7 @@ only when fit_stream (0061) decides to stream, or when the model sets
 |---|---|---|
 | Read planning | `moe_stream_io.h` (here, copied to `llama.cpp/src/` by `prepare.sh`) | Sorts and merges the reads, cuts them into pieces that fit the staging buffers, aligns direct I/O, parses `auto`/`on`/`off` and chooses direct I/O or the page cache (0087). Unit test `moe_stream_io_test.cpp`. |
 | Prompt reader (0082) | `src/localai-moe-stream.{h,cpp}` | Takes the uploads of file-backed experts from `sched_copy_experts`, reads them with N threads into two pinned staging buffers per device, uploads with `ggml_backend_tensor_set_async`. Host-memory destinations are read directly. |
-| Fit policy | `moe_stream_policy.h` (here, copied to `llama.cpp/common/`) | Whether the host tier goes on, the host and device tier sizes, the prompt batch. Unit test `moe_stream_policy_test.cpp`. |
+| Fit policy | `moe_stream_policy.h` (here, copied to `llama.cpp/common/`) | Whether the host tier goes on, the host and device tier sizes, the prompt batch and how much of the device tier it may take (0089). Unit test `moe_stream_policy_test.cpp`. |
 | Fit (0083) | `common/localai-moe-stream-fit.{h,cpp}` | Reads the expert facts from the GGUF files, measures the memory with the host tier on (`common_fit_measure`), applies the policy, records `moe_cache_host_mib` and `n_ubatch` in the fit report. |
 
 ### Hooks
@@ -569,7 +572,8 @@ and A/B tests, and are in `notSwitches`: `_DIRECT` (`auto`: direct I/O when
 the file is more than half the RAM, or when fit_stream streams and the free
 memory does not hold the file, see 0087), `_IO_THREADS` (6),
 `_STAGING_MIB` (64, two buffers), `_PIECE_KIB` (4096), `_LOG` (one line per
-upload), `_UBATCH` (4096, 0 keeps the configured ubatch).
+upload), `_UBATCH` (4096, 0 keeps the configured ubatch),
+`_UBATCH_FIRST` (`auto`: on for Metal on Apple silicon, see 0089).
 
 ### Measurements
 
@@ -903,9 +907,134 @@ Upstream watch: the llama.cpp documentation of the MoE cache
 (https://llama.app/docs/moe-cache) describes direct I/O for the experts that
 the cache reads, on when the mapped experts are more than 1.2 times the
 available memory (free RAM or the container limit), with
-`LLAMA_MOE_CACHE_DIRECT_IO` to force it. It is not in the pinned llama.cpp.
-When it lands, compare the two rules on the cold arms above and drop 0087 if
-the upstream rule covers the prompt reader of 0082.
+`LLAMA_MOE_CACHE_DIRECT_IO` to force it. It has been in the pinned llama.cpp
+since `aa16847d7c` (see the rules for 0080), but it covers only the uploads
+that the upstream reader takes, not the reads of the prompt reader of 0082.
+Compare the two rules on the cold arms above and drop 0087 if the upstream
+rule covers the prompt reader.
+
+## Rules for 0088 (an integrated GPU with a memory of its own)
+
+fit_stream (0061, 0083) used to treat every device of type IGPU as unified
+memory: its weights were charged to the RAM, judged against MemAvailable less
+2 GiB, and the device tier of the MoE cache was capped by the RAM left. That is
+right for Apple silicon, Jetson and GB10, and for a Strix Halo that maps the
+RAM through GTT. It is wrong for an APU whose BIOS gives the GPU a large
+carve-out: a Vulkan iGPU with 96 GiB dedicated reported 114 GiB next to 31 GiB
+of RAM seen by the OS, and Qwen3-30B-A3B Q4_K_M (18.6 GB, stock llama.cpp
+projects 18388 MiB against 114000 MiB free) was streamed from the disk:
+decode 82 tokens/s fell to 32-49, the first prompt took twice as long,
+`fit_stream: off` refused the load, and with a 12 GiB RAM cap the device tier
+was 5760 MiB on a 114 GiB device.
+
+### Hooks
+
+| # | File and function | Hook |
+|---|---|---|
+| G1 | `common/localai-moe-stream-fit.cpp`, `localai_fit_devices()` | The devices of the load, as `llama_model_load` picks them (`src/llama.cpp`): the list of the model parameters when set, else the GPUs and RPC servers, and the integrated GPUs only when there is no GPU (an RPC server does not count) and only those of one backend. |
+| G2 | same, `localai_device_shares_ram()` | Apple: true. Others: an IGPU whose `ggml_backend_dev_memory` total passes `igpu_shares_system_ram()` with the `MemTotal` of `/proc/meminfo`. A discrete GPU: false. |
+| G3 | same, `localai_moe_facts()` | `unified` comes from G2 over the devices of G1, not from the device type. |
+| G4 | `common/localai-fit-auto.cpp`, `localai_has_gpu()` and the `host_need` loop of `measure()` | The GPU test uses G1; an IGPU row adds its memory to `host_need` only when G2 says it shares the RAM. |
+
+### Decisions
+
+- Signal: ggml has no unified-memory flag. A Vulkan iGPU reports the sum of all
+  heaps (dedicated part plus the GTT window), CUDA on Jetson and GB10 reports
+  the system RAM, Metal a share of it. Memory that comes out of the system pool
+  cannot exceed the RAM the OS sees, and the OS does not see a carve-out. So a
+  total more than a quarter above `MemTotal` means a memory of its own. The
+  quarter covers a small dedicated heap next to a GTT window over the whole
+  RAM, and the few MiB between the CUDA and the kernel counts on GB10.
+- Known gap: a carve-out smaller than about a third of the RAM the OS sees
+  stays under the line and counts as shared, as before. Unknown sizes (no
+  `/proc/meminfo`) count as shared. Apple always counts as shared.
+- With a memory of its own the device is not unified: `check_igpu` is false,
+  so a model with every layer on the GPU returns early (upstream's fit); the
+  RAM check, `fit_stream: off` and the device tier see only the host weights,
+  as with a discrete GPU. The host weights keep their buffer and repack
+  (`keep_host_weights_mapped` is false).
+- `LLAMA_LOCALAI_RAM_MIB`, a cgroup limit and `MemAvailable` do not change the
+  decision: it uses the total RAM of the machine.
+- Container limits: lxcfs and similar tools show the limit of the container as
+  `MemTotal` in `/proc/meminfo`. A limit smaller than the device total would
+  flip a unified device (GB10, Jetson) to "memory of its own". So the RAM is
+  the larger of `MemTotal` and `sysinfo(2)` (`totalram`), which lxcfs does not
+  change (`system_ram_total()`, tested with a 16 GiB limit on a 121 GiB
+  machine). Docker and plain cgroup limits do not touch either value. Known
+  limit: a runtime that also fakes `sysinfo(2)` (a seccomp-notify handler)
+  can still make a shared device look like a carve-out; then set
+  `LLAMA_LOCALAI_MOE_STREAM=0` or load the model with `fit_stream: on`.
+- Tests: `moe_stream_policy_test.cpp` (`test_igpu_shares_ram`,
+  `test_igpu_carve_out`, `test_system_ram_total`).
+
+## Rules for 0089 (MoE streaming fit: prompt ubatch before the device tier)
+
+0083 raises the prompt ubatch to 4096 tokens. When the device tier and the
+compute buffer of that ubatch do not fit, the fit loop makes the device tier
+smaller, then halves the ubatch. Before 0089 the tier never went below the
+tier the fit reserved before streaming (`saved_c.moe_cache_size`, 4096 MiB on
+the 16 GB M4). On Apple silicon the free RAM that macOS reports at load moves
+by a few hundred MiB between runs, so with that floor the ubatch moved
+between 512 and 2048 tokens from one load to the next. At 512 a 6K-token
+prompt reads each expert 12 times.
+
+### Rule
+
+- `ubatch_first_on`: `auto` (default) is on for Metal on Apple silicon
+  (`model_facts::apple`), off elsewhere; `on` and `off` force it.
+- `ubatch_tier_floor`: with ubatch first the floor is the reserved tier less
+  1 GiB (`ubatch_first_tier`), never below `min_device_tier`; without it the
+  reserved tier (also never below `min_device_tier`).
+- `shrink_for_over`: one step of the loop. A smaller tier while it stays at
+  the floor or above; else half the ubatch and half of the excess from the
+  tier; else the floor.
+- `ubatch_first_pays`: when the loop with ubatch first still ends at the
+  configured ubatch, the smaller tier buys nothing. The fit then runs again
+  from the start with the reserved tier as the floor (the rule before 0089).
+- The 0084 read-ahead slots still come out of the tier after the loop.
+- The fit line adds `(ubatch before the device tier, down to N MiB)`, or
+  `(ubatch first: no larger ubatch fits, the device tier keeps its floor)`.
+
+All in `moe_stream_policy.h`, tested in `moe_stream_policy_test.cpp`.
+
+### Measurements
+
+16 GB Mac mini M4, Qwen3.8-Flash-Next GSQ-RCO Q2_0 (66 GB, shard 1 on the
+internal SSD), no flags, harness `bench/moe-stream`, 3 runs per arm, the
+arms alternate. Same binary, `LLAMA_LOCALAI_MOE_STREAM_UBATCH_FIRST=off`
+against `auto`. Medians with the range; prompt speed as the server reports
+it; footprint is the peak physical footprint that macOS charges.
+
+| Run | Arm | Fit | doc6k prompt tok/s | prefill4k prompt tok/s | TTFT doc6k / prefill4k (s) | Decode short / doc6k | Footprint doc6k / prefill4k (GiB) |
+|---|---|---|---|---|---|---|---|
+| 1 | off | ub 512, tier 3712 | 51.3 (45.9-51.5) | 49.3 (48.0-49.8) | 117.5 / 81.5 | 5.22 / 4.51 | 5.84 / 6.44 |
+| 1 | auto | ub 2048, tier 2688 | 82.2 (80.3-82.2) | 78.1 (55.4-79.4) | 73.3 / 51.5 | 4.89 / 4.28 | 5.15 / 5.78 |
+| 2 | off | ub 512, tier 3712 | 51.6 (41.4-52.1) | 51.0 (21.2-51.7) | 116.8 / 78.8 | 5.24 / 4.61 | 5.85 / 6.41 |
+| 2 | auto | ub 2048, tier 2688-2944 | 82.2 (81.2-82.3) | 79.3 (78.3-80.8) | 73.3 / 50.7 | 5.12 / 4.38 | 5.40 / 5.96 |
+
+- Prompts 1.55x to 1.60x faster; decode 2% to 6% slower (the device tier is
+  768 to 1024 MiB smaller); the footprint is 0.45 to 0.7 GiB lower, since
+  the larger compute buffer takes less than the tier gives up.
+- Exact: with the server's own fit for each arm, the 16 greedy tokens and
+  their top-20 probabilities after the 4K prompt and the 6K document are
+  identical, and the harness found the same 200-token answers in every arm.
+- Swap stayed at 342.88 MiB used (as before the jobs) through every run.
+
+Low memory, `LLAMA_LOCALAI_RAM_MIB=9216`:
+
+| Build | Arm | Fit | doc6k prompt | prefill4k prompt | Decode short / doc6k | Footprint doc6k |
+|---|---|---|---|---|---|---|
+| without `ubatch_first_pays` | off | ub 512, tier 3712 | 51.8 | 50.8 | 5.29 / 4.72 | 5.83 |
+| without `ubatch_first_pays` | auto | ub 512, tier 2688 | 53.1 | 52.1 | 5.12 / 4.42 | 4.86 |
+| final | off | ub 512, tier 3712 | 51.6 | 51.3 | 5.26 / 4.63 | 5.84 |
+| final | auto | ub 512, tier 3712 | 52.1 | 50.1 | 5.18 / 4.75 | 5.83 |
+
+- The first build lowered the tier and still halved the ubatch to 512:
+  decode 6% slower for no prompt gain. `ubatch_first_pays` restores the old
+  choice there, and the two arms pick the same tiers.
+
+Not measured: GB10 and Thor, where `auto` is off (the fit already keeps the
+4096-token ubatch there, see 0083 and 0084); other Apple silicon sizes.
 
 ## Rules for 0017
 
@@ -2604,9 +2733,85 @@ the switches without a GPU test:
 | 0070, 0071 | a Metal device |
 | 0082 `localai_moe_stream` | any GPU (it acts only when a MoE model is streamed) |
 | 0084 `localai_moe_prefetch` | any GPU (it acts only when a MoE model is streamed) |
+| 0091 `localai_moe_cache_preload` | any GPU (it acts only with a MoE cache) |
 
 A switch's variable set to `0` is `off`. A fork without 0090 sends no CUDA part,
 so those switches are left out and the editor shows the plain default.
+
+## Rules for 0091 (MoE cache: fill at load)
+
+The device tier of the MoE cache starts empty. Upstream fills it only with
+the experts that batches of 32 tokens or less select (generation and short
+prompts); larger batches read the cache and upload the experts they miss to
+a temporary copy. So the first short prompts after a load read almost every
+expert they use from the model file. On GB10 the first short prompt of the
+47 GB IQ3_XXS model of 0082 took 2.1 s, and later short prompts 0.6 s.
+
+### What it does
+
+At the end of the warmup, when the context has a MoE cache (the hand-set
+`--moe-cache-mib` or the device tier of fit_stream), one batch of 512 tokens
+runs: a fixed text, padded with spread token ids. During the batch:
+
+1. The scheduler copy callback of a large batch reads the selected experts
+   of each layer (`sched_copy_experts`). With counting on, it adds them to
+   per-layer use counts (`note_usage`).
+2. After the callback has put the experts of the layer on the device for
+   the batch, `preload_copy` takes, the first time it sees the layer, the
+   most used experts (`preload_pick`), at most the slots of the group divided
+   by its layers (`preload_slots_per_layer`, both in `moe_stream_io.h`, unit
+   tested). It plans them in the LRU of the cache like a miss, then copies
+   them, device to device, from the batch copy into the slots. Each expert
+   tensor of the layer (gate, up, down) is copied when its callback runs.
+3. While counting, `copy_experts` does not copy a planned layer from the
+   cache to the batch copy: the banks of that layer are filled one at a
+   time, so a slot can be planned and still empty.
+
+Counting stops after the batch, and the memory is cleared. The warning line
+`common_init_from_params: LocalAI: MoE cache preload: N experts, X GiB,
+batch of 512 tokens, T s` gives the result.
+
+- No new read: the batch reads its experts in any case (0082), so the fill
+  costs the batch and the device copies.
+- The same share of slots for each layer keeps the fill from evicting the
+  experts it just put in another layer.
+- The experts of the warmup run (one or two tokens, through the slots) stay
+  unless the fill needs their slots.
+- Batches of 32 tokens or less go through the slots, not the copy callback,
+  so a preload size of 32 or less skips the fill.
+- Skipped with an encoder, and when the model has no decoder.
+
+### Variables
+
+`LLAMA_LOCALAI_MOE_CACHE_PRELOAD` (`0`, `off`, `false` turn it off) is the
+switch, set by the model option `localai_moe_cache_preload`.
+`LLAMA_LOCALAI_MOE_CACHE_PRELOAD_TOKENS` (512) is the batch size, at most the
+batch and ubatch sizes and the context, for tuning (`notSwitches`).
+
+### Measurements
+
+GB10, the IQ3_XXS model of 0082, fit_stream with a 31437 MiB budget (the
+memory Strata streaming uses), device tier 21120 MiB, 8K context, page cache
+warm, greedy, n=3, medians. Seconds to the first token / milliseconds of
+prompt processing in the server. Pass 2 sends new prompts to the same server.
+
+| Arm | First short | story | doc6k | prefill4k | Short, pass 2 | story, pass 2 | doc6k, pass 2 | Ready |
+|---|---|---|---|---|---|---|---|---|
+| off | 2.15 / 2038 | 0.68 / 593 | 7.75 / 7632 | 4.23 / 4005 | 0.71 / 574 | 0.69 / 592 | 6.43 / 6314 | 14.3 s |
+| on (512 tokens) | 0.72 / 612 | 0.68 / 571 | 6.56 / 6444 | 4.25 / 4047 | 0.73 / 602 | 0.69 / 585 | 6.39 / 6289 | 17.3 s |
+
+- The fill copies 11728 experts (18.97 GiB) in 2.9 to 3.1 s, the whole
+  added load time. The large-batch hit rate of the run goes from 42% to 76%.
+- The first short prompt now costs what later short prompts cost. The rest
+  of the gap to the resident model (0.2 s) is the path of prompts of 33 to
+  256 tokens.
+- Decode speed did not change (25.6 to 30.2 t/s in all arms).
+- Off and on gave the same text, byte for byte, in all 21 answers.
+- 1024 tokens fill the same experts (11735 against 11728, the device tier
+  is full) for 0.3 s more and gave no gain: first short prompt 0.71 s
+  against 0.68 s with 512 in the same job (n=3). So 512 is the default.
+- A slow preload of 1024 tokens in batches of 32 (an earlier experiment)
+  reached 0.54 s for the first short prompt but cost 12.8 s of load time.
 
 ## Rules for 0002
 

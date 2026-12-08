@@ -1296,6 +1296,18 @@ static void params_parse(server_context& /*ctx_server*/, const backend::ModelOpt
             } else if (optval_str == "false" || optval_str == "0" || optval_str == "no" || optval_str == "off" || optval_str == "disabled") {
                 params.no_op_offload = false;
             }
+        } else if (!strcmp(optname, "no_host")) {
+            // Keep the weights out of the pinned host buffer of the GPU. fit_stream sets it
+            // itself when it streams the experts from the file, whatever is set here.
+#if LOCALAI_HAS_NO_HOST
+            if (optval_str == "true" || optval_str == "1" || optval_str == "yes" || optval_str == "on" || optval_str == "enabled") {
+                params.no_host = true;
+            } else if (optval_str == "false" || optval_str == "0" || optval_str == "no" || optval_str == "off" || optval_str == "disabled") {
+                params.no_host = false;
+            }
+#else
+            SRV_WRN("%s", "no_host: this llama.cpp build has no no_host switch, ignoring\n");
+#endif
         } else if (!strcmp(optname, "device") || !strcmp(optname, "devices")) {
             if (optval != NULL) {
                 add_device_options(optval_str);
@@ -4192,24 +4204,14 @@ public:
                     body_json["min_p"] = data["min_p"];
                 }
 
-                // Forward the chat_template_kwargs the Go layer resolved (model config
-                // chat_template_kwargs + per-request metadata: enable_thinking,
-                // reasoning_effort, preserve_thinking, ...). One generic merge replaces
-                // the previous per-key handling - new template levers need no C++ change.
+                // Forward the chat_template_kwargs the Go layer resolved; reasoning_effort
+                // goes to the top-level OpenAI field (see message_content.h).
                 // oaicompat_chat_params_parse reads these from body_json.
                 const auto& metadata = request->metadata();
                 auto ctk_it = metadata.find("chat_template_kwargs");
                 if (ctk_it != metadata.end() && !ctk_it->second.empty()) {
                     try {
-                        json ctk = json::parse(ctk_it->second);
-                        if (ctk.is_object()) {
-                            if (!body_json.contains("chat_template_kwargs")) {
-                                body_json["chat_template_kwargs"] = json::object();
-                            }
-                            for (auto el : ctk.items()) {
-                                body_json["chat_template_kwargs"][el.key()] = el.value();
-                            }
-                        }
+                        llama_grpc::merge_chat_template_kwargs(body_json, json::parse(ctk_it->second));
                     } catch (const std::exception & e) {
                         SRV_WRN("failed to parse chat_template_kwargs metadata: %s\n", e.what());
                     }
@@ -4813,23 +4815,13 @@ public:
                     body_json["min_p"] = data["min_p"];
                 }
 
-                // Forward the chat_template_kwargs the Go layer resolved (model config
-                // chat_template_kwargs + per-request metadata: enable_thinking,
-                // reasoning_effort, preserve_thinking, ...). One generic merge replaces
-                // the previous per-key handling - new template levers need no C++ change.
+                // Forward the chat_template_kwargs the Go layer resolved; reasoning_effort
+                // goes to the top-level OpenAI field (see message_content.h).
                 const auto& predict_metadata = request->metadata();
                 auto predict_ctk_it = predict_metadata.find("chat_template_kwargs");
                 if (predict_ctk_it != predict_metadata.end() && !predict_ctk_it->second.empty()) {
                     try {
-                        json ctk = json::parse(predict_ctk_it->second);
-                        if (ctk.is_object()) {
-                            if (!body_json.contains("chat_template_kwargs")) {
-                                body_json["chat_template_kwargs"] = json::object();
-                            }
-                            for (auto el : ctk.items()) {
-                                body_json["chat_template_kwargs"][el.key()] = el.value();
-                            }
-                        }
+                        llama_grpc::merge_chat_template_kwargs(body_json, json::parse(predict_ctk_it->second));
                     } catch (const std::exception & e) {
                         SRV_WRN("failed to parse chat_template_kwargs metadata: %s\n", e.what());
                     }

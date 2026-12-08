@@ -195,6 +195,7 @@ func (s *Service) gateActNoHold(rec session.ChatRecord, pol builtins.ActPolicy, 
 	if req.Name == "" {
 		req.Name = t.Name
 	}
+	t.ActRefused = t.ActRefused || !pol.Decide(req).Allowed
 	run := t.Run
 	t.Run = func(ctx context.Context, args json.RawMessage) (string, error) {
 		v := pol.Decide(req)
@@ -305,7 +306,9 @@ func (s *Service) gateBuiltinActsWith(rec session.ChatRecord, pol builtins.ActPo
 			// Commands on this machine reach the files and the network.
 			out[i] = s.gateAct(rec, pol, t, builtins.ActTool{Name: t.Name, Class: builtins.ClassFiles, External: true})
 		}
-		if rec.Origin == session.OriginTrigger {
+		// tool_call only passes a call on: the deferred tool it runs is
+		// counted itself (see tallyTools).
+		if rec.Origin == session.OriginTrigger && t.Name != toolCallName {
 			out[i] = s.tallyTool(rec.ID, out[i])
 		}
 	}
@@ -315,16 +318,29 @@ func (s *Service) gateBuiltinActsWith(rec session.ChatRecord, pol builtins.ActPo
 // runTally is what toolTally holds for one run.
 type runTally struct{ calls, failed atomic.Int64 }
 
-// tallyTool counts the calls of t in the run of the chat and those that
+// tallyTools counts the calls of tools that reach the chat without
+// gateBuiltinActs: the connector and add-on tools behind the tool search.
+func (s *Service) tallyTools(rec session.ChatRecord, tools []session.Tool) []session.Tool {
+	if rec.Origin != session.OriginTrigger {
+		return tools
+	}
+	out := make([]session.Tool, len(tools))
+	for i, tool := range tools {
+		out[i] = s.tallyTool(rec.ID, tool)
+	}
+	return out
+}
+
+// tallyTool counts the calls of tool in the run of the chat and those that
 // failed. A tool that fails gives the model an error it may work around, so
 // the run still ends as done; the count lets the run say how many calls
 // failed, where the owner sees it.
-func (s *Service) tallyTool(chatID string, t session.Tool) session.Tool {
-	run := t.Run
+func (s *Service) tallyTool(chatID string, tool session.Tool) session.Tool {
+	run := tool.Run
 	if run == nil {
-		return t
+		return tool
 	}
-	t.Run = func(ctx context.Context, args json.RawMessage) (string, error) {
+	tool.Run = func(ctx context.Context, args json.RawMessage) (string, error) {
 		out, err := run(ctx, args)
 		v, _ := s.toolTally.LoadOrStore(chatID, &runTally{})
 		c := v.(*runTally)
@@ -334,7 +350,7 @@ func (s *Service) tallyTool(chatID string, t session.Tool) session.Tool {
 		}
 		return out, err
 	}
-	return t
+	return tool
 }
 
 // failedCalls gives the reason of a done run whose tool calls failed, and

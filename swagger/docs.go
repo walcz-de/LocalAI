@@ -2907,6 +2907,282 @@ const docTemplate = `{
                 }
             }
         },
+        "/api/addons/trusted-publishers": {
+            "get": {
+                "description": "Returns the revision of the publisher policy and the enrolled publishers. A named administrator's session or API key is needed. No MCP tool maps to this route.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Addons"
+                ],
+                "summary": "List the trusted add-on publishers (administrators)",
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "type": "object",
+                            "properties": {
+                                "publishers": {
+                                    "type": "array",
+                                    "items": {
+                                        "$ref": "#/definitions/publishers.Publisher"
+                                    }
+                                },
+                                "revision": {
+                                    "type": "integer"
+                                }
+                            }
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/addons.AddonErrorResponse"
+                        }
+                    },
+                    "503": {
+                        "description": "Service Unavailable",
+                        "schema": {
+                            "$ref": "#/definitions/addons.AddonErrorResponse"
+                        }
+                    }
+                }
+            },
+            "post": {
+                "description": "Stores the publisher that was previewed: the request carries the review token and the fingerprint the administrator checked. Installs nothing and grants nothing. X-LocalAI-Confirm must be \"trusted-publishers\".",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Addons"
+                ],
+                "summary": "Enroll a trusted add-on publisher (administrator browser session)",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "trusted-publishers",
+                        "name": "X-LocalAI-Confirm",
+                        "in": "header",
+                        "required": true
+                    },
+                    {
+                        "description": "Previewed publisher",
+                        "name": "request",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/publishers.Enrollment"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/publishers.Publisher"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/addons.AddonErrorResponse"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/addons.AddonErrorResponse"
+                        }
+                    },
+                    "409": {
+                        "description": "Conflict",
+                        "schema": {
+                            "$ref": "#/definitions/addons.AddonErrorResponse"
+                        }
+                    },
+                    "503": {
+                        "description": "Service Unavailable",
+                        "schema": {
+                            "$ref": "#/definitions/addons.AddonErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/api/addons/trusted-publishers/preview": {
+            "post": {
+                "description": "Checks the trusted root and the identity and answers with the fingerprint to compare with the publisher and a review token for the save. Stores nothing. X-LocalAI-Confirm must be \"trusted-publishers\"; API keys, MCP sessions and tool calls are refused.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Addons"
+                ],
+                "summary": "Preview a trusted add-on publisher before enrolling it (administrator browser session)",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "trusted-publishers",
+                        "name": "X-LocalAI-Confirm",
+                        "in": "header",
+                        "required": true
+                    },
+                    {
+                        "description": "Publisher details",
+                        "name": "request",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/publishers.Draft"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "type": "object",
+                            "properties": {
+                                "fingerprint": {
+                                    "type": "string"
+                                },
+                                "id": {
+                                    "type": "string"
+                                },
+                                "identity": {
+                                    "type": "string"
+                                },
+                                "issuer": {
+                                    "type": "string"
+                                },
+                                "label": {
+                                    "type": "string"
+                                },
+                                "repositories": {
+                                    "type": "array",
+                                    "items": {
+                                        "type": "string"
+                                    }
+                                },
+                                "reviewToken": {
+                                    "type": "string"
+                                },
+                                "revision": {
+                                    "type": "integer"
+                                }
+                            }
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/addons.AddonErrorResponse"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/addons.AddonErrorResponse"
+                        }
+                    },
+                    "503": {
+                        "description": "Service Unavailable",
+                        "schema": {
+                            "$ref": "#/definitions/addons.AddonErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/api/addons/trusted-publishers/{id}": {
+            "delete": {
+                "description": "Removes the publisher at the listed revision. X-LocalAI-Confirm must equal the publisher ID.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Addons"
+                ],
+                "summary": "Remove a trusted add-on publisher (administrator browser session)",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Publisher ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Publisher ID",
+                        "name": "X-LocalAI-Confirm",
+                        "in": "header",
+                        "required": true
+                    },
+                    {
+                        "description": "Revision of the publisher policy",
+                        "name": "request",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "type": "object",
+                            "properties": {
+                                "revision": {
+                                    "type": "integer"
+                                }
+                            }
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "type": "object",
+                            "properties": {
+                                "revision": {
+                                    "type": "integer"
+                                }
+                            }
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/addons.AddonErrorResponse"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/addons.AddonErrorResponse"
+                        }
+                    },
+                    "409": {
+                        "description": "Conflict",
+                        "schema": {
+                            "$ref": "#/definitions/addons.AddonErrorResponse"
+                        }
+                    },
+                    "503": {
+                        "description": "Service Unavailable",
+                        "schema": {
+                            "$ref": "#/definitions/addons.AddonErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
         "/api/addons/{id}/assets/{digest}/{path}": {
             "get": {
                 "description": "Streams one file the addon manifest declares as UI code (the entry module or a style sheet) from the verified package on the owner, relayed through the receiving frontend. The digest in the path is the sha256 of the installed package, in lower-case hex, as listed in the ui entry of the apps list. The file is served only while the addon is installed and enabled and the digest is the current one; a file the manifest does not declare, a traversal, a directory, another addon, an older package, a disabled or uninstalled addon and a missing feature all give a denial without any file content, and a denial is never cached. The response is text/javascript or text/css with X-Content-Type-Options nosniff and Cache-Control private, max-age=31536000, immutable: the URL changes with the package, so the file never changes under it. The caller is authenticated by an API key header or by the same-origin browser session; a credential in the URL is never accepted. The addon process is never asked.",
@@ -2972,6 +3248,185 @@ const docTemplate = `{
                     },
                     "503": {
                         "description": "Addons or the owner are unavailable",
+                        "schema": {
+                            "$ref": "#/definitions/addons.AddonErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/api/addons/{id}/delegation": {
+            "get": {
+                "description": "Returns the connection, the model and the saved agents with their allowed tools (delegatedAgents; agent and agentTools repeat the first) that the signed-in person delegated to the add-on, the ID the add-on uses for them, the delegated host operations the add-on asks for (connector.notify, connector.actions, model.chat, agent.run, agent.result, delegation.get), the person's connections that it may be given and, when it asks for agent.run, the person's own saved agents and the tools of one of them (toolChoices: of the agent in the \"agent\" query parameter, else of the delegated agent). An agent whose tools cannot be read now is marked (toolsUnavailable, toolChoicesUnavailable) and does not fail the read. severalAgents says that more than one agent may be chosen. An add-on that asks for none, or that the caller cannot see, is 404.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "AddonNavigation"
+                ],
+                "summary": "Read what you delegated to an add-on",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Add-on ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "A saved agent of the caller whose tools to list",
+                        "name": "agent",
+                        "in": "query"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "What the caller delegated",
+                        "schema": {
+                            "$ref": "#/definitions/addons.DelegationResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "Authentication required",
+                        "schema": {
+                            "$ref": "#/definitions/addons.AddonErrorResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "No such add-on, or it asks for nothing",
+                        "schema": {
+                            "$ref": "#/definitions/addons.AddonErrorResponse"
+                        }
+                    },
+                    "503": {
+                        "description": "The store or the add-on owner is unavailable",
+                        "schema": {
+                            "$ref": "#/definitions/addons.AddonErrorResponse"
+                        }
+                    }
+                }
+            },
+            "put": {
+                "description": "Delegates one connection of the signed-in person (connector.notify sends to its notification chat, and connector.actions reads the answers), one model (model.chat runs it as the person, against their usage and quota) and saved agents with the tools their runs may call (agent.run runs one as the person, unattended) to the add-on. With toolCalls the add-on may also run the ticked tools that only read itself, with no model (tool.call). With conversations it may post messages into the conversations in which the person used it (conversation.post). With inbox it may add notifications to the person's inbox (inbox.post). One agent is given with agent, agentTools, agentToolHashes and agentActs; several with delegatedAgents, at most 16, each checked in the same way, and only for an add-on that declares feature level 24. An already delegated agent whose tools cannot be read now is kept with at most the tools it already allows. With showToolNames the add-on is also told, by delegation.get, the names of the ticked tools that its runs would have and where each comes from. Each may be empty; the write replaces the whole delegation. The connection must be the person's own, the model one the person may use, the agent one of the person's own saved agents, and each tool one that the agent has. A tool the agent gains later is off until it is allowed here. Each tool is kept with who serves it and a digest of its definition, and the act grants the agent holds are kept as the most its runs hold: a tool that changes is off, and a grant the agent gains later is not held, until the person saves again (the read says reconfirm). The save carries what the person saw (agentToolHashes from the hash of each tool in toolChoices, and agentActs from toolActs); when the agent changed since, it is refused with 409 choice_changed. The add-on gets nothing it does not ask for. The write needs the person's own browser session (same-origin fetch with X-LocalAI-Confirm equal to the add-on ID): an API key, a bearer token, an MCP session or a tool call is refused with 403 not_human_surface, so no model or add-on can delegate for a person. The ID of the delegation stays the same across changes.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "AddonNavigation"
+                ],
+                "summary": "Choose the connection, the model and the agents an add-on may use for you",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Add-on ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "The connection, the model and the agents",
+                        "name": "delegation",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/addons.DelegationRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "What the caller delegated after the write",
+                        "schema": {
+                            "$ref": "#/definitions/addons.DelegationResponse"
+                        }
+                    },
+                    "400": {
+                        "description": "Not the caller's connection or agent, a model the caller may not use, a tool the agent does not have, or something the add-on does not ask for",
+                        "schema": {
+                            "$ref": "#/definitions/addons.AddonErrorResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "Authentication required",
+                        "schema": {
+                            "$ref": "#/definitions/addons.AddonErrorResponse"
+                        }
+                    },
+                    "403": {
+                        "description": "Not the person's own browser session",
+                        "schema": {
+                            "$ref": "#/definitions/addons.AddonErrorResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "No such add-on, or it asks for nothing",
+                        "schema": {
+                            "$ref": "#/definitions/addons.AddonErrorResponse"
+                        }
+                    },
+                    "409": {
+                        "description": "choice_changed: the tools or the act grants of the agent are no longer those the request says the person saw",
+                        "schema": {
+                            "$ref": "#/definitions/addons.AddonErrorResponse"
+                        }
+                    },
+                    "503": {
+                        "description": "The store or the add-on owner is unavailable",
+                        "schema": {
+                            "$ref": "#/definitions/addons.AddonErrorResponse"
+                        }
+                    }
+                }
+            },
+            "delete": {
+                "description": "Removes the delegation of the signed-in person for the add-on. The add-on can no longer message the person, run their model or their agent, and the ID it kept stops working; a new choice later gets a new ID. Like the write, it needs the person's own browser session.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "AddonNavigation"
+                ],
+                "summary": "Take back what you delegated to an add-on",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Add-on ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "Nothing is delegated",
+                        "schema": {
+                            "$ref": "#/definitions/addons.DelegationResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "Authentication required",
+                        "schema": {
+                            "$ref": "#/definitions/addons.AddonErrorResponse"
+                        }
+                    },
+                    "403": {
+                        "description": "Not the person's own browser session",
+                        "schema": {
+                            "$ref": "#/definitions/addons.AddonErrorResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "No such add-on, or it asks for nothing",
+                        "schema": {
+                            "$ref": "#/definitions/addons.AddonErrorResponse"
+                        }
+                    },
+                    "503": {
+                        "description": "The store or the add-on owner is unavailable",
                         "schema": {
                             "$ref": "#/definitions/addons.AddonErrorResponse"
                         }
@@ -9454,7 +9909,7 @@ const docTemplate = `{
         },
         "/api/chats/notifications": {
             "get": {
-                "description": "The inbox: backend updates, finished operations, and one item for each run of a trigger that finished, failed or needs you. Newest first. It also returns the number unread and the total kept. Works with the chats on or off; the same routes also answer under /api/chats/notifications while the chats are on.",
+                "description": "The inbox: backend updates, finished operations, one item for each run of a trigger that finished, failed or needs you, and the notifications of add-ons you allowed (source addon). Newest first. It also returns the number unread and the total kept. Works with the chats on or off; the same routes also answer under /api/chats/notifications while the chats are on.",
                 "tags": [
                     "notifications"
                 ],
@@ -9468,7 +9923,7 @@ const docTemplate = `{
                     },
                     {
                         "type": "integer",
-                        "description": "most items to return (default 50, at most 500)",
+                        "description": "most items to return (default 50, at most 1500)",
                         "name": "limit",
                         "in": "query"
                     }
@@ -14002,6 +14457,68 @@ const docTemplate = `{
                         "description": "The chat after the change",
                         "schema": {
                             "$ref": "#/definitions/schema.ChatsConversation"
+                        }
+                    }
+                }
+            }
+        },
+        "/api/chats/{id}/addon-actions": {
+            "post": {
+                "description": "An add-on posts with conversation.post, and may offer up to 4 actions. This records the one you chose; the add-on reads it with connector.actions. Nothing else happens: no turn runs. Only the first choice of a message counts. Accepted only from your own browser session (same-origin fetch, X-LocalAI-Confirm equal to the conversation id, no API key, no tool, agent or MCP marker), so no model or add-on can answer for you. No MCP tool maps to this route.",
+                "tags": [
+                    "chats"
+                ],
+                "summary": "Choose an action of a message that an add-on posted into a chat.",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "conversation id",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "the token of the action, from the message",
+                        "name": "request",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/schema.ChatsAddonAnswer"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "label of the chosen action",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "type": "string"
+                            }
+                        }
+                    },
+                    "400": {
+                        "description": "The request is not valid",
+                        "schema": {
+                            "$ref": "#/definitions/schema.ErrorResponse"
+                        }
+                    },
+                    "403": {
+                        "description": "Not your own browser session",
+                        "schema": {
+                            "$ref": "#/definitions/schema.ErrorResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "No such conversation, or it is another user's",
+                        "schema": {
+                            "$ref": "#/definitions/schema.ErrorResponse"
+                        }
+                    },
+                    "409": {
+                        "description": "action_gone: already answered, expired or withdrawn",
+                        "schema": {
+                            "$ref": "#/definitions/schema.ErrorResponse"
                         }
                     }
                 }
@@ -19707,7 +20224,7 @@ const docTemplate = `{
                     },
                     {
                         "type": "integer",
-                        "description": "most items to return (default 50, at most 500)",
+                        "description": "most items to return (default 50, at most 1500)",
                         "name": "limit",
                         "in": "query"
                     }
@@ -25805,6 +26322,104 @@ const docTemplate = `{
                 }
             }
         },
+        "/v1/images/edits": {
+            "post": {
+                "description": "Creates an edited or extended image given one or more original images and a prompt.",
+                "consumes": [
+                    "multipart/form-data"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "images"
+                ],
+                "summary": "Image edits",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Model identifier",
+                        "name": "model",
+                        "in": "formData"
+                    },
+                    {
+                        "type": "string",
+                        "description": "Text prompt describing the desired edit",
+                        "name": "prompt",
+                        "in": "formData",
+                        "required": true
+                    },
+                    {
+                        "type": "file",
+                        "description": "Image file to edit",
+                        "name": "image",
+                        "in": "formData"
+                    },
+                    {
+                        "type": "file",
+                        "description": "Repeated image files to edit",
+                        "name": "image[]",
+                        "in": "formData"
+                    },
+                    {
+                        "type": "file",
+                        "description": "Optional mask image file: white areas are repainted, black areas are kept",
+                        "name": "mask",
+                        "in": "formData"
+                    },
+                    {
+                        "type": "string",
+                        "description": "Output image size (e.g. 512x512, 1024x1024); empty or auto means 512x512",
+                        "name": "size",
+                        "in": "formData"
+                    },
+                    {
+                        "type": "integer",
+                        "description": "Number of images to generate (clamped to 1)",
+                        "name": "n",
+                        "in": "formData"
+                    },
+                    {
+                        "type": "integer",
+                        "description": "Number of inference steps (defaults to the model configuration)",
+                        "name": "steps",
+                        "in": "formData"
+                    },
+                    {
+                        "type": "string",
+                        "description": "Response format: url or b64_json",
+                        "name": "response_format",
+                        "in": "formData"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/schema.OpenAIResponse"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "type": "string"
+                            }
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "type": "string"
+                            }
+                        }
+                    }
+                }
+            }
+        },
         "/v1/images/generations": {
             "post": {
                 "tags": [
@@ -26769,6 +27384,292 @@ const docTemplate = `{
                 }
             }
         },
+        "addons.DelegatedAgentState": {
+            "type": "object",
+            "properties": {
+                "agent": {
+                    "type": "string",
+                    "example": "a1b2c3"
+                },
+                "agentGone": {
+                    "type": "boolean"
+                },
+                "agentTools": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "reconfirm": {
+                    "type": "boolean"
+                },
+                "toolsChanged": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "toolsUnavailable": {
+                    "description": "ToolsUnavailable says that the tools of the agent cannot be read now,\nfor example because its folder was deleted. AgentTools are then the\ntools the person allowed, as stored. A save may keep them or take some\naway, but cannot add one.",
+                    "type": "boolean"
+                }
+            }
+        },
+        "addons.DelegationAgentChoice": {
+            "type": "object",
+            "properties": {
+                "agent": {
+                    "type": "string",
+                    "example": "a1b2c3"
+                },
+                "agentActs": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "agentToolHashes": {
+                    "type": "object",
+                    "additionalProperties": {
+                        "type": "string"
+                    }
+                },
+                "agentTools": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                }
+            }
+        },
+        "addons.DelegationAgentOption": {
+            "type": "object",
+            "properties": {
+                "id": {
+                    "type": "string",
+                    "example": "a1b2c3"
+                },
+                "name": {
+                    "type": "string",
+                    "example": "Researcher"
+                }
+            }
+        },
+        "addons.DelegationBindingOption": {
+            "type": "object",
+            "properties": {
+                "buttons": {
+                    "description": "Buttons says whether the platform shows actions as buttons.",
+                    "type": "boolean"
+                },
+                "enabled": {
+                    "description": "Enabled and NotifyChat say whether a message can go now: the connection\nis on and has a chat for notifications.",
+                    "type": "boolean"
+                },
+                "id": {
+                    "type": "string",
+                    "example": "b-7f3a"
+                },
+                "kind": {
+                    "type": "string",
+                    "example": "telegram"
+                },
+                "name": {
+                    "type": "string",
+                    "example": "My bot"
+                },
+                "notifyChat": {
+                    "type": "boolean"
+                }
+            }
+        },
+        "addons.DelegationRequest": {
+            "type": "object",
+            "properties": {
+                "agent": {
+                    "description": "Agent is one of the caller's own saved agents, and AgentTools the\nnames of its tools that its runs may call, from toolChoices.",
+                    "type": "string",
+                    "example": "a1b2c3"
+                },
+                "agentActs": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "agentToolHashes": {
+                    "description": "AgentToolHashes is what the person saw: the hash of each tool in\nAgentTools, from toolChoices. AgentActs are the toolActs they saw. A\nsave whose tools or grants are no longer those is refused with 409\nchoice_changed, so nothing the person did not see is allowed.",
+                    "type": "object",
+                    "additionalProperties": {
+                        "type": "string"
+                    }
+                },
+                "agentTools": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "binding": {
+                    "type": "string",
+                    "example": "b-7f3a"
+                },
+                "conversations": {
+                    "description": "Conversations is the person's agreement that the add-on posts messages\ninto the conversations in which they use it (conversation.post). It\nneeds an add-on that asks for it, and nothing else chosen.",
+                    "type": "boolean"
+                },
+                "delegatedAgents": {
+                    "description": "DelegatedAgents chooses several agents, each with its own tools and\nwhat the person saw of it, in place of the four fields above, which\nmust then be left out. At most 16.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/addons.DelegationAgentChoice"
+                    }
+                },
+                "inbox": {
+                    "description": "Inbox is the person's agreement that the add-on adds notifications to\ntheir inbox (inbox.post). It needs an add-on that asks for it, and\nnothing else chosen.",
+                    "type": "boolean"
+                },
+                "model": {
+                    "type": "string",
+                    "example": "qwen3-8b"
+                },
+                "showToolNames": {
+                    "description": "ShowToolNames is the person's agreement that the add-on sees the names\nof the ticked tools and where each comes from. Without it\ndelegation.get names no tool.",
+                    "type": "boolean"
+                },
+                "toolCalls": {
+                    "description": "ToolCalls is the person's agreement that the add-on runs the ticked\ntools that only read itself, without the agent's model (tool.call). It\nneeds an agent and an add-on that asks for it.",
+                    "type": "boolean"
+                }
+            }
+        },
+        "addons.DelegationResponse": {
+            "type": "object",
+            "properties": {
+                "agent": {
+                    "description": "Agent is the caller's saved agent that agent.run runs (the first, when\nthere are several; see DelegatedAgents), and AgentTools the tools its\nruns may call. A tool not listed is off. A tool the\ncaller allowed whose source or definition changed since is not in\nAgentTools but in ToolsChanged: it is off until the caller allows it\nagain.",
+                    "type": "string"
+                },
+                "agentGone": {
+                    "description": "AgentGone says that the delegated agent no longer exists, so its runs\nare refused.",
+                    "type": "boolean"
+                },
+                "agentTools": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "agents": {
+                    "description": "Agents are the caller's own saved agents, when the add-on asks for\nagent.run.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/addons.DelegationAgentOption"
+                    }
+                },
+                "asks": {
+                    "description": "Asks are the delegated host operations the add-on asks for.",
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    },
+                    "example": [
+                        "connector.notify",
+                        "model.chat"
+                    ]
+                },
+                "binding": {
+                    "type": "string"
+                },
+                "bindings": {
+                    "description": "Bindings are the caller's connections that the add-on may be given.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/addons.DelegationBindingOption"
+                    }
+                },
+                "conversations": {
+                    "description": "Conversations says that the add-on may post into the conversations in\nwhich the caller used it (conversation.post).",
+                    "type": "boolean"
+                },
+                "delegatedAgents": {
+                    "description": "DelegatedAgents are all the delegated agents, the first one first, each\nwith what agent, agentTools, toolsChanged, reconfirm and agentGone say\nfor the first.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/addons.DelegatedAgentState"
+                    }
+                },
+                "delegation": {
+                    "description": "Delegation is the ID the add-on uses, or \"\" when the caller chose\nnothing.",
+                    "type": "string"
+                },
+                "inbox": {
+                    "description": "Inbox says that the add-on may add notifications to the caller's inbox\n(inbox.post).",
+                    "type": "boolean"
+                },
+                "model": {
+                    "type": "string"
+                },
+                "reconfirm": {
+                    "description": "Reconfirm says that the caller must look at the choice again: an\nallowed tool changed or is gone, or the agent gained an act grant that\nits runs do not hold until the caller saves again.",
+                    "type": "boolean"
+                },
+                "severalAgents": {
+                    "description": "SeveralAgents says that the add-on may be given more than one agent:\nit declares feature level 24.",
+                    "type": "boolean"
+                },
+                "toolActs": {
+                    "description": "ToolActs are the act grants of the agent of toolChoices now: what its\nruns may hold at most if the person saves.",
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "toolCalls": {
+                    "description": "ToolCalls says that the add-on may run the ticked reading tools itself\n(tool.call).",
+                    "type": "boolean"
+                },
+                "toolChoices": {
+                    "description": "ToolChoices are the tools of the agent, from which the caller picks\nthe allowed ones: of the agent named by the \"agent\" query parameter,\nelse of the delegated agent.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/addons.DelegationToolOption"
+                    }
+                },
+                "toolChoicesUnavailable": {
+                    "description": "ToolChoicesUnavailable says that the tools of that agent cannot be read\nnow, so toolChoices is empty for that reason.",
+                    "type": "boolean"
+                },
+                "toolNamesShown": {
+                    "description": "ToolNamesShown says that the add-on is told the names of the ticked\ntools (see showToolNames).",
+                    "type": "boolean"
+                },
+                "toolsChanged": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                }
+            }
+        },
+        "addons.DelegationToolOption": {
+            "type": "object",
+            "properties": {
+                "hash": {
+                    "description": "Hash digests who serves the tool and its definition. The page sends it\nback with a save, so the server can tell that the tool is still the\none the person saw. Source names who serves it and stays on the\nserver.",
+                    "type": "string",
+                    "example": "3f9a0c1d2e4b5a6978c1d2e3f4a5b6c7"
+                },
+                "name": {
+                    "type": "string",
+                    "example": "web_search"
+                },
+                "writes": {
+                    "description": "Writes says that the tool is not known to only read: it may write,\nsend or spend.",
+                    "type": "boolean"
+                }
+            }
+        },
         "addons.FileView": {
             "type": "object",
             "properties": {
@@ -27364,6 +28265,10 @@ const docTemplate = `{
                     "additionalProperties": {
                         "type": "string"
                     }
+                },
+                "severalAgents": {
+                    "description": "SeveralAgents says that the add-on asks for agent.run or tool.call and\ndeclares contract.DelegatedAgentsFeatureLevel, so a person may delegate\nmore than one agent to it.",
+                    "type": "boolean"
                 },
                 "shadows": {
                     "description": "Shadows lists the built-in chat tools the add-on replaces (bash, say).",
@@ -36536,6 +37441,89 @@ const docTemplate = `{
                 }
             }
         },
+        "publishers.Draft": {
+            "type": "object",
+            "properties": {
+                "identity": {
+                    "type": "string"
+                },
+                "issuer": {
+                    "type": "string"
+                },
+                "label": {
+                    "type": "string"
+                },
+                "repositories": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "trustedRoot": {
+                    "type": "string",
+                    "format": "base64"
+                }
+            }
+        },
+        "publishers.Enrollment": {
+            "type": "object",
+            "properties": {
+                "expectedFingerprint": {
+                    "type": "string"
+                },
+                "identity": {
+                    "type": "string"
+                },
+                "issuer": {
+                    "type": "string"
+                },
+                "label": {
+                    "type": "string"
+                },
+                "repositories": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "reviewToken": {
+                    "type": "string"
+                },
+                "trustedRoot": {
+                    "type": "string",
+                    "format": "base64"
+                }
+            }
+        },
+        "publishers.Publisher": {
+            "type": "object",
+            "properties": {
+                "fingerprint": {
+                    "type": "string"
+                },
+                "id": {
+                    "type": "string"
+                },
+                "identity": {
+                    "type": "string"
+                },
+                "issuer": {
+                    "type": "string"
+                },
+                "label": {
+                    "type": "string"
+                },
+                "repositories": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "revision": {
+                    "type": "integer"
+                }
+            }
+        },
         "recovery.BackupInfo": {
             "type": "object",
             "properties": {
@@ -37526,6 +38514,26 @@ const docTemplate = `{
                 }
             }
         },
+        "schema.ChatsAddonAnswer": {
+            "type": "object",
+            "properties": {
+                "token": {
+                    "type": "string"
+                }
+            }
+        },
+        "schema.ChatsAddonButton": {
+            "type": "object",
+            "properties": {
+                "label": {
+                    "type": "string",
+                    "example": "Approve"
+                },
+                "token": {
+                    "type": "string"
+                }
+            }
+        },
         "schema.ChatsAddonList": {
             "type": "object",
             "properties": {
@@ -37568,6 +38576,29 @@ const docTemplate = `{
                 },
                 "execution_status": {
                     "$ref": "#/definitions/schema.ChatsExecutionStatus"
+                }
+            }
+        },
+        "schema.ChatsAddonMessage": {
+            "type": "object",
+            "properties": {
+                "actions": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/schema.ChatsAddonButton"
+                    }
+                },
+                "answered": {
+                    "type": "string"
+                },
+                "id": {
+                    "description": "ID is the add-on.",
+                    "type": "string",
+                    "example": "notes"
+                },
+                "open": {
+                    "description": "Open says that an action can still be chosen. Answered is the token of\nthe chosen one. With neither, the actions have ended.",
+                    "type": "boolean"
                 }
             }
         },
@@ -42111,7 +43142,7 @@ const docTemplate = `{
                     }
                 },
                 "allowed_hosts": {
-                    "description": "AllowedHosts is the administrator's always-allowed list (host or\nhost:port), read only here: it applies when the effective preset is\nregistries or all.",
+                    "description": "AllowedHosts is the administrator's always-allowed list (a host, an IP\naddress or an address range, with an optional :port), read only here:\nit applies in every chat unless the person switched the network off.",
                     "type": "array",
                     "items": {
                         "type": "string"
@@ -43907,6 +44938,14 @@ const docTemplate = `{
         "schema.ChatsMessage": {
             "type": "object",
             "properties": {
+                "addon": {
+                    "description": "Addon is set on an addon line: a message that an add-on posted into the\nchat (conversation.post). Text is its words. They are not yours and the\nmodel reads them as data.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/schema.ChatsAddonMessage"
+                        }
+                    ]
+                },
                 "after": {
                     "type": "integer"
                 },
@@ -43988,7 +45027,7 @@ const docTemplate = `{
                     "type": "integer"
                 },
                 "role": {
-                    "description": "user, assistant, tool, checkpoint, reasoning, compacted, cleared, goal, failure, thread or hostnote",
+                    "description": "user, assistant, tool, checkpoint, reasoning, compacted, cleared, goal, failure, thread, hostnote or addon",
                     "type": "string"
                 },
                 "sender": {
