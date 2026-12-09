@@ -59,12 +59,13 @@ description. `patch` ignores all of it.
 | `0083-moe-stream-fit-tiers.patch` | MoE streaming engine, fit: when fit_stream (0061) streams a MoE model with a GPU and a MoE cache, `common/localai-moe-stream-fit.cpp` turns on the host tier of the MoE cache instead of the plain mapping, sizes the host and device tiers from the measured memory, and raises the prompt ubatch to 4096. The decisions are in `moe_stream_policy.h`, unit tested here. Same switch as 0082. Rules below. |
 | `0084-moe-stream-prompt-prefetch.patch` | MoE streaming engine, read-ahead: while a layer computes a prompt ubatch, `src/localai-moe-stream.cpp` reads experts of the next layer into one slot per expert tensor kind (the ones that layer read most, as many as the disk reads in the measured compute time, 384 MiB in all); the copy callback of the next layer copies the experts the slot holds and reads the others. fit_stream (0083) takes the slots out of the device tier. Same bytes, same result. Auto by default: on when the timing pays and the tier has room. `LLAMA_LOCALAI_MOE_PREFETCH=0`, or the model option `localai_moe_prefetch:false`, reads on demand as before; `LLAMA_LOCALAI_MOE_PREFETCH=1` (`localai_moe_prefetch:true`) reads ahead without the timing rule. Rules below. |
 | `0085-warmup-prompt-batch.patch` | After the two-token warmup of `common_init_from_params`, one decode of up to 128 tokens, so the first prompt does not pay the one-time setup of a prompt batch. Skipped with an encoder, a MoE cache, streamed weights or no GPU offload. No switch of its own: the model option `warmup:false` turns the whole warmup off. Costs load time, see "Rules for 0085" below. |
-| `0086-engram-fit.patch` | Compare the requested per-layer embedding placement with the upstream lazy CPU mapping before the general fit. Uses the 0061 host budget and `common_fit_measure`. Skipped when memory fitting is off; the no-allocation loader reports marked tensors. |
+| `0086-engram-fit.patch` | Compare the requested per-layer embedding placement with the upstream lazy CPU mapping before the general fit. Uses the 0061 host budget and `common_fit_measure`. Skipped when memory fitting is off; the no-allocation loader reports marked tensors. The estimate counts a draft model or MTP context next to the target (`engram_fit::measure_extra`, as `common_fit_params` does with `extra`), and ignores the mmap capability of the device: the table is in a CPU buffer, and with `lazy_mode: on` the loader maps it from the file even where upstream AUTO turns mmap and lazy off (an integrated GPU, #28160, #31943). A device shares the RAM by `localai_device_shares_ram()` (0088). The logic is in `engram_placement.h`, no patch changed. |
 | `0087-moe-stream-direct-auto.patch` | MoE streaming engine, read mode: in `auto`, the prompt reader of 0082 reads a streamed model through the page cache when the free memory holds it, and uses direct I/O only when it does not. At the first read of each model file it takes MemAvailable (capped by the room under a cgroup v2 memory limit) and reads through the page cache when that is at least the file, plus the files it already reads that way, plus 4 GiB. Otherwise, or when the free memory is not known (macOS), it uses direct I/O as before. The memory budget of the fit does not change. A warning line gives the choice and the reason. `LLAMA_LOCALAI_MOE_STREAM_DIRECT=on` or `off` forces it. Same bytes, same result. Rules below. |
 | `0088-igpu-own-memory.patch` | fit_stream (0061, 0083): an integrated GPU counts as unified memory (its weights charged to the RAM, the device tier capped by the RAM) only when it shares the system RAM, decided by `igpu_shares_system_ram()` in `moe_stream_policy.h` (the device's reported memory against `MemTotal`). An integrated GPU with a large BIOS carve-out is handled like a discrete GPU: a model that fits the device is not streamed, `fit_stream: off` does not refuse it. The devices of the fit are built as `llama_model_load` does (an integrated GPU only when no discrete GPU exists). No switch. Rules below. |
 | `0089-moe-stream-ubatch-first.patch` | MoE streaming fit, prompt ubatch: when the device tier and the compute buffer of the 4096-token prompt ubatch do not fit, `fit_stream` lets the device tier give up to 1 GiB of the tier the fit reserved (never less than one token's experts per layer) before it halves the ubatch. `auto` (default) turns it on for Metal on Apple silicon only. `LLAMA_LOCALAI_MOE_STREAM_UBATCH_FIRST=on` or `off` forces it. The fit line says when it is on and gives the floor. Rule in `moe_stream_policy.h` (`ubatch_first_on`, `ubatch_tier_floor`, `shrink_for_over`), unit tested. Rules below. |
 | `0090-localai-patch-report.patch` | ggml-cuda's backend registry hands out `ggml_backend_localai_patch_report`: per CUDA or HIP device its name, architecture, whether it is integrated, and for each switch of 0014, 0015, 0016, 0040 and 0041 whether the patch runs there, answered by the patch's own switch reader and GPU test. `grpc-server.cpp` returns it as `engine_defaults` with the load result (`patch_report.h`). Changes no decision, no switch. Rules below. |
 | `0091-moe-cache-preload.patch` | MoE cache, fill at load: at the end of the warmup of `common_init_from_params`, with a MoE cache on, one batch of 512 tokens runs with usage counting on. The copy callback counts the experts each layer selects and, once a layer's experts are on the device for the batch, copies the most used ones (the slots of the group divided by its layers) into the cache, device to device. The fill reads nothing more from the model file. Same output. On by default when a MoE cache is on; no effect without one. `LLAMA_LOCALAI_MOE_CACHE_PRELOAD=0`, or the model option `localai_moe_cache_preload:false`, leaves the cache empty at load as before. Rules below. |
+| `0092-cuda-mmq-fused-gate-up-iq.patch` | CUDA, MoE with IQ2 or IQ3 experts: the gate and up matmuls and the GLU of a layer run as one fused MMQ kernel for IQ2_XXS, IQ2_XS, IQ2_S, IQ3_XXS and IQ3_S, as upstream does for Q4_K, Q5_K, Q6_K, Q8_0, IQ4_XS and NVFP4. The five tile loaders take their rows through `ggml_cuda_mmq_x_row`, and `ggml_cuda_mmq_fusion_supported` lists the types. One expert sort and one activation quantization instead of two, and no GLU kernel. On GB10, Qwen3.8 Flash-Next IQ3_XXS read 3.9K and 5.8K token prompts 2.5% to 2.8% faster at ubatch 2048 and 4.0% to 4.8% at 4096; decode and streamed prompts did not change. The sum of each output is made in one block, so the last digits can differ from the unfused path. On by default on NVIDIA CUDA; `LLAMA_LOCALAI_MMQ_FUSED_IQ=0`, or the model option `localai_mmq_fused_iq:false`, runs the upstream path. Drop it when the pin fuses these types. Rules below. |
 
 ## Runtime switches
 
@@ -347,6 +348,24 @@ Measured and not carried (do not add them back without new numbers):
   streams) and q8_0 without a unified cache (decode +5% at 4 streams). The
   `FLASH_ATTN_EXT` tests passed and sequential output was identical. Measure
   again if the pull request changes substantially.
+- MoE cache slots for prompts of 33 to 256 tokens (2026-12): with MoE
+  streaming, ubatches of up to 256 tokens read their experts from the cache
+  slots, as generation does, and the streaming engine reads the misses into
+  the slots (upstream uses the slots only up to 32 tokens). GB10, Qwen3.8
+  Flash-Next IQ3_XXS under a 31 GiB budget, with the fill at load (0091),
+  n=3, server prompt ms, off against on: a second short prompt (37 tokens)
+  588 against 461, a second story prompt 595 against 478, but a first 6K
+  prompt 6435 against 6627 (+3.0%), a 4K prompt 4022 against 4177 (+3.9%)
+  and a second 6K prompt 6238 against 6500 (+4.2%). Thor: 6K +2.6% and
+  +2.9%, short prompts about the same. Text identical in all cases. A
+  second try put the misses of these prompts first in line for eviction, so
+  they could not push out the experts the cache held: the long prompts were
+  as slow. The long prompts read the same bytes in both arms; their
+  read-ahead (0084) waits more (230 waits, 0.7 s, against 22, under 0.05 s)
+  when the short prompts no longer take the large-batch path, so the cost
+  is in the read-ahead state, not in the cache contents. Raising the slot
+  limit to 64 tokens with upstream's slot fill was slower too (second short
+  prompt 1.00 s). Not carried.
 
 Rules for each bump:
 
@@ -3019,3 +3038,88 @@ keeps one state per slot and no KV pool, so counting tokens against
   flight, waiting or running.
 - Vulkan, SYCL and ROCm read K/V through the dense-mask fallback: correct,
   slower than CPU, CUDA and Metal.
+
+## Rules for 0092 (fused gate/up/GLU MMQ for IQ2 and IQ3 experts)
+
+Upstream fuses the gate and up matmuls of a MoE layer and their GLU in one
+MMQ kernel, for the types whose tile loader reads its rows through
+`ggml_cuda_mmq_x_row`. 0092 does the same for IQ2_XXS, IQ2_XS, IQ2_S,
+IQ3_XXS and IQ3_S. At the pin no upstream pull request does it.
+
+### What it does
+
+- `mmq-load-tiles.cuh`: the five loaders take the `has_fusion` template
+  argument and interleave the up and gate rows like the loaders of the
+  supported types. `mmq.cuh`: `ggml_cuda_mmq_fusion_supported` lists the five
+  types. The kernel, the GLU epilogue and the graph match are upstream's.
+- `localai-mmq-fused-iq.cuh` holds the type test and the switch.
+  `ggml_cuda_mul_mat_q_fusion_matches` in `fusion.cu` asks it, so with the
+  switch off the graph does not fuse these types and runs as upstream.
+- Upstream's own checks still apply: fewer than 128 rows per expert, or a
+  tiling below 90% efficiency, runs unfused.
+- `localai-patch-report.cu` (0090) has a row for the switch.
+
+### Experts of the measured model
+
+Qwen3.8 Flash-Next IQ3_XXS has 41.7 GiB of expert weights. The gate and up
+tensors are 62.6% of them and are all of the five types; the down tensors
+(IQ4_NL and Q2_0, 37.4%) are not part of the fusion. Of the expert bytes:
+IQ3_S gate and up 21.4%, IQ2_S 12.3%, IQ2_XS 11.1%, IQ2_XXS 8.9%, IQ3_XXS
+8.8%. The patch does not change what is read or computed per byte. It saves
+one expert sort, one activation quantization and one GLU kernel per layer,
+so the gain is a few percent of the prompt time, not a share of the bytes.
+
+### Variables
+
+`LLAMA_LOCALAI_MMQ_FUSED_IQ` (`0` turns it off) is the switch, set by the
+model option `localai_mmq_fused_iq`. On by default.
+
+### Exactness
+
+The integer dot products and the GLU are the same. The fused kernel adds
+each output in one block; the unfused MoE path on NVIDIA can split a long
+row across blocks (stream-k) and add the parts later, so the last digits
+can differ.
+
+- `test-backend-ops`, Thor: the `MUL_MAT_FUSION` cases of the five types
+  (dense and MUL_MAT_ID, inputs fixed by a seed) are bit-identical fused and
+  unfused.
+- GB10, Qwen3.8 Flash-Next IQ3_XXS, greedy, 16 tokens with top-5 logprobs
+  after a 4K and a 6K prompt, at ubatch 2048 and 4096: the text is
+  byte-identical fused and unfused in all four cases. The largest difference
+  of the logprob of a chosen token is 0.11 (6K, ubatch 2048, position 10; the
+  smallest gap to the second candidate in that answer is 0.23); at ubatch
+  4096 it is 0.06 (4K) and 0.04 (6K). The same prompt changes by 0.09 to 0.18
+  between ubatch 2048 and 4096 with the switch off, so the switch changes
+  the numbers by about as much as the ubatch size does.
+- A chat prompt of 3.9K tokens, 8 tokens of answer, four prompts that differ
+  in one nonce word. At ubatch 2048 the logprobs of fused and unfused are
+  bit-identical. At ubatch 4096, and in the streamed run, the text differed
+  for two of the four prompts: the first token to differ is the 7th of the
+  answer (`the` against `**`, after "Based on the text provided,"), a
+  near tie. For the two prompts that flipped, the gap of the top two
+  candidates is 0.06 and 0.01 nats fused, and 0.04 and 0.05 unfused. The logprob of `the`
+  moved by 0.001 to 0.056. Unfused alone, ubatch 2048 against 4096 moves it
+  by up to 0.10 and flips the same kind of tie, and the four nonce prompts
+  already give both words at one setting. So this is batch-shape noise at a
+  tie, not a wrong answer.
+- Cause, partly confirmed: forcing tiling instead of stream-k in the
+  unfused path (a scratch switch, not carried) also flips these ties, at
+  ubatch 4096 and 2048, with logprobs that differ from both other arms. The
+  scratch switch changes every MMQ matmul, not only the MoE one, so it shows
+  that summation order moves these numbers; it does not isolate the MoE
+  path.
+- Upstream's own fused Q4_K path differs from its unfused path the same way.
+
+### Test cases of the Metal patches
+
+The `test-backend-ops` cases of 0070 and 0071 live in `patches/tests/`, not
+in the applied patches: `tests/test-backend-ops.cpp` changes on almost every
+llama.cpp bump, and LocalAI does not build it, so a stale test hunk would
+fail the bump for nothing. To check a patch on a Mac after a bump, apply the
+patches as `prepare.sh` does, then `patch -p1 < patches/tests/<file>.diff`,
+build `test-backend-ops` with Metal and run `-o MUL_MAT_ID` and
+`-o FLASH_ATTN_EXT`. 0071 depends on the layout of the vec reduce buffer and
+the pad buffer order: a change there builds fine but gives wrong results, so
+run these tests after every bump that touches `ggml-metal-ops.cpp`.
+
