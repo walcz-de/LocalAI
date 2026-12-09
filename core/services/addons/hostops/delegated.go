@@ -36,11 +36,20 @@ const (
 
 // NotifyBinding is a connector binding as the delegated operations need it.
 type NotifyBinding struct {
-	ID, Owner, Kind, Name, NotifyChat string
-	Enabled                           bool
+	ID, Owner, Kind, Name string
+	// NotifyChat is the chat that messages go to: the one the person set, or
+	// the one the host took without a doubt (NotifySource says which: "set",
+	// "paired" or "allowed"). Empty when there is none.
+	NotifyChat, NotifySource string
+	Enabled                  bool
 	// Buttons is set when the kind shows actions as buttons.
 	Buttons bool
 }
+
+// NoNotifyChatText is the refusal of a connection that has no chat for
+// notifications and no single chat that the host can take. It says where the
+// person fixes it.
+const NoNotifyChatText = "the chosen connection has no chat for notifications: the person opens the connection and sets \"Send my reminders and run results to\", or pairs their own chat"
 
 // NotifyPost is one message to send.
 type NotifyPost struct {
@@ -303,7 +312,10 @@ func (h *DelegatedHost) get(ctx context.Context, c Call) (json.RawMessage, error
 	}
 	if h.Agents != nil {
 		for _, a := range d.Agents() {
-			name, ok := h.Agents.AgentName(ctx, d.UserID, a.Agent)
+			name, ok, err := h.Agents.AgentName(ctx, d.UserID, a.Agent)
+			if err != nil {
+				return nil, err
+			}
 			if !ok {
 				continue
 			}
@@ -533,7 +545,7 @@ func (h *DelegatedHost) notifyTargets(ctx context.Context, d delegations.Delegat
 		case !b.Enabled:
 			why = &refusal{"the chosen connection is turned off"}
 		case b.NotifyChat == "":
-			why = &refusal{"the chosen connection has no chat for notifications"}
+			why = &refusal{NoNotifyChatText}
 		default:
 			out = append(out, b)
 		}

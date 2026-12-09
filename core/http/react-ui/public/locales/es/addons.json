@@ -1619,6 +1619,28 @@
       "attention": "Te necesita",
       "unset": "Sin configurar"
     },
+    "notify": {
+      "open": "Abrir la conexión",
+      "loading": "Buscando tus chats...",
+      "none": "Esta conexión aún no conoce ningún chat. Escribe una vez al bot o abre la conexión para elegir uno.",
+      "loadFailed": "No se pudieron leer los chats de esta conexión.",
+      "pick": "Chat para notificaciones",
+      "use": "Usar este chat",
+      "done": "Guardado. Los avisos van a {{chat}}.",
+      "failed": "No se pudo fijar el chat.",
+      "source": {
+        "paired": "vinculado",
+        "allowed": "permitido",
+        "seen": "escribió al bot",
+        "place": "un lugar donde puede publicar"
+      },
+      "using": {
+        "paired": "Se usa tu chat vinculado {{chat}} para los avisos. Cámbialo en la conexión.",
+        "allowed": "Se usa el chat {{chat}}, la única persona permitida que escribió al bot. Vincúlalo o fíjalo en la conexión para estar seguro."
+      },
+      "again": "Comprobar de nuevo",
+      "choose": "Elige un chat"
+    },
     "connection": {
       "title": "Conexiones",
       "add": "Elegir una conexión",

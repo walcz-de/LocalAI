@@ -246,7 +246,15 @@ sent, also later from the queue, the host deletes its actions, so nothing can
 answer them. One delegation sends at most 30 messages an hour; the
 outbox limit of the connection applies on top. A connection that is off, has
 no notification chat, or was never chosen is refused with `conflict` and a
-message that says so.
+message that says so. A connection whose person set no notification chat uses one
+only when the host can take it without a doubt: the only paired private chat, or,
+when no sender is paired, the person of an allowlist that has exactly one entry and
+who wrote to the bot directly
+(never a group, a channel or an `@username`; see
+[Where reminders and add-on messages go]({{% relref "/features/chat-apps/access#where-reminders-and-add-on-messages-go" %}})).
+The host does not store that chat, and the person's page shows it. The same rule
+applies to the reply of `agent.run`. An add-on cannot set the chat: only the
+person can, with their own session.
 
 **`connector.actions`** takes `waitSeconds` (0 to 20, the call waits that long
 for a first answer), `limit` (1 to 50, default 20) and `ack` (at most 50
@@ -687,7 +695,7 @@ takes `purpose`:
   loses its actions, while the other copies keep theirs.
 - When no connection can take it (none carries the purpose, or each is off or
   has no notification chat), it goes to the person's LocalAI inbox, but only
-  when they ticked **Let this add-on send you notifications** (`inbox`). The
+  when they ticked **Let it send you notifications** (`inbox`). The
   result then has `inbox: true`; the first line is the title, the rest the
   body, and the actions are left out. The same limits as `inbox.post` apply.
   Without that tick the call is `conflict`.
@@ -732,7 +740,7 @@ one file under the data path for the one local owner). A tap is handled by the
 frontend that receives it and is read by the add-on owner through the shared
 record, so no frontend-to-owner route is needed. The message goes through the
 connector manager that the owner keeps. On a dedicated add-on owner, which
-runs no models, `model.chat` is refused with `conflict`. The rate window of
+runs no models, `model.chat` goes to a frontend (see below). The rate window of
 `connector.notify` is kept in memory on the process that runs the add-on: a
 restart starts it again.
 
@@ -743,6 +751,27 @@ is refused with `conflict`. The runs an hour are counted in memory on the
 process that runs the add-on, like the rate window of `connector.notify`; the
 runs at once are counted from the shared record of the runs. Both settings are
 cluster-wide.
+
+**A dedicated owner hands the work to a frontend.** The owner (`--addons-role=owner`)
+runs no chats and no models, but it still answers `agent.run`, `agent.result`,
+`tool.call`, `conversation.get`, `conversation.post` and `model.chat`. It checks
+the delegation, the person's consent and the limits from the shared records,
+then sends the work, over the peer link, to one live frontend that runs the
+chats. The frontend does it as the person whose delegation it is, and applies
+its own checks (the account, the feature, the agent, the tools the person
+ticked). The owner needs the distributed settings (see
+[The owner in distributed mode]({{% relref "/addons/contract-reference/owner#the-owner-in-distributed-mode" %}})).
+When no frontend answers, the call is a `conflict` that says that no frontend
+answered, and nothing ran. A call that changes something (`agent.run`,
+`conversation.post`) is sent once: if a frontend took it and no answer came in
+time, it is a `conflict` that says the call may have run. Read `agent.result`
+or the conversation before you try again. The owner tries at most three
+frontends, and only while none has taken the call. The frontend reads the
+delegation again and refuses a person, add-on or agent that the delegation does
+not name; it counts the runs at once of the delegation from the shared record,
+and starts one run for a repeated request of the same operation ID. The privacy
+level of a call holds on the frontend. Without distributed settings, the owner
+refuses these operations with a `conflict` that says so.
 
 **Routes for the person.**
 
