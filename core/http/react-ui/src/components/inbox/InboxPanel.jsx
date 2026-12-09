@@ -21,7 +21,6 @@ import { AppIcon } from '../addons/AddonBits'
 import { localizedText } from '../addons/addonState'
 import ActionMenu from '../ActionMenu'
 import ActivityTab from './ActivityTab'
-import { WaitingRow } from '../addons/WaitingChanges'
 import ApprovalsWaiting from './ApprovalsWaiting'
 import { WaitingRow } from '../addons/WaitingChanges'
 import Icon from '../Icon'
@@ -468,7 +467,6 @@ export default function InboxPanel({ inbox, addonWaiting = [], anchorEl, onClose
           className="nx-body"
           {...(tabs ? { role: 'tabpanel', id: `${titleId}-panel-notifications`, 'aria-labelledby': `${titleId}-tab-notifications` } : {})}
         >
-          <AddonWaiting rows={addonWaiting} tc={t} />
           <ApprovalsWaiting approvals={approvals} />
           <AddonWaiting rows={addonWaiting} tc={t} />
           {waiting.count > 0 && (
