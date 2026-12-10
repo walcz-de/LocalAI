@@ -141,7 +141,8 @@
       "chat": "Chat apps",
       "tools": "Tools",
       "models": "Models"
-    }
+    },
+    "adds": "What it adds"
   },
   "catalog": {
     "allLibraries": "All libraries",
@@ -427,7 +428,7 @@
     "updateTo": "Update {{version}}",
     "needsSetup": "Needs setup"
   },
-  "supporting": "Software you install to give LocalAI new pages and chat tools. Each one runs on its own and asks only for what it lists.",
+  "supporting": "Software that gives LocalAI new pages and chat tools.",
   "tabs": {
     "apps": "Installed",
     "browse": "Find add-ons",
@@ -731,7 +732,10 @@
     "checkAgain": "Check now",
     "open": "Open Updates",
     "cancelledNote": "The update of {{name}} was canceled. Version {{version}} keeps running.",
-    "cancelling": "Canceling…"
+    "cancelling": "Canceling…",
+    "openCount_one": "Open Updates, {{count}} available",
+    "openCount_other": "Open Updates, {{count}} available",
+    "checkNowShort": "Check now"
   },
   "install": {
     "stepsLabel": "Install steps",
@@ -837,7 +841,13 @@
     "title_one": "{{count}} add-on needs setup",
     "title_other": "{{count}} add-ons need setup",
     "connectionBody_one": "has {{count}} connection that cannot answer yet. {{reason}}",
-    "connectionBody_other": "has {{count}} connections that cannot answer yet. {{reason}}"
+    "connectionBody_other": "has {{count}} connections that cannot answer yet. {{reason}}",
+    "count_one": "{{count}} needs your attention",
+    "count_other": "{{count}} need your attention",
+    "reviewAll": "Review all",
+    "hide": "Hide list",
+    "sumFailed": "{{name}} failed to start",
+    "sumSetup": "{{name}} needs setup"
   },
   "meta": {
     "builtin": "Built in",
@@ -871,7 +881,7 @@
       "body": "This add-on asks to set the user name and password for these registries:",
       "title": "Registry passwords"
     },
-    "addonsTitle": "Add-ons",
+    "addonsTitle": "Allowed",
     "approve": {
       "action": "Approve and update",
       "body": "Version {{current}} of {{name}} keeps running. If you approve, the new version can run these actions. New ones are marked.",
@@ -915,7 +925,11 @@
       "turnOff": "Turn off",
       "turnOn": "Turn on",
       "typeLabel": "To confirm, type: {{phrase}}",
-      "withOptional": "Optional operations are included."
+      "withOptional": "Optional operations are included.",
+      "stateOn": "On",
+      "stateOff": "Off",
+      "revokeConfirmTitle": "Revoke all blanket grants?",
+      "revokeConfirmBody": "{{names}} lose the access the blanket switch gave them. Grants you made yourself and grants of the deployment stay. An add-on that loses access it requires stops."
     },
     "requiredNotAllowed": "Required host access has not been granted: {{ops}}.",
     "existingGrants": "This install uses existing grants only. It will not grant any new host access.",
@@ -950,9 +964,10 @@
       "removed": "Rule removed.",
       "target": "Applies to",
       "title": "Never allow",
-      "willStop": "will stop, it needs this"
+      "willStop": "will stop, it needs this",
+      "addTitle": "Add a rule"
     },
-    "emptyBody": "Add-ons that ask for host access appear here after you install them.",
+    "emptyBody": "This tab shows what each add-on may do on this server. When you install an add-on that asks for host access, it appears here with a switch for each action. Updates that ask for more wait here for your decision.",
     "emptyTitle": "No add-on is installed",
     "errors": {
       "approval_required": "This add-on needs host access. Approve it in the install dialog in the browser.",
@@ -1040,7 +1055,15 @@
       "reviewAgain": "Review again",
       "reviewNamed": "Review and approve the host access of {{name}}",
       "title": "{{name}} {{version}} waits for your approval",
-      "updatingTitle": "Updating {{name}} to {{version}}"
+      "updatingTitle": "Updating {{name}} to {{version}}",
+      "adds": "New access it asks for:"
+    },
+    "nothingAllowed": "Nothing allowed yet",
+    "allowedCount": "{{allowed}} of {{total}} allowed",
+    "sections": {
+      "waiting": "Waiting for you",
+      "waitingHint": "These updates ask for more access than the version you run. Nothing changes until you approve.",
+      "allowedHint": "What each add-on may do on this server. Turn a switch off to take that access back."
     }
   },
   "oauthClient": {
@@ -1212,7 +1235,8 @@
     "reviewBody": "The package asks for more host access than you approved. Check the list again before it is installed.",
     "refused": "{{name}} was not queued. {{reason}}",
     "noAnswer": "The server gave no answer for it.",
-    "notInLibrary": "This add-on is no longer in your libraries."
+    "notInLibrary": "This add-on is no longer in your libraries.",
+    "remove": "Remove from queue"
   },
   "plugins": {
     "views": {
@@ -1748,7 +1772,13 @@
     "roleOptional": "Optional",
     "chooseFor": "Choose an agent for {{role}}",
     "chooseAgent": "Choose an agent",
-    "changedElsewhere": "Your setup changed elsewhere while this page was open. Nothing was saved. Check it and save again."
+    "changedElsewhere": "Your setup changed elsewhere while this page was open. Nothing was saved. Check it and save again.",
+    "runsLimit": {
+      "set": "<b>Runs at once:</b> {{count}}, set on the agent.",
+      "none": "<b>Runs at once:</b> no extra limit. The server allows {{count}}.",
+      "change": "Change on the agent",
+      "add": "Set a limit on the agent"
+    }
   },
   "rail": {
     "title": "What it can do for you",
@@ -2014,5 +2044,49 @@
     "addonTold": "The add-on is told that your setup changed. It reads only what you granted.",
     "drawnByDone": "Drawn by LocalAI.",
     "addAddonWidens": "{{name}} may already use add-on actions on its own. With the add-on it can use this one's actions while nobody watches, so it starts off."
+  },
+  "view": {
+    "label": "View",
+    "list": "List",
+    "table": "Table"
+  },
+  "table": {
+    "label": "Installed add-ons as a table",
+    "selectAll": "Select all add-ons",
+    "selectNamed": "Select {{name}}",
+    "openNamed": "Open the details of {{name}}",
+    "name": "Name",
+    "state": "State",
+    "adds": "Adds",
+    "version": "Version",
+    "source": "Source",
+    "actions": "Actions",
+    "page": "Page"
+  },
+  "bulk": {
+    "label": "Actions for the selected add-ons",
+    "selected_one": "{{count}} selected",
+    "selected_other": "{{count}} selected",
+    "update": "Update ({{count}})",
+    "turnOn": "Turn on ({{count}})",
+    "turnOff": "Turn off ({{count}})",
+    "remove": "Remove ({{count}})",
+    "clear": "Clear selection",
+    "progress": "Working: {{done}} of {{total}} done",
+    "ended_one": "{{count}} add-on done",
+    "ended_other": "{{count}} add-ons done",
+    "endedFailed": "{{done}} done, {{failed}} failed. The failed ones stay selected, with the reason on their row.",
+    "close": "Close",
+    "failedRow": "Failed",
+    "row": {
+      "queued": "Waiting",
+      "working": "Working",
+      "done": "Done"
+    },
+    "removeTitle_one": "Remove {{count}} add-on?",
+    "removeTitle_other": "Remove {{count}} add-ons?",
+    "removeBody_one": "It turns off and is removed from this server. Its data is kept, so installing it again picks it up. Nothing is deleted.",
+    "removeBody_other": "They turn off and are removed from this server. Their data is kept, so installing one again picks it up. Nothing is deleted.",
+    "removeConfirm": "Remove {{count}}"
   }
 }

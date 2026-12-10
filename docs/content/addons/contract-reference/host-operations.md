@@ -198,7 +198,7 @@ let them do that for the person who chose to allow it. Their scope is
 in their own browser session: on the **Your setup** tab of the add-on's page, or with the routes below. It names one of
 the person's connections, one model, up to 16 of the person's saved agents,
 each with the tools its runs may call, or any of them. The add-on never names the
-person, the connection or the owner. It names the delegation by an opaque ID
+person, the connection or the owner. `delegation.get` also returns `runsPerHour` and `runsAtOnce`, the limits on agent runs that apply now, so an add-on can show them without waiting for a refusal. It names the delegation by an opaque ID
 (`dlg_` and 20 characters), which it learns with `delegation.get` while the
 person uses it, and stores for later.
 
@@ -626,6 +626,31 @@ It answers `{delegation, outcome}`, where `outcome` is `created`, `renewed`,
 
 On a host below feature level 26, `delegation.get` sends no `inbox`. Ask for the
 operation under `hostOperations.optional`, or declare `featureLevel: 26`.
+
+#### Agent runs that wait (feature level 28)
+
+An agent can have a limit of runs at once, set by its owner on the agent, and the
+server has a limit of its own (see
+[Runs at once]({{% relref "/features/chats-and-agents/chats-agents#runs-at-once" %}})).
+The limit counts every run of the agent, whoever starts it, so a run that you
+start may find no free place.
+
+- An add-on that declares `featureLevel: 28` gets a **waiting** run. `agent.run`
+  answers as for any run, and `agent.result` answers `status: "waiting"` with
+  `place` (1 is the next to start) until a place is free. Then it goes on as
+  `running`. Treat `waiting` like `running`. A run that waits 30 minutes gives up
+  and reads as `failed` with a plain `reason`. At most 10 runs wait for one agent;
+  a new run over that is refused with a text that names the agent.
+- An add-on that does not declare level 28 never sees `waiting`. A run that finds
+  no free place is refused at once with `403` and a text such as *2 of 2 runs of
+  Researcher are active. Try again when one ends.*
+- A waiting run counts against the hourly limit of the delegation when it starts,
+  not when you ask for it. It does not count against it if it gives up. The
+  at-once limit of the add-on (`chats_addon_runs_at_once`) stays an immediate
+  refusal.
+- Each agent in `delegation.get` `agents[]` may have `runsAtOnce`: the limit its
+  owner set on the agent. It is omitted when the agent has none. The add-on reads
+  it and cannot change it; the host applies it to every run.
 
 #### Agent setup, roles and purposes (feature level 27)
 

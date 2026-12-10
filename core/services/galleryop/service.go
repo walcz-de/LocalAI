@@ -8,6 +8,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/google/uuid"
 	"github.com/mudler/LocalAI/core/config"
 	"github.com/mudler/LocalAI/core/gallery"
 	"github.com/mudler/LocalAI/core/services/distributed"
@@ -37,11 +38,20 @@ type GalleryService struct {
 	// modelLock is the cluster-wide lock of one model, taken around the
 	// commit of an install; nil (standalone) takes none.
 	modelLock gallery.ModelLock
+	// spaceReserver makes room before an install downloads; nil makes none.
+	spaceReserver gallery.SpaceReserver
+	// spaceReserverGate tells whether spaceReserver is on. Nil means always.
+	spaceReserverGate gallery.SpaceReserverGate
 
 	// backendScheduler runs backend operations; set by Start.
 	backendScheduler *opScheduler
 	// modelScheduler runs model operations; set by Start.
 	modelScheduler *opScheduler
+
+	// configLoader and systemState are what Start was given. DeleteModelNow
+	// needs them to run a delete outside the queue.
+	configLoader *config.ModelConfigLoader
+	systemState  *system.SystemState
 
 	// Distributed mode (nil when not in distributed mode).
 	// natsClient is a messaging.Broadcaster (Publisher + Subscribe)
@@ -687,6 +697,9 @@ func runOpHandler(fn func() error) (err error) {
 }
 
 func (g *GalleryService) Start(c context.Context, cl *config.ModelConfigLoader, systemState *system.SystemState) error {
+	g.Lock()
+	g.configLoader, g.systemState = cl, systemState
+	g.Unlock()
 	// updates the status with an error
 	var updateError func(id string, e error)
 	if !g.appConfig.OpaqueErrors {
@@ -1049,6 +1062,34 @@ func (g *GalleryService) SetModelLock(lock gallery.ModelLock) {
 	g.modelLock = lock
 }
 
+// SetSpaceReserver sets what makes room on the disk before a model install
+// downloads its files. The storage reclaim is wired here.
+func (g *GalleryService) SetSpaceReserver(r gallery.SpaceReserver) {
+	g.Lock()
+	defer g.Unlock()
+	g.spaceReserver = r
+}
+
+// SetSpaceReserverGate sets the check that tells whether the space reserver
+// is on. While it returns false, an install does not size its files.
+func (g *GalleryService) SetSpaceReserverGate(on gallery.SpaceReserverGate) {
+	g.Lock()
+	defer g.Unlock()
+	g.spaceReserverGate = on
+}
+
+func (g *GalleryService) getSpaceReserverGate() gallery.SpaceReserverGate {
+	g.Lock()
+	defer g.Unlock()
+	return g.spaceReserverGate
+}
+
+func (g *GalleryService) getSpaceReserver() gallery.SpaceReserver {
+	g.Lock()
+	defer g.Unlock()
+	return g.spaceReserver
+}
+
 func (g *GalleryService) getModelLock() gallery.ModelLock {
 	g.Lock()
 	defer g.Unlock()
@@ -1154,4 +1195,37 @@ func stopWord(pause bool) string {
 		return "paused"
 	}
 	return "cancelled"
+}
+
+// DeleteModelNow deletes an installed model in the calling goroutine and
+// returns when it is gone, with the same steps as a queued delete: unload,
+// remove the files, refresh the configuration loader, tell the other
+// frontends and forget the usage record. The operation is recorded, so it
+// shows in the list of operations and in the notifications.
+//
+// It does not go through the queue because a caller that runs inside an
+// operation, such as the storage reclaim before an install, would otherwise
+// wait for a queue slot that its own operation holds.
+//
+// A *gallery.IncompleteDeleteError means the model is gone but some files
+// could not be removed.
+func (g *GalleryService) DeleteModelNow(name string) error {
+	g.Lock()
+	cl, systemState := g.configLoader, g.systemState
+	g.Unlock()
+	if cl == nil || systemState == nil {
+		return fmt.Errorf("the gallery service is not started, cannot delete model %q", name)
+	}
+	op := &ManagementOp[gallery.GalleryModel, gallery.ModelConfig]{
+		ID:                 uuid.NewString(),
+		GalleryElementName: name,
+		Delete:             true,
+	}
+	g.markQueued(op.ID, name, true, false)
+	err := runOpHandler(func() error { return g.modelHandler(op, cl, systemState) })
+	if err != nil {
+		g.UpdateStatus(op.ID, &OpStatus{Error: err, Processed: true, Message: "error: " + err.Error(), GalleryElementName: name})
+	}
+	g.announceOp(op.ID, name, false, true, false, false, err)
+	return err
 }

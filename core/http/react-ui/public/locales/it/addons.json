@@ -141,7 +141,8 @@
       "chat": "App di chat",
       "tools": "Strumenti",
       "models": "Modelli"
-    }
+    },
+    "adds": "Cosa aggiunge"
   },
   "catalog": {
     "allLibraries": "Tutte le librerie",
@@ -427,7 +428,7 @@
     "updateTo": "Aggiornamento {{version}}",
     "needsSetup": "Da configurare"
   },
-  "supporting": "Software che installi per dare a LocalAI nuove pagine e strumenti per le chat. Ognuno gira per conto suo e chiede solo ciò che dichiara.",
+  "supporting": "Software che dà a LocalAI nuove pagine e strumenti per le chat.",
   "tabs": {
     "apps": "Installati",
     "browse": "Trova componenti",
@@ -731,7 +732,10 @@
     "checkAgain": "Controlla ora",
     "open": "Apri Aggiornamenti",
     "cancelledNote": "L’aggiornamento di {{name}} è stato annullato. La versione {{version}} continua a funzionare.",
-    "cancelling": "Annullamento…"
+    "cancelling": "Annullamento…",
+    "openCount_one": "Apri Aggiornamenti, {{count}} disponibile",
+    "openCount_other": "Apri Aggiornamenti, {{count}} disponibili",
+    "checkNowShort": "Controlla ora"
   },
   "install": {
     "stepsLabel": "Install steps",
@@ -837,7 +841,13 @@
     "title_one": "{{count}} componente aggiuntivo da configurare",
     "title_other": "{{count}} componenti aggiuntivi da configurare",
     "connectionBody_one": "ha {{count}} connessione che non può ancora rispondere. {{reason}}",
-    "connectionBody_other": "ha {{count}} connessioni che non possono ancora rispondere. {{reason}}"
+    "connectionBody_other": "ha {{count}} connessioni che non possono ancora rispondere. {{reason}}",
+    "count_one": "{{count}} richiede la tua attenzione",
+    "count_other": "{{count}} richiedono la tua attenzione",
+    "reviewAll": "Controlla tutto",
+    "hide": "Nascondi elenco",
+    "sumFailed": "{{name}} non si è avviato",
+    "sumSetup": "{{name}} va configurato"
   },
   "meta": {
     "builtin": "Integrato",
@@ -871,7 +881,7 @@
       "body": "Questo componente chiede di impostare nome utente e password per questi registri:",
       "title": "Password dei registri"
     },
-    "addonsTitle": "Add-on",
+    "addonsTitle": "Consentito",
     "approve": {
       "action": "Approva e aggiorna",
       "body": "La versione {{current}} di {{name}} continua a funzionare. Se approvi, la nuova versione può eseguire queste azioni. Le nuove sono segnate.",
@@ -915,7 +925,11 @@
       "turnOff": "Spegni",
       "turnOn": "Accendi",
       "typeLabel": "Per confermare, scrivi: {{phrase}}",
-      "withOptional": "Le operazioni facoltative sono incluse."
+      "withOptional": "Le operazioni facoltative sono incluse.",
+      "stateOn": "Attivo",
+      "stateOff": "Spento",
+      "revokeConfirmTitle": "Revocare tutte le concessioni generali?",
+      "revokeConfirmBody": "{{names}} perdono l'accesso dato dall'interruttore generale. Le concessioni date da te e quelle del deployment restano. Un add-on che perde un accesso di cui ha bisogno si ferma."
     },
     "requiredNotAllowed": "Manca il permesso necessario per queste operazioni: {{ops}}.",
     "existingGrants": "Questa installazione usa solo i permessi esistenti. Non concede nuovi accessi all’host.",
@@ -950,9 +964,10 @@
       "removed": "Regola rimossa.",
       "target": "Vale per",
       "title": "Non consentire mai",
-      "willStop": "si fermerà, ne ha bisogno"
+      "willStop": "si fermerà, ne ha bisogno",
+      "addTitle": "Aggiungi una regola"
     },
-    "emptyBody": "Gli add-on che chiedono accesso all'host compaiono qui dopo l'installazione.",
+    "emptyBody": "Questa scheda mostra cosa può fare ogni add-on su questo server. Quando installi un add-on che chiede accesso all'host, compare qui con un interruttore per ogni azione. Gli aggiornamenti che chiedono di più aspettano qui la tua decisione.",
     "emptyTitle": "Nessun add-on installato",
     "errors": {
       "approval_required": "Questo add-on richiede accesso all'host. Approvalo nella finestra di installazione nel browser.",
@@ -1040,7 +1055,15 @@
       "queuedBody": "È in coda e va avanti in background.",
       "cancellingTitle": "Annullamento dell'aggiornamento di {{name}}",
       "failedTitle": "L'aggiornamento di {{name}} alla {{version}} non è riuscito",
-      "reviewAgain": "Controlla di nuovo"
+      "reviewAgain": "Controlla di nuovo",
+      "adds": "Nuovo accesso richiesto:"
+    },
+    "nothingAllowed": "Nulla di consentito per ora",
+    "allowedCount": "{{allowed}} di {{total}} consentiti",
+    "sections": {
+      "waiting": "In attesa di te",
+      "waitingHint": "Questi aggiornamenti chiedono più accesso della versione che usi. Non cambia nulla finché non approvi.",
+      "allowedHint": "Cosa può fare ogni add-on su questo server. Spegni un interruttore per ritirare quell'accesso."
     }
   },
   "oauthClient": {
@@ -1212,7 +1235,8 @@
     "reviewBody": "Il pacchetto chiede più accesso all'host di quello che hai approvato. Controlla di nuovo l'elenco prima dell'installazione.",
     "refused": "{{name}} non è stato messo in coda. {{reason}}",
     "noAnswer": "Il server non ha risposto per questo componente aggiuntivo.",
-    "notInLibrary": "Questo componente aggiuntivo non è più nelle tue librerie."
+    "notInLibrary": "Questo componente aggiuntivo non è più nelle tue librerie.",
+    "remove": "Togli dalla coda"
   },
   "plugins": {
     "views": {
@@ -1748,7 +1772,13 @@
     "roleOptional": "Facoltativo",
     "chooseFor": "Scegli un agente per {{role}}",
     "chooseAgent": "Scegli un agente",
-    "changedElsewhere": "La tua configurazione è cambiata altrove mentre questa pagina era aperta. Non è stato salvato nulla. Controllala e salva di nuovo."
+    "changedElsewhere": "La tua configurazione è cambiata altrove mentre questa pagina era aperta. Non è stato salvato nulla. Controllala e salva di nuovo.",
+    "runsLimit": {
+      "set": "<b>Esecuzioni contemporanee:</b> {{count}}, impostato sull'agente.",
+      "none": "<b>Esecuzioni contemporanee:</b> nessun limite aggiuntivo. Il server ne consente {{count}}.",
+      "change": "Cambia sull'agente",
+      "add": "Imposta un limite sull'agente"
+    }
   },
   "rail": {
     "title": "Cosa può fare per te",
@@ -2014,5 +2044,49 @@
     "addonTold": "Il componente aggiuntivo viene informato che la configurazione è cambiata. Legge solo ciò che hai concesso.",
     "drawnByDone": "Disegnato da LocalAI.",
     "addAddonWidens": "{{name}} può già usare da solo le azioni dei componenti aggiuntivi. Con questo componente potrà usarne le azioni mentre nessuno guarda, quindi parte disattivato."
+  },
+  "view": {
+    "label": "Vista",
+    "list": "Elenco",
+    "table": "Tabella"
+  },
+  "table": {
+    "label": "Componenti aggiuntivi installati, in tabella",
+    "selectAll": "Seleziona tutti i componenti",
+    "selectNamed": "Seleziona {{name}}",
+    "openNamed": "Apri i dettagli di {{name}}",
+    "name": "Nome",
+    "state": "Stato",
+    "adds": "Aggiunge",
+    "version": "Versione",
+    "source": "Origine",
+    "actions": "Azioni",
+    "page": "Pagina"
+  },
+  "bulk": {
+    "label": "Azioni sui componenti selezionati",
+    "selected_one": "{{count}} selezionato",
+    "selected_other": "{{count}} selezionati",
+    "update": "Aggiorna ({{count}})",
+    "turnOn": "Attiva ({{count}})",
+    "turnOff": "Disattiva ({{count}})",
+    "remove": "Rimuovi ({{count}})",
+    "clear": "Deseleziona tutto",
+    "progress": "In corso: {{done}} di {{total}} completati",
+    "ended_one": "{{count}} componente completato",
+    "ended_other": "{{count}} componenti completati",
+    "endedFailed": "{{done}} completati, {{failed}} falliti. I falliti restano selezionati, con il motivo nella loro riga.",
+    "close": "Chiudi",
+    "failedRow": "Non riuscito",
+    "row": {
+      "queued": "In attesa",
+      "working": "In corso",
+      "done": "Fatto"
+    },
+    "removeTitle_one": "Rimuovere {{count}} componente?",
+    "removeTitle_other": "Rimuovere {{count}} componenti?",
+    "removeBody_one": "Viene disattivato e rimosso da questo server. I suoi dati restano, quindi reinstallandolo li ritrova. Non viene cancellato nulla.",
+    "removeBody_other": "Vengono disattivati e rimossi da questo server. I loro dati restano, quindi reinstallandone uno li ritrova. Non viene cancellato nulla.",
+    "removeConfirm": "Rimuovi {{count}}"
   }
 }
