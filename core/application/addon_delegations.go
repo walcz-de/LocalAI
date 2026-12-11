@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"path/filepath"
 	"strings"
 
@@ -12,6 +13,7 @@ import (
 	"github.com/mudler/LocalAI/core/services/addons/hostops"
 	"github.com/mudler/LocalAI/core/services/studio"
 	"github.com/mudler/LocalAI/core/services/studio/connectors"
+	"github.com/mudler/LocalAI/core/services/studio/files"
 	"github.com/mudler/LocalAI/core/services/studio/session"
 	"github.com/mudler/LocalAI/pkg/addons/contract"
 	"github.com/mudler/xlog"
@@ -107,14 +109,14 @@ func (c addonConversations) Place(ctx context.Context, owner, chatID string) (ho
 	return out, nil
 }
 
-func (c addonConversations) Post(ctx context.Context, owner string, in hostops.ConversationMessage) (bool, error) {
+func (c addonConversations) Post(ctx context.Context, owner string, in hostops.ConversationMessage) (bool, []contract.MessageFileResult, error) {
 	svc, err := (addonAgentRunner{a: c.a}).svc()
 	if err != nil {
-		return false, err
+		return false, nil, err
 	}
 	store, err := c.a.AddonDelegationsStore()
 	if err != nil {
-		return false, err
+		return false, nil, err
 	}
 	// The place the operation checked; the service reads it again under the
 	// claim of the chat and refuses when it moved.
@@ -124,8 +126,8 @@ func (c addonConversations) Post(ctx context.Context, owner string, in hostops.C
 		ab.Binding.ID = b.ID
 		place.Binding = &ab
 	}
-	queued, err := svc.PostAddonConversation(ctx, owner, studio.AddonPost{Place: place, AddonID: in.AddonID, Notification: in.Notification,
-		Text: in.Text, Actions: in.Actions, Code: in.Code, OnFail: func() {
+	queued, outcomes, err := svc.PostAddonConversation(ctx, owner, studio.AddonPost{Place: place, AddonID: in.AddonID, Notification: in.Notification,
+		Text: in.Text, Actions: in.Actions, Code: in.Code, Files: in.Files, OnFail: func() {
 			if len(in.Actions) == 0 {
 				return
 			}
@@ -134,18 +136,22 @@ func (c addonConversations) Post(ctx context.Context, owner string, in hostops.C
 			}
 		}})
 	switch {
+	case errors.Is(err, studio.ErrAddonSentNotKept):
+		// First: the error holds the cause too, and the copies must stay.
+		xlog.Warn("An add-on message went to its connection but is not in the conversation", "error", err)
+		return false, nil, hostops.UnknownOutcome("the message went to the connection but is not in the conversation; check it before you try again")
 	case errors.Is(err, studio.ErrAddonBusy):
-		return false, hostops.Refusal("the assistant is answering in the conversation; try again later")
+		return false, nil, hostops.Refusal("the assistant is answering in the conversation; try again later")
 	case errors.Is(err, studio.ErrAddonPlaceChanged):
-		return false, hostops.Refusal("the conversation changed; try again later")
+		return false, nil, hostops.Refusal("the conversation changed; try again later")
 	case errors.Is(err, studio.ErrBindingOff):
-		return false, hostops.Refusal("the connection of the conversation is turned off")
+		return false, nil, hostops.Refusal("the connection of the conversation is turned off")
 	case errors.Is(err, studio.ErrOutboxFull):
-		return false, hostops.Refusal("too many messages wait for the connection of the conversation")
+		return false, nil, hostops.Refusal("too many messages wait for the connection of the conversation")
 	case errors.Is(err, session.ErrNotFound):
-		return false, hostops.ErrNotFound
+		return false, nil, hostops.ErrNotFound
 	}
-	return queued, err
+	return queued, outcomes, err
 }
 
 // addonRunPolicy reads what the owner delegated for the runs of one agent,
@@ -331,10 +337,21 @@ func (a *Application) RegisterAddonDelegated() error {
 			return addonFeatureCheck(a.authDB)(owner, feature)
 		},
 		Binding: a.delegatedBinding,
-		Post: func(ctx context.Context, p hostops.NotifyPost) (bool, error) {
+		DataDir: a.addonDataDir,
+		// The files service starts after the broker: it is looked up at each
+		// call.
+		Stage: func(ctx context.Context, r io.Reader, max int64) (string, int64, error) {
+			key, size, err := a.StudioFiles().StageFile(ctx, r, max)
+			if errors.Is(err, files.ErrUnavailable) {
+				return "", 0, hostops.ErrNoFileStore
+			}
+			return key, size, err
+		},
+		Discard: func(ctx context.Context, key string) error { return a.StudioFiles().DeleteStaged(ctx, key) },
+		Post: func(ctx context.Context, p hostops.NotifyPost) (bool, []contract.MessageFileResult, error) {
 			c := a.studioConnectors
 			if c == nil {
-				return false, hostops.Refusal("connectors are off on this server")
+				return false, nil, hostops.Refusal("connectors are off on this server")
 			}
 			onFail := func() {
 				if len(p.Actions) == 0 {
@@ -346,14 +363,14 @@ func (a *Application) RegisterAddonDelegated() error {
 					xlog.Warn("Could not remove the actions of an add-on message that was not sent", "error", err)
 				}
 			}
-			queued, err := c.PostAddonMessage(ctx, p.Binding.ID, p.Text, p.Actions, p.Code, onFail)
+			queued, outcomes, err := c.PostAddonMessage(ctx, p.Binding.ID, p.Text, p.Actions, p.Code, p.Files, onFail)
 			switch {
 			case errors.Is(err, studio.ErrBindingOff):
-				return false, hostops.Refusal("the chosen connection is turned off")
+				return false, nil, hostops.Refusal("the chosen connection is turned off")
 			case errors.Is(err, studio.ErrOutboxFull):
-				return false, hostops.Refusal("too many messages wait for the chosen connection")
+				return false, nil, hostops.Refusal("too many messages wait for the chosen connection")
 			}
-			return queued, err
+			return queued, outcomes, err
 		},
 		Chat: func(ctx context.Context, owner string, body []byte) ([]byte, error) {
 			svc := a.studioService

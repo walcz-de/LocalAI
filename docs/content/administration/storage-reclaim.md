@@ -8,13 +8,13 @@ keywords = ["disk","storage","cleanup","reclaim","lru","models","outputs","reten
 
 By default LocalAI only adds to disk: models are installed, generated files are written, and distributed workers keep the files they receive. Storage reclaim sets limits on that growth. When a category passes a limit, LocalAI deletes the items that were used longest ago until the category is back under it.
 
-Storage reclaim is **off by default**. Nothing is deleted until you switch on a category.
+Storage reclaim is **off by default**, with one exception: a distributed worker reclaims the [staged copies of models](#staged-models-on-a-worker) when its disk has less than 10% free. Everywhere else nothing is deleted until you switch on a category.
 
 ## Categories
 
 | Category | What it holds | Last use of an item |
 |---|---|---|
-| `models` | Whole models: the weights, the projector files and the model YAML. They are deleted together | The last time the model served a request. A model that never served one counts from its install time |
+| `models` | Whole models: the weights, the projector files and the model YAML. They are deleted together. On a distributed worker: the copies of the models the frontend staged to it | The last time the model served a request. A model that never served one counts from its install time, or on a worker from the time it was staged |
 | `outputs` | Files that LocalAI generates: speech audio, images and video | The modification time of the file |
 | `staging` | Temporary files that a distributed worker receives for a request | The modification time of the file |
 
@@ -40,7 +40,86 @@ The worker's own sweep keeps running and removes output files older than 6 hours
 
 The worker applies the same check to its staging directories: if one of them is, contains, or lies inside the models path, or is the home directory or the file system root, the staging reclaim does not start and the worker logs an error.
 
-A worker has no Settings page and no `runtime_settings.json`. Give it the staging settings as flags or environment variables, as described in [Worker settings](#worker-settings). The worker reads them at start, so a change needs a restart.
+A worker has no `runtime_settings.json`. Give it the staging settings as flags or environment variables, as described in [Worker settings](#worker-settings), or [override them from the frontend](#control-a-worker-from-the-frontend) without a restart.
+
+### Staged models on a worker
+
+A distributed worker receives a copy of each model it loads and keeps it. The worker deletes the least recently used copies when its disk passes a limit. The model and its configuration stay on the frontend, and the next load of the model on that worker transfers the files again.
+
+This is **on by default**, with a `min_free` of `10%`, no size cap and no `ttl`. To keep every copy, start the worker with `--reclaim-models-enabled=false` or `LOCALAI_RECLAIM_MODELS_ENABLED=false`.
+
+The unit is one staged model with all the files the frontend sent for it. The last use is the last time a replica of the model on this worker was picked for a request, or the last time its files were staged, whichever is later. The worker asks the frontend once a minute and keeps the answer in `<models path>/../data/staged-models-<id>.json`, where `<id>` is derived from the models path, so it survives a restart. What it receives in between goes to a `.json.journal` file beside it, one line per file. A request served less than a minute before the model was unloaded can be missed.
+
+The worker never deletes:
+
+- a model with a backend process or a load on this worker, which covers a model that is loading, loaded or serving a request. A backend process that stays after an unload keeps its model protected until it stops
+- a model that is being transferred, or whose files were staged or asked about in the last 10 minutes
+- a pinned model, a warm failover target, or a model with a replica on this worker in the cluster database
+- a model that the frontend has no configuration for, and a file that the frontend does not have, because it cannot send them again
+- a model or a file that the cluster has no record of staging to this worker
+- a file that another staged model also uses
+- a file that the worker did not receive from a frontend: what a backend downloaded or created, the models of `--prefetch-models`, and the copies that were already on the disk before the worker started to record them
+- anything when the frontend does not answer
+
+The worker also makes room before a transfer that would break `max_size` or `min_free`. It does so for all the files of a model before the first one, so nothing is deleted for a model that cannot fit.
+
+**A disk that is already below the floor.** Because the reclaim is on by default, a worker whose disk has less than 10% free deletes its idle staged models after an upgrade, least recently used first, until 10% is free. Each deleted model is transferred again at its next load on that worker. When deleting every idle model would still not reach 10%, the background check deletes none, and a transfer deletes only what it needs to fit. Switch the reclaim off, or set a lower `min_free`, if a transfer is expensive for you.
+
+What happens when a limit cannot be met depends on who set it:
+
+- **A limit that you set** (`max_size`, or a `min_free` that you gave by flag or override): the worker deletes nothing and refuses the transfer with a storage limit error.
+- **The default floor of 10%**: it never refuses a transfer. The worker frees what the transfer itself needs when it can, then lets the transfer proceed and logs a warning. A load that works without reclaim keeps working, also on a disk that is already below the floor.
+
+**Shared models directory.** A worker that deletes from a directory that others read could remove files in use, so it deletes nothing in these cases, and logs `Storage reclaim of staged models is not available`. The API gives the reason:
+
+| Reason | When |
+|---|---|
+| `shared_directory` | The frontend runs with `LOCALAI_DISTRIBUTED_SHARED_MODELS=true`, or it finds a probe file of the worker below its models directory, or another worker announced itself in the directory with a `.localai-worker-<id>.keep` file in the last 10 minutes |
+| `older_workers` | Another backend node of an older version is registered. It writes no `.keep` file, so a directory it shares would go unnoticed. A node also counts as older when its heartbeats arrive but have not confirmed its version for 2 minutes, which happens when an older frontend takes them |
+| `unverified` | A probe file could not be written, the directory could not be listed, or the models directory of the frontend is too large to look through (20000 directories) |
+
+The age of a `.keep` file is compared with the age of the file the worker just wrote itself, so the clocks of the hosts do not matter.
+
+**Rolling upgrades.** While any other backend node still runs an older version, the upgraded workers delete nothing. They start when the last one is upgraded or removed. A node that is offline stops counting after 24 hours, and pending and agent nodes do not count. An older frontend does not answer the workers, so they delete nothing either.
+
+The frontend that answers can only look at its own disk. With several frontends that do not share one models directory, do not point a worker at the directory of one of them.
+
+**Two clusters on one directory** are not safe while one of them runs an older version. A cluster knows only its own nodes, and a worker of an older version writes no `.keep` file, so the upgraded worker of the other cluster does not detect it and can delete files that the older one uses. Give each cluster its own models directory, or switch the reclaim off (`--reclaim-models-enabled=false`) until both are upgraded.
+
+### Control a worker from the frontend
+
+In distributed mode an administrator can change, for one worker, whether the `models` and `staging` categories are enabled and their `max_size`, `min_free` and `ttl`. The change needs no restart. An override beats the flags of the worker, and clearing it returns to the flags.
+
+The override is stored with the node in the cluster database, so every frontend shows the same one and it survives restarts. The worker gets it at once when the frontend can reach it, and otherwise within a minute of its return. The worker also keeps the last override on its disk and applies it at start, before any frontend answers. If that file cannot be read, the worker deletes nothing until the frontend sends the override again. A worker that restarts or shuts down keeps its node and its override. Removing a node in the frontend removes its override: when the worker registers again it is a new node that starts with its flags, so an override that switched the reclaim off is gone. Set it again, or use the flag of the worker for a setting that must always hold.
+
+| Route | Does |
+|---|---|
+| `GET /api/nodes/{id}/reclaim` | The settings in force and the source of each (`default`, `flag`, `override`), availability, disk usage, staged models with size, last use and why each is kept, and recent deletions |
+| `PUT /api/nodes/{id}/reclaim/settings` | Changes the override. The fields in the body are merged into it |
+| `DELETE /api/nodes/{id}/reclaim/settings` | Clears the override. `?category=models` or `staging` clears one |
+| `POST /api/nodes/{id}/reclaim/run` | Previews or runs a reclaim of one category. `dry_run` defaults to `true` |
+
+```bash
+# Keep the staged models of this worker under 200 GB.
+curl -X PUT -H "Authorization: Bearer $KEY" -H "Content-Type: application/json" \
+  -d '{"models": {"max_size": "200GB"}}' http://localhost:8080/api/nodes/$NODE/reclaim/settings
+
+# What would be deleted? Nothing is deleted.
+curl -X POST -H "Authorization: Bearer $KEY" -H "Content-Type: application/json" \
+  -d '{"category": "models"}' http://localhost:8080/api/nodes/$NODE/reclaim/run
+```
+
+A `PUT` changes only the fields in its body:
+
+- A field with a value sets the override of that field.
+- A field or a category that you leave out keeps what it had. `{"models": {"max_size": "200GB"}}` does not touch an `enabled` of `false` that you set before.
+- A field set to `null` removes its override, so the flag of the worker applies again: `{"models": {"max_size": null}}`.
+- An unknown field, a category with no field (`{"models": {}}`) and an empty body answer `400` and change nothing.
+- To clear a whole category, or the whole override, use `DELETE`.
+
+An empty `max_size` is no cap, an empty `min_free` or `ttl` is the default of the category, and `0` switches a floor or a `ttl` off.
+
+A worker of an older version answers `200` with `"supported": false` and `"reason": "older_worker"`, and a worker that cannot be reached with `"reachable": false`. A real run answers `409` with `storage_reclaim_disabled` for a category that is off, `409` with `storage_reclaim_blocked` when the worker may not delete now (the message names the reason, such as `shared_directory`), and `507` when the limits cannot be met. A dry run answers `200` and gives the reason in `reason`. The routes are for administrators. The LocalAI Assistant has the same operations as the `node_storage_status`, `set_node_storage_limits` and `reclaim_node_storage` tools.
 
 ## Limits
 
@@ -104,7 +183,7 @@ local-ai run
 
 ### Worker settings
 
-`local-ai worker` takes the settings of the `staging` category and the check interval. The names are the same as on the frontend, and the limits mean the same as in [Limits](#limits).
+`local-ai worker` takes the settings of the `staging` and `models` categories and the check interval. The names are the same as on the frontend, and the limits mean the same as in [Limits](#limits).
 
 | Flag | Environment variable | Default |
 |---|---|---|
@@ -114,6 +193,11 @@ local-ai run
 | `--reclaim-staging-min-free` | `LOCALAI_RECLAIM_STAGING_MIN_FREE` | none |
 | `--reclaim-staging-ttl` | `LOCALAI_RECLAIM_STAGING_TTL` | `6h` |
 | `--reclaim-staging-policy` | `LOCALAI_RECLAIM_STAGING_POLICY` | `lru` |
+| `--reclaim-models-enabled` | `LOCALAI_RECLAIM_MODELS_ENABLED` | `true` |
+| `--reclaim-models-max-size` | `LOCALAI_RECLAIM_MODELS_MAX_SIZE` | none |
+| `--reclaim-models-min-free` | `LOCALAI_RECLAIM_MODELS_MIN_FREE` | `10%` |
+| `--reclaim-models-ttl` | `LOCALAI_RECLAIM_MODELS_TTL` | none |
+| `--reclaim-models-policy` | `LOCALAI_RECLAIM_MODELS_POLICY` | `lru` |
 
 A bad value stops the worker at start with a message that names the setting. Example: keep staged output files under 10 GB and remove those older than one hour.
 
@@ -122,7 +206,25 @@ local-ai worker --register-to http://frontend:8080 \
   --reclaim-staging-enabled --reclaim-staging-max-size=10GB --reclaim-staging-ttl=1h
 ```
 
-The worker does not delete anything until `--reclaim-staging-enabled` is set. The `models` and `outputs` flags do not exist on the worker: it does not generate files, and it never deletes its models.
+By default the worker reclaims staged models and not staged output files (apart from the sweep of stale ones). The `outputs` flags do not exist on the worker: it does not generate files. For its models see [Staged models on a worker](#staged-models-on-a-worker).
+
+```bash
+# Also keep the staged models under 200 GB.
+local-ai worker --register-to http://frontend:8080 --reclaim-models-max-size=200GB
+
+# Keep every staged model.
+local-ai worker --register-to http://frontend:8080 --reclaim-models-enabled=false
+```
+
+## In the web UI
+
+Open **Administration**, **Settings**, **Storage**. For models and for generated files the page shows the space used, the number of items, the free space of the disk and, when something was deleted, the last deletions. Change the limits there and press **Apply**. A value that the server refuses is shown next to its field.
+
+**Preview** shows the dry run: what would be deleted, in order, and what is protected. Nothing is deleted. **Reclaim now** opens the same dialog, and only its **Delete** button deletes. Both use the limits that are already applied, not the changes you have not applied yet.
+
+The page counts 1 GB as 1024 MB. When you type a size such as `300GB` (powers of 1000), the page shows under the field what it reads as.
+
+The page does not offer the `staging` settings, which only a worker enforces, or the policy, which has one value. In distributed mode it shows the `models` category as not available, and shows the flags that set the limits of a worker. It cannot change a worker: to override the limits of one worker without a restart, use the [admin API or the LocalAI Assistant](#control-a-worker-from-the-frontend). There is no page for that yet.
 
 ## When a model is installed
 
@@ -150,7 +252,7 @@ A model is protected, and never deleted, when it is loaded or loading, when it i
 
 LocalAI checks this again right before it deletes each model, because a plan can be seconds old. A model that came into use since the plan was made is skipped. A skipped model is not an error and its size does not count as freed. A manual run lists it under `skipped`.
 
-In distributed mode the `models` category is not available: deleting a model there also removes it from the workers, and a full disk on one frontend must not do that. The setting is ignored and a warning is logged at start that says so. No model is deleted by reclaim, however full the disk is. Use the `outputs` category and the limits of the workers to keep the disks in bounds, and delete models on the Models page.
+In distributed mode the `models` category of the frontend is not available: deleting a model there also removes it from the workers, and a full disk on one frontend must not do that. The setting is ignored and a warning is logged at start that says so. No model is deleted by reclaim, however full the disk is. Use the `outputs` category and the limits of the workers (see [Staged models on a worker](#staged-models-on-a-worker)) to keep the disks in bounds, and delete models on the Models page.
 
 ## Reading the state and running a reclaim by hand
 
@@ -202,7 +304,7 @@ The LocalAI Assistant has the same view and the same run as the `storage_status`
 
 ## Several frontends and workers
 
-Storage reclaim acts on the disk of the machine it runs on, so each instance keeps its own settings and applies them to its own disk. It keeps no state that other frontends must share: each check reads the disk again. In distributed mode, set the `staging` limits on the workers, whose disks hold the staged files (with the worker flags above), and the `outputs` limits on each frontend. The `models` category is not available in distributed mode, as said above.
+Storage reclaim acts on the disk of the machine it runs on, so each instance keeps its own settings and applies them to its own disk. Each check reads the disk again. What the frontends share about the workers is in the cluster database: the files staged to each node, the version of each node, and the override of each node. In distributed mode, set the `staging` and `models` limits on the workers, whose disks hold the staged files (with the worker flags above), and the `outputs` limits on each frontend. The `models` category of the frontend is not available in distributed mode, as said above. The `/api/storage` routes show the frontend only. For a worker use [the routes of its node](#control-a-worker-from-the-frontend); its log also names each deletion with the model, the size, the last use and the reason.
 
 ## What is not covered
 
@@ -212,6 +314,6 @@ Read this before you switch a category on. These are the limits of storage recla
 - **Several frontends on one models directory.** Outside distributed mode, two frontends that share one models directory each decide alone. One frontend can delete a model that the other frontend has loaded or pins, because it sees only its own loaded and pinned models. Do not switch on the `models` category in that setup.
 - **A library with no usage history.** LocalAI records the last use of a model when it serves a request. The first time you switch `models` on, a library that has no such record counts each model from its install time (the modification time of its YAML). A model that you use every day but that was installed long ago can then be the first to go. Pin the models you must keep, or let the library build up a history before you set a tight limit.
 - **Upgrades and artifact installs.** Only the install of a gallery model checks the space before it downloads. A model upgrade, and a model that is installed through an artifact such as a Hugging Face repository, are not checked before the download. The background check frees the space afterwards.
-- **Staging on the frontend.** The frontend accepts the `reclaim_staging_*` settings and shows the category, but it has nothing to delete there: only a worker has the files, and only a worker enforces `staging`. Set the staging limits on the workers.
+- **Staging on the frontend.** The frontend accepts the `reclaim_staging_*` settings, but it has nothing to delete there: only a worker has the files, and only a worker enforces `staging`. `GET /api/storage` on a frontend lists `staging` with `available` set to `false`, a reclaim request for it answers `404`, and the web UI does not show the settings. Set the staging limits on the workers.
 - **Files that a request is still using.** Only the grace period of 10 minutes and the `ttl` protect a generated or staged file. LocalAI does not know which files a running request will still read or write.
 - **Shared files are matched by path.** A file counts as used by another model when that model's YAML names the same path. A model that names a directory does not protect the files inside it.

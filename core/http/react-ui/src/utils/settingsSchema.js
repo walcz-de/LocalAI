@@ -25,10 +25,11 @@
 
 export const GROUPS = [
   { id: 'memory', label: 'Models in memory', hint: 'When models stop, what gets evicted, GPU budget', icon: 'memory' },
+  { id: 'storage', label: 'Storage', hint: 'What is on disk, and what is deleted when a limit is passed', icon: 'hard-drive', i18n: 'storage.group' },
   { id: 'speed', label: 'Speed and defaults', hint: 'Threads, context window, downloads', icon: 'gauge' },
   { id: 'backends', label: 'Backends and galleries', hint: 'Updates, gallery sources, start-up loading', icon: 'boxes' },
   { id: 'access', label: 'Access and security', hint: 'Cross-origin rules, CSRF, legacy API keys', icon: 'shield' },
-  { id: 'debug', label: 'Debugging and traces', hint: 'Verbose logs, request traces, backend output', icon: 'bug' },
+  { id: 'debug', label: 'Debugging and traces', hint: 'Verbose logs, request traces, backend output, worker history', icon: 'bug' },
   { id: 'agents', label: 'Chats and collections', hint: 'Chat media models, collections, stored responses', icon: 'robot' },
   { id: 'tools', label: 'Tools', hint: 'Built-in chat tools, commands on this machine, add-ons that replace them', icon: 'wrench' },
   { id: 'swarm', label: 'Swarm and sharing', hint: 'Scheduling checks of distributed mode', icon: 'network' },
@@ -142,6 +143,41 @@ export const FIELDS = [
     desc: 'Under this free disk the cache turns off until the free space is above the low mark again. 0 is automatic: 5% of the disk.',
     placeholder: '0', default: 0, min: 0, ...PROMPT_CACHE_LIVE },
 
+  // ---- Storage --------------------------------------------------------------
+  // Storage reclaim (core/config/reclaim.go, docs/content/administration/
+  // storage-reclaim.md). The words are translated: `i18n` names the entry
+  // under admin:storage.fields, and label and desc are the English of it.
+  // `check` names the rule of utils/storageReclaim.js. The staging settings
+  // and the policy are not here: a frontend has no staged files to delete,
+  // and lru is the only policy.
+  { key: 'reclaim_models_enabled', group: 'storage', category: 'models', kind: 'bool', i18n: 'modelsEnabled', label: 'Delete unused models',
+    desc: 'Delete the least recently used models when a limit is passed. Loaded, pinned and downloading models are never deleted.',
+    default: false, apply: 'live' },
+  { key: 'reclaim_models_max_size', group: 'storage', category: 'models', kind: 'text', mono: true, check: 'size', i18n: 'modelsMaxSize', placeholderKey: 'noLimit', label: 'Maximum model size',
+    desc: 'The most space models may use, such as 200GB or 500GiB. Empty means no limit.',
+    default: '', apply: 'live', needs: 'reclaim_models_enabled' },
+  { key: 'reclaim_models_min_free', group: 'storage', category: 'models', kind: 'text', mono: true, check: 'minFree', i18n: 'modelsMinFree', label: 'Free space to keep for models',
+    desc: 'Free space to keep on the models disk: a percentage or an amount. Empty is the default, 10%. 0 switches it off.',
+    placeholder: '10%', default: '10%', emptyIsDefault: true, apply: 'live', needs: 'reclaim_models_enabled' },
+  { key: 'reclaim_models_ttl', group: 'storage', category: 'models', kind: 'text', mono: true, check: 'ttl', i18n: 'modelsTtl', placeholderKey: 'never', label: 'Delete models unused for',
+    desc: 'Such as 30d. Empty means models never expire. The shortest value is 1h.',
+    default: '', apply: 'live', needs: 'reclaim_models_enabled' },
+  { key: 'reclaim_outputs_enabled', group: 'storage', category: 'outputs', kind: 'bool', i18n: 'outputsEnabled', label: 'Delete old generated files',
+    desc: 'Speech audio, images, video and 3D files. A deleted file is gone: its URL returns 404. Files changed in the last 10 minutes are kept.',
+    default: false, apply: 'live' },
+  { key: 'reclaim_outputs_ttl', group: 'storage', category: 'outputs', kind: 'text', mono: true, check: 'ttl', i18n: 'outputsTtl', label: 'Delete generated files after',
+    desc: 'Set it longer than your longest generation. Empty is the default, 7d. 0 switches it off, and the shortest value is 1h.',
+    placeholder: '7d', default: '7d', emptyIsDefault: true, apply: 'live', needs: 'reclaim_outputs_enabled' },
+  { key: 'reclaim_outputs_max_size', group: 'storage', category: 'outputs', kind: 'text', mono: true, check: 'size', i18n: 'outputsMaxSize', placeholderKey: 'noLimit', label: 'Maximum size of generated files',
+    desc: 'Empty means no limit. All users share this space.',
+    default: '', apply: 'live', needs: 'reclaim_outputs_enabled' },
+  { key: 'reclaim_outputs_min_free', group: 'storage', category: 'outputs', kind: 'text', mono: true, check: 'minFree', i18n: 'outputsMinFree', placeholderKey: 'noFloor', label: 'Free space to keep for generated files',
+    desc: 'A percentage or an amount. Empty means no floor.',
+    default: '', apply: 'live', needs: 'reclaim_outputs_enabled' },
+  { key: 'reclaim_interval', group: 'storage', kind: 'duration', check: 'interval', i18n: 'interval', label: 'Check storage limits every',
+    desc: 'How often the limits are checked. At least 10s.',
+    placeholder: '10m', default: '10m', apply: 'live' },
+
   // ---- Speed and defaults --------------------------------------------------
   { key: 'threads', group: 'speed', was: 'performance', kind: 'int', label: 'Default threads',
     desc: 'CPU threads for inference. 0 means auto-detect.', placeholder: '0', min: 0 },
@@ -149,19 +185,19 @@ export const FIELDS = [
     desc: 'Context window size for models that do not set their own. Leave it empty for automatic: LocalAI picks the window from the model and the memory of this machine.', placeholder: 'Automatic', min: 0 },
   { key: 'artifact_download_concurrency', group: 'speed', was: 'performance', kind: 'int', label: 'Artifact Download Concurrency',
     desc: 'Maximum artifact files downloaded at once. 1 downloads one after the other.', default: 1, min: 1 },
-  { key: 'max_concurrent_backend_operations', group: 'backends', was: 'backends', kind: 'int', label: 'Concurrent backend operations',
-    desc: 'How many backend installs, upgrades and deletes run at once. The default is 2; 1 runs them one after the other. Operations on the same backend never overlap.', default: 2, min: 1 },
-  { key: 'max_concurrent_model_operations', group: 'backends', was: 'backends', kind: 'int', label: 'Concurrent model operations',
-    desc: 'How many model installs, upgrades and deletes run at once. The default is 2; 1 runs them one after the other. Operations on the same model never overlap.', default: 2, min: 1 },
   { key: 'f16', group: 'speed', was: 'performance', kind: 'bool', label: 'F16 precision',
     desc: 'Use 16-bit floating point for reduced memory use.', default: false },
 
   // ---- Backends and galleries ----------------------------------------------
+  { key: 'max_concurrent_backend_operations', group: 'backends', was: 'backends', kind: 'int', label: 'Concurrent backend operations',
+    desc: 'How many backend installs, upgrades and deletes run at once. The default is 2; 1 runs them one after the other. Operations on the same backend never overlap.', default: 2, min: 1 },
+  { key: 'max_concurrent_model_operations', group: 'backends', was: 'backends', kind: 'int', label: 'Concurrent model operations',
+    desc: 'How many model installs, upgrades and deletes run at once. The default is 2; 1 runs them one after the other. Operations on the same model never overlap.', default: 2, min: 1 },
   { key: 'official_libraries', group: 'backends', was: 'backends', kind: 'bool', label: 'Use official libraries',
     desc: 'Read the default library sources of add-ons, backends and models. Off hides them from search and from the model and backend lists; they stay on the Libraries tab, shown as off, and come back when this is on. Libraries you added are not affected.', default: true },
   { key: 'auto_upgrade_backends', group: 'backends', was: 'backends', kind: 'bool', label: 'Update backends automatically',
     desc: 'Update backends when a new version is found.', default: false },
-  { key: 'auto_upgrade_addons', group: 'backends', was: 'backends', kind: 'bool', label: 'Update add-ons automatically',
+  { key: 'auto_upgrade_addons', group: 'addons', was: 'backends', kind: 'bool', label: 'Update add-ons automatically',
     desc: 'Update installed add-ons when their library lists a newer version. Each update runs the same checks as an update you start by hand, including the backup.', default: false },
   { key: 'prefer_development_backends', group: 'backends', was: 'backends', kind: 'bool', label: 'Prefer development backends',
     desc: 'Show development backend versions first in the backends gallery.', default: false },
@@ -205,6 +241,12 @@ export const FIELDS = [
   // ---- Debugging and traces ------------------------------------------------
   { key: 'debug', group: 'debug', was: 'performance', kind: 'bool', label: 'Verbose debug logging',
     desc: 'Write verbose debug logs.', default: false },
+  { key: 'worker_history_retention_days', group: 'debug', was: 'tracing', kind: 'int', label: 'Worker history kept',
+    desc: 'How many days the 5-minute history of the workers (or of this machine) is kept, 1 to 90. The charts show up to 7 days.',
+    default: 7, fallback: 7, emptyIsDefault: true, min: 1, max: 90, unit: 'days', apply: 'live' },
+  { key: 'worker_history_daily_retention_days', group: 'debug', was: 'tracing', kind: 'int', label: 'Daily history kept',
+    desc: 'How many days the daily history is kept, 1 to 90.',
+    default: 90, fallback: 90, emptyIsDefault: true, min: 1, max: 90, unit: 'days', apply: 'live' },
   { key: 'enable_tracing', group: 'debug', was: 'tracing', kind: 'bool', label: 'Record API traces',
     desc: 'Keep API requests, responses and backend operations for the Traces page.', default: false },
   { key: 'tracing_max_items', group: 'debug', was: 'tracing', kind: 'int', label: 'Traces kept',
@@ -630,7 +672,11 @@ export function isChanged(field, s) {
 
 // ---- Search ------------------------------------------------------------------
 
-export function groupOf(id) { return GROUPS.find(g => g.id === id) }
+// The Add-ons group is not in GROUPS: the Settings page draws it after them,
+// and it holds the add-on settings (auto_upgrade_addons) that used to sit in
+// "Backends and galleries".
+export const ADDONS_GROUP_INFO = { id: 'addons', label: 'Add-ons', hint: 'Updates and limits that apply to add-ons' }
+export function groupOf(id) { return GROUPS.find(g => g.id === id) || (id === ADDONS_GROUP_INFO.id ? ADDONS_GROUP_INFO : undefined) }
 
 // Fields matching every word of the query, by name, description, wire key, the
 // group, the old section name, and the current value of a short text.
@@ -682,15 +728,18 @@ export function layoutFields(fields) {
   return out
 }
 
-export function searchFields(query, settings) {
+// `localize` gives a translated field, so a search also finds a setting by the
+// words the person reads on screen.
+export function searchFields(query, settings, localize = f => f) {
   const words = String(query || '').toLowerCase().split(/\s+/).filter(Boolean)
   if (!words.length) return []
   return FIELDS.filter(field => {
     const wire = field.asset ? `asset ${field.asset}` : field.key
     const value = field.kind === 'text' || field.kind === 'duration' || field.kind === 'int'
       ? String(getValue(field, settings) ?? '') : ''
+    const shown = localize(field)
     const hay = [
-      field.label, field.desc, wire, wire.replace(/_/g, ' '),
+      field.label, field.desc, shown.label, shown.desc, shown.where, wire, wire.replace(/_/g, ' '),
       groupOf(field.group)?.label, OLD_SECTIONS[field.was], value,
     ].join(' ').toLowerCase()
     return words.every(w => hay.includes(w))

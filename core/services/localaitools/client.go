@@ -180,6 +180,15 @@ type LocalAIClient interface {
 	// category (models, outputs or staging).
 	StorageReclaim(ctx context.Context, category string, dryRun bool) (*StoragePlan, error)
 
+	// NodeStorageStatus reports the storage reclaim of one worker node.
+	NodeStorageStatus(ctx context.Context, nodeID string) (*NodeStorage, error)
+	// SetNodeStorageLimits sets or clears the storage reclaim override of a
+	// worker node.
+	SetNodeStorageLimits(ctx context.Context, req SetNodeStorageLimitsRequest) (*NodeStorage, error)
+	// ReclaimNodeStorage plans, and when dryRun is false runs, a reclaim of
+	// one category (models or staging) of a worker node.
+	ReclaimNodeStorage(ctx context.Context, nodeID, category string, dryRun bool) (*NodeStoragePlan, error)
+
 	// ---- Shared folders ----
 	// ListSharedFolders returns every shared folder with its members.
 	ListSharedFolders(ctx context.Context) ([]SharedFolder, error)
@@ -220,6 +229,10 @@ type LocalAIClient interface {
 	SetChatEgressCeiling(ctx context.Context, ceiling string) (*ChatEgress, error)
 
 	// ---- Usage / billing ----
+
+	// GetWorkerHistory returns the stored daily history of one worker, of the
+	// cluster, or of this machine.
+	GetWorkerHistory(ctx context.Context, q WorkerHistoryQuery) (*WorkerHistory, error)
 
 	// GetUsageStats returns aggregated token usage. In single-user
 	// no-auth mode this reports the synthetic local user's usage. The

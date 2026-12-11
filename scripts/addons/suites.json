@@ -1070,7 +1070,20 @@
           "a role without a title",
           "a purpose with markup in the title",
           "validates the purpose of a message and the role of a run",
-          "tells an add-on whether the host routes by purpose"
+          "tells an add-on whether the host routes by purpose",
+          "is a feature level of this host that no manifest field needs",
+          "writes the limit of an agent only when it has one",
+          "writes the place of a waiting run",
+          "takes up to ten files, and requests without files as before",
+          "eleven files",
+          "an empty from",
+          "a name with a slash",
+          "a name with a backslash",
+          "a name with a control character",
+          "a name that hides its extension",
+          "a name that is a parent",
+          "a name that is too long",
+          "tells whether the host takes files"
         ]
       },
       {
@@ -2141,7 +2154,12 @@
       "known source: sibling in same profile",
       "known source: new release by same principal",
       "retained data: replacement profile",
-      "retained data: same principal"
+      "retained data: same principal",
+      "passes the approval of an index review that lists every declared operation, one of them unavailable",
+      "blocks an unavailable required operation with a typed error before any blanket or grant",
+      "takes the unavailable operations from the verified manifest, which may declare more than the index listed",
+      "leaves an unavailable optional operation out of the blanket query",
+      "changes nothing when the deployment refuses nothing"
     ],
     "report": ".cache/addons/logs/lifecycle.json"
   },
@@ -2773,7 +2791,35 @@
           "does so only for the caller that asks for them, on the owner and through a frontend",
           "restores the level of the frontend's request in the owner call",
           "shares custom sandbox profiles between frontends through the owner",
-          "checks the signed named actor at the owner and commits only reviewed scope"
+          "checks the signed named actor at the owner and commits only reviewed scope",
+          "serves the resolved layer to a pinned peer in the wire shape",
+          "answers unchanged when known is the current version",
+          "answers present false when no layer is in force",
+          "answers 503 before the first sync, never present false",
+          "answers 503 for a layer file on disk until the journal synced",
+          "refuses a peer that is not pinned",
+          "is unavailable on an owner without a layer manager",
+          "carries no add-on ID, key or grant field",
+          "lists branding in the capabilities only with a layer manager",
+          "reads the answer the route gave, as the frontend parses it",
+          "answers unavailable for a 503",
+          "says not served for a 404",
+          "records no argument when the owner refuses the call",
+          "records no argument when the owner fails the call",
+          "records no argument when the reply is lost",
+          "lists an unavailable optional operation, offers it for no approval and lets the install go on",
+          "answers an empty list when the broker refuses nothing",
+          "blocks the preview for an unavailable required operation and refuses the submit with a typed error",
+          "never offers the blanket for a package with an unavailable required operation",
+          "keeps every declared operation in Reviewed, unavailable ones included",
+          "asks the broker again at the submit, not only at the preview",
+          "leaves an unavailable operation out of the blanket plan for the installed add-ons",
+          "skips an installed add-on whose required operation is unavailable, and writes no grant for it",
+          "refuses to add an unavailable operation with the typed error and grants nothing",
+          "still adds an available operation while another one is unavailable",
+          "lets an operation that is held and now unavailable stay, or go",
+          "is unchanged where the broker refuses nothing",
+          "stages the file of a page tool, and none of a read that used a credential"
         ]
       },
       {
@@ -3093,7 +3139,8 @@
           "a role on two agents",
           "a role on an add-on without roles",
           "too many connections",
-          "previews the tools of an agent after a suggested change, and refuses one the add-on does not suggest"
+          "previews the tools of an agent after a suggested change, and refuses one the add-on does not suggest",
+          "gives the file of a read that names no resource to its requester only"
         ]
       },
       {
@@ -4348,7 +4395,8 @@
           "a role on two agents",
           "a role on an add-on without roles",
           "too many connections",
-          "previews the tools of an agent after a suggested change, and refuses one the add-on does not suggest"
+          "previews the tools of an agent after a suggested change, and refuses one the add-on does not suggest",
+          "gives the file of a read that names no resource to its requester only"
         ]
       },
       {
@@ -4442,7 +4490,24 @@
           "fails the artifact with a fixed reason that says it was refused, not that the add-on is down",
           "answers a refused add-on like an unknown artifact, in status and download, on every call",
           "does not tell a refused user that a transfer is still running",
-          "does not cancel or describe a result of a refused add-on"
+          "does not cancel or describe a result of a refused add-on",
+          "gets a new artifact of the current generation, not the old one that is never served",
+          "ingests and downloads for its principal, with the add-on as the source",
+          "finishes a background transfer",
+          "answers another principal like an unknown identifier",
+          "refuses the download for a disabled add-on",
+          "refuses the download for a held add-on",
+          "refuses the download for a new generation",
+          "refuses the download for an account without the add-on",
+          "refuses the completion for a disabled add-on",
+          "refuses the completion for a held add-on",
+          "refuses the completion for a new generation",
+          "refuses the completion for an account without the add-on",
+          "reserves nothing for an account without the add-on or a held add-on",
+          "stops a running download when the person loses the add-on",
+          "keeps the sentinel source across a restart",
+          "returns the same artifact for the same operation and handle, and never one of another add-on",
+          "keeps no copy for a zero-retention request"
         ]
       },
       {
@@ -4767,7 +4832,35 @@
           "does so only for the caller that asks for them, on the owner and through a frontend",
           "restores the level of the frontend's request in the owner call",
           "shares custom sandbox profiles between frontends through the owner",
-          "checks the signed named actor at the owner and commits only reviewed scope"
+          "checks the signed named actor at the owner and commits only reviewed scope",
+          "serves the resolved layer to a pinned peer in the wire shape",
+          "answers unchanged when known is the current version",
+          "answers present false when no layer is in force",
+          "answers 503 before the first sync, never present false",
+          "answers 503 for a layer file on disk until the journal synced",
+          "refuses a peer that is not pinned",
+          "is unavailable on an owner without a layer manager",
+          "carries no add-on ID, key or grant field",
+          "lists branding in the capabilities only with a layer manager",
+          "reads the answer the route gave, as the frontend parses it",
+          "answers unavailable for a 503",
+          "says not served for a 404",
+          "records no argument when the owner refuses the call",
+          "records no argument when the owner fails the call",
+          "records no argument when the reply is lost",
+          "lists an unavailable optional operation, offers it for no approval and lets the install go on",
+          "answers an empty list when the broker refuses nothing",
+          "blocks the preview for an unavailable required operation and refuses the submit with a typed error",
+          "never offers the blanket for a package with an unavailable required operation",
+          "keeps every declared operation in Reviewed, unavailable ones included",
+          "asks the broker again at the submit, not only at the preview",
+          "leaves an unavailable operation out of the blanket plan for the installed add-ons",
+          "skips an installed add-on whose required operation is unavailable, and writes no grant for it",
+          "refuses to add an unavailable operation with the typed error and grants nothing",
+          "still adds an available operation while another one is unavailable",
+          "lets an operation that is held and now unavailable stay, or go",
+          "is unchanged where the broker refuses nothing",
+          "stages the file of a page tool, and none of a read that used a credential"
         ]
       },
       {
@@ -5087,7 +5180,8 @@
           "a role on two agents",
           "a role on an add-on without roles",
           "too many connections",
-          "previews the tools of an agent after a suggested change, and refuses one the add-on does not suggest"
+          "previews the tools of an agent after a suggested change, and refuses one the add-on does not suggest",
+          "gives the file of a read that names no resource to its requester only"
         ]
       }
     ]
@@ -5461,7 +5555,12 @@
           "library changed",
           "sealed receipt differs",
           "refuses publication when removal wins after install has staged verified bytes",
-          "does not run a queued publisher approval when the digest now stages without that publisher"
+          "does not run a queued publisher approval when the digest now stages without that publisher",
+          "passes the approval of an index review that lists every declared operation, one of them unavailable",
+          "blocks an unavailable required operation with a typed error before any blanket or grant",
+          "takes the unavailable operations from the verified manifest, which may declare more than the index listed",
+          "leaves an unavailable optional operation out of the blanket query",
+          "changes nothing when the deployment refuses nothing"
         ]
       },
       {
@@ -5950,7 +6049,8 @@
           "a role on two agents",
           "a role on an add-on without roles",
           "too many connections",
-          "previews the tools of an agent after a suggested change, and refuses one the add-on does not suggest"
+          "previews the tools of an agent after a suggested change, and refuses one the add-on does not suggest",
+          "gives the file of a read that names no resource to its requester only"
         ]
       }
     ]
@@ -8379,7 +8479,78 @@
       "tells the add-on the connections with their declared purposes, and the roles of its agents",
       "runs the agent that the person gave the role",
       "refuses a role the add-on does not declare, a role nobody fills, and a role with an agent ID",
-      "tells an outage of the runner from a deleted agent, in agent.run and delegation.get"
+      "tells an outage of the runner from a deleted agent, in agent.run and delegation.get",
+      "tells an add-on of level 28 that its run waits, and counts it against the hour only when it starts",
+      "does not tell an add-on without the level that runs wait",
+      "decides NodeBound explicitly for every System operation",
+      "refuses node-bound operations and runs the others",
+      "reports the refusal per operation",
+      "an absolute path",
+      "reads the copy of the spool, not a blob",
+      "names one content only",
+      "an absolute path of its own file",
+      "a parent reference",
+      "a parent reference inside the path",
+      "a link to a file outside",
+      "a link to its own file",
+      "a linked parent folder",
+      "a folder",
+      "a missing file",
+      "a missing folder",
+      "a file over 64 MiB",
+      "another add-on's file by its name",
+      "stages the data file and leaves it to the sender that takes it",
+      "cleans the default name of a file",
+      "takes a file of exactly the limit",
+      "deletes what it staged when no connection takes the message",
+      "makes a copy for each connection, and says sending when any takes a file",
+      "an older frontend",
+      "too many",
+      "an unknown state",
+      "without a store",
+      "with files off",
+      "fails the call when staging fails, and deletes the rest",
+      "refuses a file that is swapped for a link while it is opened",
+      "keeps no copy of a file of an incognito call",
+      "names the files in the inbox when no connection can take the message",
+      "names the files in a conversation without a connection",
+      "cuts a full text so that the line that names the files fits the limit",
+      "stages the files for the connection of a conversation",
+      "says unavailable for a frontend that gives no outcome",
+      "deletes the files when the post fails",
+      "keeps the files when the message may have been taken",
+      "refuses a bad file before the message goes",
+      "tells in delegation.get that messages take files",
+      "scoped, chat mount",
+      "scoped, home spelling",
+      "scoped, short home spelling",
+      "unscoped, home spelling",
+      "unscoped, short home spelling",
+      "copies a file that a tool published to the same chat",
+      "refuses every file outside the folder of the chat",
+      "refuses places that the access of the chat does reach",
+      "says what to do about a path outside the folder",
+      "keeps paths that only look like a way out inside the folder",
+      "refuses a folder inside the chat folder",
+      "answers not_found for a file the folder does not hold",
+      "does not translate the chat mount where the chat has none",
+      "refuses a call that no usable chat made",
+      "refuses an act call without a chat binding, whatever its resource names",
+      "a job lease",
+      "a paired client",
+      "a delivered event",
+      "refuses a chat folder that the host names as empty",
+      "keeps no copy for a zero-retention call",
+      "writes nothing outside the data directory",
+      "a read error",
+      "a source shorter than its size",
+      "checks the file that it opened, not only the path that was asked",
+      "is not covered by a grant of its own for workspace.export",
+      "granted",
+      "granted, no delegation",
+      "covered by workspace.export",
+      "not granted",
+      "not granted, no delegation"
     ],
     "report": ".cache/addons/logs/host-admission.json"
   },
@@ -8476,7 +8647,14 @@
       "gives a signed file's add-on a new operation only after an administrator approves it",
       "gives the backend after the signed file is approved and the key is typed in its setup page",
       "takes away its brand, its registry credential and its setup page when it is uninstalled",
-      "gives the backends that need a key from a signed file approved with all its operations and the key typed in its setup page"
+      "gives the backends that need a key from a signed file approved with all its operations and the key typed in its setup page",
+      "tells an administrator on each frontend that the setup page is pending, and an ordinary user nothing",
+      "completes the activation from the key typed through frontend A, and frontend B sees it done",
+      "shows the name and the logo of the add-on on both frontends after the activation",
+      "never grants a node-bound operation on this topology, and says so on every frontend",
+      "keeps the layer, the setup and the credential across a restart of the owner, and takes no second key",
+      "shows the bundled look when the frontends start with no owner, and the layer soon after the owner returns",
+      "takes away the layer, the credential and the setup state when the add-on is uninstalled"
     ],
     "report": ".cache/addons/logs/distribution-acceptance.json"
   },

@@ -58,6 +58,8 @@ export const API_CONFIG = {
 
     // Settings
     settings: '/api/settings',
+    storage: '/api/storage',
+    storageReclaim: '/api/storage/reclaim',
 
     // Disk prompt cache
     promptCache: '/api/prompt-cache',
@@ -234,6 +236,7 @@ export const API_CONFIG = {
     nodeLabelKey: (id, key) => `/api/nodes/${id}/labels/${key}`,
     nodeMaxReplicasPerModel: (id) => `/api/nodes/${id}/max-replicas-per-model`,
     nodeVramBudget: (id) => `/api/nodes/${id}/vram-budget`,
+    nodeWeight: (id) => `/api/nodes/${id}/weight`,
     nodeLimits: (id) => `/api/nodes/${id}/limits`,
     nodeSplitServer: (id) => `/api/nodes/${id}/split-server`,
     clusterSettings: '/api/cluster/settings',

@@ -16,7 +16,9 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/mudler/LocalAI/core/services/advisorylock"
+	"github.com/mudler/LocalAI/core/services/hosthistory"
 	"github.com/mudler/LocalAI/core/services/hosttelemetry"
+	"github.com/mudler/LocalAI/core/services/messaging"
 	"github.com/mudler/LocalAI/pkg/system"
 	"github.com/mudler/LocalAI/pkg/utils"
 	"github.com/mudler/LocalAI/pkg/vrambudget"
@@ -95,7 +97,21 @@ type BackendNode struct {
 	// what a 100%-full node reports, and the case this pair exists to catch.
 	TotalDisk     uint64 `gorm:"column:total_disk;default:0" json:"total_disk"`
 	AvailableDisk uint64 `gorm:"column:available_disk;default:0" json:"available_disk"`
-	GPUVendor     string `gorm:"column:gpu_vendor;size:32" json:"gpu_vendor"` // nvidia, amd, intel, vulkan, unknown
+	// ReclaimableDisk is what the storage reclaim of the worker could free by
+	// deleting staged models that nothing uses. 0 when the worker has the
+	// category off.
+	ReclaimableDisk uint64 `gorm:"column:reclaimable_disk;default:0" json:"reclaimable_disk,omitempty"`
+	GPUVendor       string `gorm:"column:gpu_vendor;size:32" json:"gpu_vendor"` // nvidia, amd, intel, vulkan, unknown
+	// ReclaimProtocol is workerctl.ReclaimProtocol of a worker that writes
+	// presence files and serves the reclaim verbs; 0 for an older one. Read it
+	// with reclaimProtocolOf: the claim expires.
+	ReclaimProtocol int `gorm:"column:reclaim_protocol;default:0" json:"reclaim_protocol,omitempty"`
+	// ReclaimProtocolAt is when a registration or a heartbeat last made the
+	// claim.
+	ReclaimProtocolAt *time.Time `gorm:"column:reclaim_protocol_at" json:"-"`
+	// ReclaimOverride is the storage reclaim override of an admin, as JSON.
+	// A registration keeps it.
+	ReclaimOverride string `gorm:"column:reclaim_override;type:text" json:"-"`
 	// GPUComputeCapability is the worker GPU's compute capability as
 	// "major.minor" (e.g. "12.1" for GB10 / DGX Spark). Reported by the worker
 	// on registration; used by the router to pick per-arch options (e.g. a
@@ -113,6 +129,17 @@ type BackendNode struct {
 	// (node, model)" assumption; set higher (via worker --max-replicas-per-model)
 	// to allow stacking replicas on a fat node.
 	MaxReplicasPerModel int `gorm:"column:max_replicas_per_model;default:1" json:"max_replicas_per_model"`
+	// Weight is the operator-set relative weight of this node (worker
+	// LOCALAI_NODE_WEIGHT, default 100). It is the node priority: a heavier node
+	// is preferred on a cold pick and carries proportionally more in-flight work
+	// (in_flight/weight is minimised). A strong prefix-cache hit still wins over
+	// it, and equal weights reproduce the plain least-in-flight order. Unrelated
+	// to the carrier weight of carrier_rank.go. Always >= 1.
+	Weight int `gorm:"column:weight;default:100" json:"node_weight"`
+	// WeightManuallySet marks Weight as an admin override set from the UI or
+	// API, which a worker re-registration does not overwrite (see
+	// MaxReplicasPerModelManuallySet). Cleared by ResetNodeWeight.
+	WeightManuallySet bool `gorm:"column:weight_manually_set;default:false" json:"node_weight_manually_set"`
 	// MaxReplicasPerModelManuallySet flags the value above as a UI-set
 	// admin override. When true, the worker's CLI value is ignored on
 	// re-registration so the override survives worker restarts. Cleared
@@ -210,6 +237,7 @@ const (
 	ColCPULoad1            = "cpu_load_1"
 	ColTotalDisk           = "total_disk"
 	ColAvailableDisk       = "available_disk"
+	ColReclaimableDisk     = "reclaimable_disk"
 	ColGPUVendor           = "gpu_vendor"
 	ColGPUComputeCap       = "gpu_compute_capability"
 	ColLastHeartbeat       = "last_heartbeat"
@@ -249,7 +277,10 @@ type NodeModel struct {
 	InFlight     int    `json:"in_flight"`                         // number of active requests on this replica
 	// TokensPerSecond is the generation rate of the model on this node over
 	// the last 10 s. It is not stored. Absent when the model did not generate.
-	TokensPerSecond      *float64   `gorm:"-" json:"tokens_per_second,omitempty"`
+	TokensPerSecond *float64 `gorm:"-" json:"tokens_per_second,omitempty"`
+	// TTFTP50Ms is the median time to first token of the model on this node
+	// over the last 5 min. It is not stored. Absent when no request gave one.
+	TTFTP50Ms            *float64   `gorm:"-" json:"ttft_p50_ms,omitempty"`
 	LastUsed             time.Time  `json:"last_used"`
 	LoadingBy            string     `gorm:"size:36" json:"loading_by,omitempty"`    // frontend ID that triggered loading
 	BackendType          string     `gorm:"size:128" json:"backend_type,omitempty"` // e.g. "llama-cpp"; used by reconciler to replicate loads
@@ -651,10 +682,14 @@ type NodeRegistry struct {
 	loadHist loadHistory
 
 	// telemetry keeps the throughput, latency and GPU readings of each node
-	// and their short history. It lives in memory of this frontend only. See
-	// Telemetry.
+	// and their short history, in memory. See Telemetry. telemetrySync shares
+	// what this frontend observes with the others; nil until
+	// StartTelemetrySync.
 	telemetryOnce sync.Once
 	telemetryHub  *hosttelemetry.Hub
+	telemetrySync atomic.Pointer[telemetrySync]
+	// history reads the stored history of the nodes. See History.
+	history atomic.Pointer[hosthistory.Service]
 
 	// drainTimeout is the default deadline of a drain that names none. Zero
 	// means DefaultDrainTimeout. See drain.go.
@@ -741,12 +776,13 @@ type heartbeatSnapshot struct {
 	availableVRAM uint64
 	vramCeiling   uint64
 	// vramTotal is the raw total the ceiling was applied against.
-	vramTotal     uint64
-	availableRAM  uint64
-	availableDisk uint64
-	totalVRAM     uint64
-	totalDisk     uint64
-	gpuVendor     string
+	vramTotal       uint64
+	availableRAM    uint64
+	availableDisk   uint64
+	reclaimableDisk uint64
+	totalVRAM       uint64
+	totalDisk       uint64
+	gpuVendor       string
 }
 
 // heartbeatMaterialDelta is how far a reading must move before it is worth a
@@ -762,7 +798,7 @@ func NewNodeRegistry(db *gorm.DB) (*NodeRegistry, error) {
 		if err := prepareLoadJobKeyMigration(db); err != nil {
 			return err
 		}
-		if err := db.AutoMigrate(&BackendNode{}, &NodeModel{}, &NodeLabel{}, &ModelSchedulingConfig{}, &PendingBackendOp{}, &ModelLoadInfo{}, &ModelLoadJob{}, &ModelConfigState{}, &NodeSplitReport{}); err != nil {
+		if err := db.AutoMigrate(&BackendNode{}, &NodeModel{}, &NodeLabel{}, &ModelSchedulingConfig{}, &PendingBackendOp{}, &ModelLoadInfo{}, &ModelLoadJob{}, &ModelConfigState{}, &NodeSplitReport{}, &NodeStagedModel{}); err != nil {
 			return err
 		}
 		if err := migrateLoadJobKey(db); err != nil {
@@ -887,7 +923,13 @@ func capAvailable(reported, ceilingBytes, totalBytes uint64) uint64 {
 // On re-registration (same name), previously approved nodes return to "healthy";
 // nodes that were never approved stay in "pending".
 func (r *NodeRegistry) Register(ctx context.Context, node *BackendNode, autoApprove bool) error {
+	node.Weight = NormalizeNodeWeight(node.Weight)
 	node.LastHeartbeat = time.Now()
+	node.ReclaimProtocolAt = nil
+	if node.ReclaimProtocol > 0 {
+		at := node.LastHeartbeat
+		node.ReclaimProtocolAt = &at
+	}
 	hasCPUTelemetry := node.CPULogicalCores > 0 || node.CPUUsagePercent != 0 || node.CPULoad1 != 0
 	node.CPUUsagePercent = clampCPUUsage(node.CPUUsagePercent)
 
@@ -905,6 +947,7 @@ func (r *NodeRegistry) Register(ctx context.Context, node *BackendNode, autoAppr
 		}
 		// Re-registration (node restart): preserve ID, respect approval history
 		node.ID = existing.ID
+		r.loadHist.forgetTotalRAM(existing.ID)
 		// A node that registers again may bind its split host to a new peer,
 		// for example after it lost its key.
 		if err := unpinSplitPeer(r.db.WithContext(ctx), existing.ID); err != nil {
@@ -928,6 +971,11 @@ func (r *NodeRegistry) Register(ctx context.Context, node *BackendNode, autoAppr
 			// scheduler will actually use.
 			node.MaxReplicasPerModel = existing.MaxReplicasPerModel
 			node.MaxReplicasPerModelManuallySet = true
+		}
+		if existing.WeightManuallySet {
+			updateDB = updateDB.Omit("weight", "weight_manually_set")
+			node.Weight = existing.Weight
+			node.WeightManuallySet = true
 		}
 		if existing.SplitServerManuallySet {
 			updateDB = updateDB.Omit("split_server", "split_server_manually_set")
@@ -991,8 +1039,13 @@ func (r *NodeRegistry) Register(ctx context.Context, node *BackendNode, autoAppr
 		// and put the full node straight back into rotation.
 		if err := r.db.WithContext(ctx).Model(&BackendNode{}).Where("id = ?", node.ID).
 			Updates(map[string]any{
-				ColTotalDisk:     node.TotalDisk,
-				ColAvailableDisk: node.AvailableDisk,
+				ColTotalDisk:       node.TotalDisk,
+				ColAvailableDisk:   node.AvailableDisk,
+				ColReclaimableDisk: node.ReclaimableDisk,
+				// Also when 0: a worker that went back to an older version
+				// must not keep the claim of the newer one.
+				"reclaim_protocol":    node.ReclaimProtocol,
+				"reclaim_protocol_at": node.ReclaimProtocolAt,
 			}).Error; err != nil {
 			return fmt.Errorf("recording disk capacity for node %s: %w", node.Name, err)
 		}
@@ -1289,6 +1342,9 @@ func (r *NodeRegistry) Deregister(ctx context.Context, nodeID string) error {
 		if err := tx.Where("node_id = ?", nodeID).Delete(&NodeSplitReport{}).Error; err != nil {
 			return fmt.Errorf("deleting the split report of node %s: %w", nodeID, err)
 		}
+		if err := tx.Where("node_id = ?", nodeID).Delete(&NodeStagedModel{}).Error; err != nil {
+			return fmt.Errorf("deleting the staged models of node %s: %w", nodeID, err)
+		}
 		// Clean up auto-provisioned auth user (cascades to API keys via FK)
 		if node.AuthUserID != "" {
 			if err := tx.Exec("DELETE FROM users WHERE id = ?", node.AuthUserID).Error; err != nil {
@@ -1310,6 +1366,7 @@ func (r *NodeRegistry) Deregister(ctx context.Context, nodeID string) error {
 	r.forgetHeartbeatCheckpoint(nodeID)
 	r.loadHist.forget(nodeID)
 	r.Telemetry().Forget(nodeID)
+	r.shareTelemetry(messaging.NodeTelemetryItem{NodeID: nodeID, Removed: true}, time.Time{})
 	return nil
 }
 
@@ -1387,6 +1444,9 @@ func heartbeatMaterial(prev heartbeatSnapshot, update *HeartbeatUpdate) bool {
 	if update.AvailableDisk != nil && absDiff(*update.AvailableDisk, prev.availableDisk) > heartbeatMaterialDelta {
 		return true
 	}
+	if update.ReclaimableDisk != nil && absDiff(*update.ReclaimableDisk, prev.reclaimableDisk) > heartbeatMaterialDelta {
+		return true
+	}
 	return false
 }
 
@@ -1425,6 +1485,9 @@ func (r *NodeRegistry) recordHeartbeatWrite(nodeID string, update *HeartbeatUpda
 		if update.AvailableDisk != nil {
 			next.availableDisk = *update.AvailableDisk
 		}
+		if update.ReclaimableDisk != nil {
+			next.reclaimableDisk = *update.ReclaimableDisk
+		}
 	}
 	r.hbLastWrite[nodeID] = next
 }
@@ -1453,6 +1516,8 @@ type HeartbeatUpdate struct {
 	// Pointers so a worker that cannot read them omits the fields rather than
 	// reporting a zero the scheduler would act on.
 	AvailableDisk   *uint64  `json:"available_disk,omitempty"`
+	ReclaimableDisk *uint64  `json:"reclaimable_disk,omitempty"`
+	ReclaimProtocol int      `json:"reclaim_protocol,omitempty"`
 	TotalDisk       *uint64  `json:"total_disk,omitempty"`
 	GPUVendor       string   `json:"gpu_vendor,omitempty"`
 	CPUUsagePercent *float64 `json:"cpu_usage_percent,omitempty"`
@@ -1519,12 +1584,13 @@ func (r *NodeRegistry) Heartbeat(ctx context.Context, nodeID string, update *Hea
 
 	// Sampled before the checkpoint decision: a beat the database skips still
 	// carries a reading.
-	vramUsed := r.recordLoad(ctx, nodeID, update)
+	vramUsed, load := r.recordLoad(ctx, nodeID, update)
+	ramUsed := r.ramUsedPercent(ctx, nodeID, update)
 	// Telemetry is kept only for a beat of a known node, so that a beat for an
 	// unknown ID cannot grow the in-memory state.
 	defer func() {
 		if err == nil {
-			r.recordTelemetry(nodeID, update, vramUsed)
+			r.recordTelemetry(nodeID, update, vramUsed, ramUsed, load)
 		}
 	}()
 
@@ -1572,6 +1638,9 @@ func (r *NodeRegistry) Heartbeat(ctx context.Context, nodeID string, update *Hea
 		// reports 0 free, and that is the reading the scheduler must act on.
 		if update.AvailableDisk != nil {
 			updates[ColAvailableDisk] = *update.AvailableDisk
+		}
+		if update.ReclaimableDisk != nil {
+			updates[ColReclaimableDisk] = *update.ReclaimableDisk
 		}
 		if update.TotalDisk != nil {
 			updates[ColTotalDisk] = *update.TotalDisk
@@ -2413,6 +2482,7 @@ func (r *NodeRegistry) LoadedReplicaStats(ctx context.Context, modelName string,
 		InFlight      int
 		LastUsed      time.Time
 		AvailableVRAM uint64
+		Weight        int
 	}
 	q := currentModelRevision(r.db.WithContext(ctx).Model(&NodeModel{})).
 		Joins("JOIN backend_nodes ON backend_nodes.id = node_models.node_id").
@@ -2423,11 +2493,11 @@ func (r *NodeRegistry) LoadedReplicaStats(ctx context.Context, modelName string,
 	}
 
 	// Narrow to only the columns the sole consumer (router buildPreference)
-	// reads: NodeID and InFlight. The other ReplicaCandidate fields stay at
+	// reads: NodeID, InFlight and the node Weight. The other ReplicaCandidate fields stay at
 	// their zero value, which the consumer does not read. This avoids the
 	// JOIN-side available_vram fetch and the extra column transfer.
 	var rows []row
-	err := q.Select("node_models.node_id AS node_id, node_models.in_flight AS in_flight").
+	err := q.Select("node_models.node_id AS node_id, node_models.in_flight AS in_flight, backend_nodes.weight AS weight").
 		Scan(&rows).Error
 	if err != nil {
 		return nil, fmt.Errorf("loading replica stats for %s: %w", modelName, err)
@@ -2520,7 +2590,7 @@ func (r *NodeRegistry) FindLeastLoadedNode(ctx context.Context) (*BackendNode, e
 		Group("node_id")
 
 	err := query.Joins("LEFT JOIN (?) AS load ON load.node_id = backend_nodes.id", subquery).
-		Scopes(r.weightTail(ctx, "COALESCE(load.total_inflight, 0) ASC, backend_nodes.available_vram DESC")).
+		Scopes(r.weightTail(ctx, weightedLoadOrder)).
 		First(&node).Error
 	if err != nil {
 		return nil, fmt.Errorf("finding least loaded node: %w", err)
@@ -2539,7 +2609,7 @@ func (r *NodeRegistry) FindIdleNode(ctx context.Context) (*BackendNode, error) {
 		Where("node_models.state = ?", "loaded").
 		Group("node_id")
 	err := db.Where("status = ? AND node_type = ? AND id NOT IN (?)", StatusHealthy, NodeTypeBackend, loadedModels).
-		Scopes(r.weightTail(ctx, "available_vram DESC")).
+		Scopes(r.weightTail(ctx, "backend_nodes.weight DESC, available_vram DESC")).
 		First(&node).Error
 	if err != nil {
 		return nil, err
@@ -2810,7 +2880,7 @@ func (r *NodeRegistry) FindIdleNodeFromSet(ctx context.Context, nodeIDs []string
 		Where("node_models.state = ?", "loaded").
 		Group("node_id")
 	err := db.Where("status = ? AND node_type = ? AND id NOT IN (?) AND id IN ?", StatusHealthy, NodeTypeBackend, loadedModels, nodeIDs).
-		Scopes(r.weightTail(ctx, "available_vram DESC")).
+		Scopes(r.weightTail(ctx, "backend_nodes.weight DESC, available_vram DESC")).
 		First(&node).Error
 	if err != nil {
 		return nil, err
@@ -2831,7 +2901,7 @@ func (r *NodeRegistry) FindLeastLoadedNodeFromSet(ctx context.Context, nodeIDs [
 		Group("node_id")
 
 	err := query.Joins("LEFT JOIN (?) AS load ON load.node_id = backend_nodes.id", subquery).
-		Scopes(r.weightTail(ctx, "COALESCE(load.total_inflight, 0) ASC, backend_nodes.available_vram DESC")).
+		Scopes(r.weightTail(ctx, weightedLoadOrder)).
 		First(&node).Error
 	if err != nil {
 		return nil, fmt.Errorf("finding least loaded node in set: %w", err)
@@ -3132,6 +3202,38 @@ func (r *NodeRegistry) ResetMaxReplicasPerModel(ctx context.Context, nodeID stri
 		Update("max_replicas_per_model_manually_set", false)
 	if res.Error != nil {
 		return fmt.Errorf("clearing max_replicas_per_model override on %s: %w", nodeID, res.Error)
+	}
+	if res.RowsAffected == 0 {
+		return fmt.Errorf("node %s not found", nodeID)
+	}
+	return nil
+}
+
+// SetNodeWeight stores an admin-set routing weight (>= 1) as a sticky override.
+// It takes effect on the next routing decision: every weighted ordering reads
+// backend_nodes.weight from the database per pick. Re-registration keeps it.
+func (r *NodeRegistry) SetNodeWeight(ctx context.Context, nodeID string, weight int) error {
+	if weight < 1 {
+		return fmt.Errorf("node weight must be >= 1, got %d", weight)
+	}
+	res := r.db.WithContext(ctx).Model(&BackendNode{}).Where("id = ?", nodeID).
+		Updates(map[string]any{"weight": weight, "weight_manually_set": true})
+	if res.Error != nil {
+		return fmt.Errorf("updating weight on %s: %w", nodeID, res.Error)
+	}
+	if res.RowsAffected == 0 {
+		return fmt.Errorf("node %s not found", nodeID)
+	}
+	return nil
+}
+
+// ResetNodeWeight drops the admin override and restores the default weight
+// now; the worker's LOCALAI_NODE_WEIGHT applies again at its next registration.
+func (r *NodeRegistry) ResetNodeWeight(ctx context.Context, nodeID string) error {
+	res := r.db.WithContext(ctx).Model(&BackendNode{}).Where("id = ?", nodeID).
+		Updates(map[string]any{"weight": DefaultNodeWeight, "weight_manually_set": false})
+	if res.Error != nil {
+		return fmt.Errorf("resetting weight on %s: %w", nodeID, res.Error)
 	}
 	if res.RowsAffected == 0 {
 		return fmt.Errorf("node %s not found", nodeID)
@@ -3513,3 +3615,20 @@ func (r *NodeRegistry) CountPendingBackendOpsByBackend(ctx context.Context) (map
 	}
 	return out, nil
 }
+
+// DefaultNodeWeight is the weight of a node whose operator set none. Equal
+// weights reproduce the plain least-in-flight order.
+const DefaultNodeWeight = 100
+
+// NormalizeNodeWeight maps an unset or invalid weight (< 1) to the default.
+func NormalizeNodeWeight(w int) int {
+	if w < 1 {
+		return DefaultNodeWeight
+	}
+	return w
+}
+
+// weightedLoadOrder is the cold-placement order among loaded nodes: the node
+// with the lowest (total in-flight + 1) / weight first. The scale keeps the
+// integer division precise on SQLite and Postgres alike.
+const weightedLoadOrder = "(COALESCE(load.total_inflight, 0) + 1) * 1000000 / COALESCE(NULLIF(backend_nodes.weight, 0), 100) ASC, backend_nodes.available_vram DESC"

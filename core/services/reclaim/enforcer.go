@@ -201,19 +201,27 @@ func (e *Enforcer) Plan(ctx context.Context, cat Category, incoming int64) (Repo
 	if err != nil {
 		return Report{}, err
 	}
-	return e.plan(ctx, c, incoming)
+	return e.plan(ctx, c, incoming, nil)
 }
 
-func (e *Enforcer) plan(ctx context.Context, c Collector, incoming int64) (Report, error) {
+// plan makes the plan of a category. A non-nil change is applied to the limits
+// of the settings.
+func (e *Enforcer) plan(ctx context.Context, c Collector, incoming int64, change func(Limits) Limits) (Report, error) {
 	cat := c.Category()
+	items, err := c.Items(ctx)
+	if err != nil {
+		return Report{}, fmt.Errorf("list %s items: %w", cat, err)
+	}
+	// Read after the listing, so that a collector which marks its items with
+	// the settings in force when it started to list can tell in Delete that a
+	// plan was made with limits that have changed since.
 	st := e.src.Settings(cat)
 	policy, limits, err := st.Resolve(cat)
 	if err != nil {
 		return Report{}, err
 	}
-	items, err := c.Items(ctx)
-	if err != nil {
-		return Report{}, fmt.Errorf("list %s items: %w", cat, err)
+	if change != nil {
+		limits = change(limits)
 	}
 	rep := Report{Category: cat, Enabled: st.Enabled, Limits: limits, Incoming: incoming, ItemCount: len(items)}
 	counted := map[string]struct{}{}
@@ -320,7 +328,23 @@ func (e *Enforcer) Reclaim(ctx context.Context, cat Category, incoming int64) (R
 		return Result{}, err
 	}
 	defer func() { <-lock }()
-	return e.reclaimLocked(ctx, c, incoming, false)
+	return e.reclaimLocked(ctx, c, incoming, false, nil)
+}
+
+// MakeRoom is Reclaim with limits that the caller changes, for a write that
+// must happen even when a default limit cannot be kept. change gets the limits
+// of the settings as the plan reads them. The category still has to be
+// enabled.
+func (e *Enforcer) MakeRoom(ctx context.Context, cat Category, incoming int64, change func(Limits) Limits) (Result, error) {
+	c, lock, err := e.collector(cat)
+	if err != nil {
+		return Result{}, err
+	}
+	if err := acquire(ctx, lock); err != nil {
+		return Result{}, err
+	}
+	defer func() { <-lock }()
+	return e.reclaimLocked(ctx, c, incoming, false, change)
 }
 
 // Enabled reports whether a category is switched on now.
@@ -333,13 +357,13 @@ func (e *Enforcer) Enabled(cat Category) bool {
 // plan as a whole cannot meet a limit, because they do not depend on the
 // caps. A write or a manual run is all or nothing: a plan that cannot meet
 // its limits deletes nothing.
-func (e *Enforcer) reclaimLocked(ctx context.Context, c Collector, incoming int64, timer bool) (Result, error) {
+func (e *Enforcer) reclaimLocked(ctx context.Context, c Collector, incoming int64, timer bool, change func(Limits) Limits) (Result, error) {
 	// A switched-off category costs nothing: no listing, no disk read. A
 	// store that cannot be read must not fail a write that no limit covers.
 	if !e.Enabled(c.Category()) {
 		return Result{Report: Report{Category: c.Category(), Incoming: incoming}}, nil
 	}
-	rep, err := e.plan(ctx, c, incoming)
+	rep, err := e.plan(ctx, c, incoming, change)
 	if err != nil {
 		return Result{}, err
 	}
@@ -505,7 +529,7 @@ func (e *Enforcer) RunOnce(ctx context.Context) {
 		}
 		func() {
 			defer func() { <-lock }()
-			if _, err := e.reclaimLocked(ctx, c, 0, true); err != nil {
+			if _, err := e.reclaimLocked(ctx, c, 0, true, nil); err != nil {
 				var le *StorageLimitError
 				if !errors.As(err, &le) { // limit errors are logged already
 					xlog.Warn("Storage reclaim round failed", "category", cat, "error", err)

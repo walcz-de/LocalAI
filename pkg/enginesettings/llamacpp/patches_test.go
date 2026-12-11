@@ -27,6 +27,7 @@ func readBackendFile(name string) string {
 // patch on or off, with the reason. They have no switch in the editor.
 var notSwitches = map[string]string{
 	"LLAMA_LOCALAI_FIT_STREAM":               "the instance default of the disk streaming mode; the model option fit_stream sets the field, which wins",
+	"LLAMA_LOCALAI_DFLASH_TAP":               "which tensor of a Qwen4 layer a DFlash2 drafter reads (mix: the attention pre-mix, the default; mean: the stream mean as upstream), for A/B tests and to go back",
 	"LLAMA_LOCALAI_RAM_MIB":                  "overrides the RAM budget of disk streaming, to test a model that does not fit",
 	"LLAMA_LOCALAI_STREAM_MADV":              "turns off the mapping advice of disk streaming, for A/B tests",
 	"LLAMA_LOCALAI_EXPERT_READAHEAD":         "turns off the expert read-ahead of disk streaming, for A/B tests",
@@ -68,6 +69,7 @@ var _ = Describe("the switches of the LocalAI llama.cpp patches", func() {
 			"localai_moe_cache_preload":    "LLAMA_LOCALAI_MOE_CACHE_PRELOAD",
 			"localai_mmq_fused_iq":         "LLAMA_LOCALAI_MMQ_FUSED_IQ",
 			"localai_fa_q4_0_rows":         "LLAMA_LOCALAI_FA_Q4_0_ROWS",
+			"localai_ngram_auto":           "LLAMA_LOCALAI_NGRAM_AUTO",
 		}))
 	})
 

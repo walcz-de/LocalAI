@@ -537,13 +537,76 @@ add-on by a private artifact identifier of its own before anything reaches a
 browser or a model. `sdk.files.read(request, options)` is `sdk.api.read` for
 such a tool: it resolves to `{ files, payload }`, where each file is `{ id,
 name, mediaType, size }` as the host recorded it. The add-on's handle, a path
-and a URL are never part of it. The add-on draws the file with
+and a URL are never part of it. A page shows the file in place with
+[`sdk.ui.ArtifactViewer`](#show-a-file-in-the-page), or draws it with
 `sdk.ui.ArtifactCard`, which takes only `artifactId`: the card loads name, size,
 state and expiry from `GET /api/addons/artifacts/{id}` and offers the
 authenticated download of the host route. A chat tool result of kind
 `artifact` is drawn with the same card. The identifier is the only thing the
 chat stores. An add-on cannot supply a link, a name or a path that the card
-shows.
+shows. A saved page opens with network access, so neither the card nor the
+viewer offers a download of a file that [opens as a page](#files-that-open-as-a-page).
+
+#### Show a file in the page
+
+```js
+h(sdk.ui.ArtifactViewer, { key: file.id, artifactId: file.id, onGone: () => readAgain() })
+```
+
+| Prop | Meaning |
+|---|---|
+| `artifactId` | The `id` of a file from `sdk.files.read`. It is the only thing that picks the file. |
+| `onGone` | Optional. Called once when LocalAI no longer knows the file or it has expired. Call `sdk.files.read` again and render the viewer with the new `id`. |
+
+The viewer takes no name, type or URL. It reads the record and the bytes from the
+host routes, waits for the transfer to complete, and picks the view from the
+extension of the recorded name:
+
+| Extension | View |
+|---|---|
+| `png` `jpg` `jpeg` `gif` `webp` | Picture |
+| `mp4` `webm` | Video. Over 8 MiB, it loads when the person presses **Play**. |
+| `html` `htm` | A page in a locked frame, see below |
+| `txt` `log` `md` `json` `csv` `yaml` `yml` `diff` `patch` `xml` | Text, the first 1 MiB |
+| Any other, `svg` included | The `ArtifactCard` |
+
+Under a picture, a video or a text file the viewer draws "Private to you" and
+**Download**, except for a [file that opens as a
+page](#files-that-open-as-a-page). A page has no **Download**. A host without the viewer has no
+`sdk.ui.ArtifactViewer`: show the name of the file instead.
+
+#### Files that open as a page
+
+A file opens as a page when its name ends in `.html`, `.htm`, `.xhtml`, `.xht`,
+`.shtml`, `.mht` or `.mhtml`, or its recorded media type is `text/html`,
+`application/xhtml+xml`, `text/x-server-parsed-html`, `multipart/related` or
+`application/x-mimearchive`. Dots and spaces after the extension are ignored.
+Such a file has no **Download**:
+
+- The card shows **Open preview** when the viewer has a view for the extension.
+  Nothing of the file is loaded or run before the person presses it.
+- With no view, as for `.xhtml` or `.mhtml`, the card says that the file cannot
+  be downloaded or previewed.
+- An output file of a tool in a chat shows its first part as text when LocalAI
+  has it, and otherwise says the same.
+
+`sdk.ui.ArtifactViewer` itself shows a view as soon as the add-on page draws it.
+
+**What an HTML file can do.** Write one self-contained file. Its inline CSS,
+inline `<script>`, inline event handlers, `data:` URIs and `#` anchors work.
+External scripts, styles, images and fonts do not load, and `fetch`, XHR,
+`sendBeacon` and WebSocket are blocked. The viewer removes `<link>`, `<meta>`,
+`<base>`, `<noscript>`, frames, objects, embeds, every `href` that does not
+start with `#`, form and ping addresses, and SVG animations of an `href`. The
+frame has `sandbox="allow-scripts"` only: the scripts cannot read LocalAI's page,
+cookies or storage, the file has no cookies or storage of its own, and forms,
+pop-ups, dialogs and downloads do nothing. A file that opens another page in its
+frame is closed with a message.
+
+**Accepted limit.** A script in the file can still reach the network, for example
+with WebRTC or by navigating its own frame, and so send out what is inside the
+file. Closing the frame afterwards does not undo that request. Do not put in an
+HTML file what must not leave the machine of the person who opens it.
 
 ### Verification
 

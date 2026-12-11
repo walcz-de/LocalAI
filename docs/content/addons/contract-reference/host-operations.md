@@ -150,6 +150,62 @@ for [registry credentials](#registry-credentials) and the
 The channel itself ships with no operation. Each operation is added by its own
 change and documented with it.
 
+### Export a file of the calling chat (feature level 29)
+
+`workspace.export.chat` copies one file into the data directory of the add-on:
+a file in the folder of the chat that called the add-on, or a file that a tool
+published to that chat. It reads no other file. Use it instead of
+`workspace.export` when the add-on needs only what the chat hands to it.
+
+- **Manifest:** add `workspace.export.chat` to
+  `capabilities.hostOperations`. Grants match by prefix, so a grant of
+  `workspace.export` also covers it. A grant of `workspace.export.chat` does not
+  cover `workspace.export`.
+- **When:** while the add-on serves a call that a chat made, with the operation
+  ID of that call: a `read` or `action` tool call, or the preview or apply of a
+  write that the chat proposed, also when a person confirms that write on a
+  page. A delegated agent run is such a chat. A request that no chat made (such
+  as one from an add-on page itself), a background call, a job lease, a paired
+  client and the handling of a delivered event cannot use it.
+- **Request:** `{"path", "to"}`. `to` is a relative file path in the data
+  directory of the add-on.
+- **Result:** `{"name", "size", "version"}`: the base name of the source, its
+  size in bytes and its version. `version` is 0 for a published file. A file
+  can be at most 256 MiB.
+
+`path` has one of these forms:
+
+| Form | Works in |
+|---|---|
+| `/workspace/home/Chats/<folder>/<file>` and `/Chats/<folder>/<file>` | every chat |
+| `/workspace/chat/<file>` | only a chat whose agent has a folder |
+| `/workspace/output/<id>/<name>` | a file that a tool published to this chat |
+
+A bare name means a file of the home or of the agent's folder, so it is refused.
+The folder of a sub-agent is the folder of its parent chat.
+
+| Error code | Cause |
+|---|---|
+| `bad_request` | `path is outside the folder of this chat; copy the file there first`: any other place, or a published file that this chat does not have |
+| `bad_request` | a folder, a file over the limit, a `to` that is not a file in the data directory, no chat, or a chat or call that keeps no content (incognito) |
+| `not_found` | the folder of the chat holds no such file |
+| `unknown_op` | the host is older, or the add-on is not granted the operation |
+
+A failed copy leaves no file at `to`. A call that is refused before the copy
+starts does not touch a file that is already at `to`.
+
+To learn whether the host has the operation without a call, read `chatExport`
+in the answer of `delegation.get`. A host of level 29 always sends it, also when
+the person delegated nothing: `true` means that the add-on may call the
+operation. An older host does not send it. In Go, use
+`DelegationView.SupportsChatExport` and `hostclient.ExportChatFile`.
+
+**What the limit does not do.** It limits what this operation reads. It does not
+limit what the agent can copy with its own file tools: an agent with file tools
+and no agent folder can copy another file of the person into the chat folder,
+and the add-on can then export it. Where that matters, give the agent a folder.
+Its chats then reach only that folder and the chat folder.
+
 ### Inbound operations
 
 One class of operation has no user behind it: a message that comes from outside,
@@ -237,7 +293,8 @@ person uses it, and stores for later.
 tabs allowed, no other control character), `actions` (at most 4, each
 `{id, label}`: `id` of 1 to 32 letters, digits, `.`, `_` or `-`, labels that
 differ as reply words) and `expiresInSeconds` (60 to 604800, default 86400). It
-answers `{delegation, notification, queued, buttons}`. `queued` is true when the
+answers `{delegation, notification, queued, buttons}`. It also takes
+[`files`](#send-files-with-a-message-feature-level-29). `queued` is true when the
 connection was at its limit and the message waits. `buttons` says whether the
 platform shows the actions as buttons; otherwise the host adds one line with
 what to reply: each label followed by a code of four characters that the host
@@ -522,7 +579,8 @@ buttons}` for a chat on a connection. When no message can go there,
 **`conversation.post`** takes `conversation`, `text`, `actions` and
 `expiresInSeconds` with the same bounds as `connector.notify`, and `delegation`
 (required when no request is in progress). It answers
-`{delegation, notification, queued, buttons}`.
+`{delegation, notification, queued, buttons}`. It also takes
+[`files`](#send-files-with-a-message-feature-level-29).
 
 - The message appears in the chat, marked with the add-on, and is shown as plain
   text. **No turn runs.** The model reads it with the person's next message, in
@@ -558,6 +616,83 @@ buttons}` for a chat on a connection. When no message can go there,
   refuses.
 - **Go SDK:** `hostclient.Conversation` and `hostclient.PostToConversation`.
   Check `DelegationView.SupportsConversations` first.
+
+#### Send files with a message (feature level 29)
+
+`connector.notify` and `conversation.post` take `files`, at most 10, each
+`{from, name}`:
+
+- `from` is a relative path of a file in the data directory of the add-on.
+- `name` is optional and is the base name of `from` when left out. A `name`
+  that you give has at most 255 bytes and no `/`, `\`, control character or
+  format character (the zero-width joiner is one), else the whole request is
+  refused. Its extension picks the type of the file. The host cleans the name
+  for the platforms.
+
+A file that is missing, is not a regular file, is or passes through a symbolic
+link, or is larger than 64 MiB refuses the whole request with `bad_request`:
+nothing is sent. The host copies each file before the call returns, so the
+add-on may delete or change its file afterwards. The add-on is responsible for
+attaching only files that belong to the delegating person. A message goes only
+to a connection of that person.
+
+The result has `files`, one `{name, state, reason}` for each file of the
+request, in the same order:
+
+- `sending`: a connection queued the file. It is not a delivery receipt. When
+  the platform refuses the file later, a note says so in the chat of the
+  connection, not in the result.
+- `named`: no connection sends it, and the message names it. `reason` says why.
+
+| `reason` | Meaning |
+|---|---|
+| `turned_off` | the person turned files off on the connection |
+| `no_ability` | the connector kind declares no `files.send` |
+| `type` | the type does not go. HTML never goes, whatever its name, and neither do `diff` and `patch` files |
+| `too_large` | over the send limit of the connection (see [File abilities and limits]({{% relref "/addons/contract-reference/connectors-and-chats#file-abilities-and-limits" %}})) |
+| `message_limit` | the files of one message together pass three times that limit |
+| `no_connection` | a web chat, or the person's LocalAI inbox: neither takes files |
+| `private` | the conversation keeps no content (incognito), so the host makes no copy |
+| `unavailable` | the host keeps no files, the file is empty, or no sender answered for it |
+
+With several connections the results are merged. A file is `sending` when at
+least one connection queued it. It is `named` when none did, and `reason` is
+that of the first connection in the order of the delegation. The result does not
+say which connection missed a file, so do not name a connection in your text.
+Each connection that misses a file gets its own "Not sent here" line, at the end
+of the text, or as a second message when the text has no room. When LocalAI
+itself keeps every file back (a web chat, the inbox, an incognito conversation,
+or no file storage), it sends one message: the end of a text with no room for
+the line is cut.
+
+The types that go, by extension, are pictures (`png`, `jpg`, `jpeg`, `gif`,
+`webp`), video (`mp4`, `webm`), audio (`mp3`, `wav`, `ogg`, `m4a`), text and
+data (`txt`, `log`, `md`, `csv`, `tsv`, `json`, `yaml`, `yml`, `xml`), `pdf`,
+office documents (`docx`, `xlsx`, `pptx`, `odt`, `ods`, `odp`) and `zip`, as far
+as the connector kind takes them.
+
+- **Order:** the text goes first, and the files follow in order. When the text
+  cannot be sent, no file goes.
+- **Limits:** each file counts as one of the messages that the connection may
+  send in a minute (20). The 30 messages an hour of the delegation count
+  messages, not files. A file is never sent while the call waits.
+- **After the call:** removing the delegation does not cancel files that are
+  already queued. Turning the connection off, or its files, does.
+- **Restart:** a queued file does not survive a restart of the process that
+  queued it. The host deletes a copy that no process deleted within 24 hours,
+  so a file that waits longer is not sent either.
+- **Downgrade:** a LocalAI older than this level does not know the copies and
+  never deletes them. They hold content of users. After a downgrade, delete the
+  folder `chats/blobs/spool` of the data path, or the objects under
+  `workspace/spool/` of the object storage together with the folder
+  `chats/spoolcache` of each frontend.
+- **Distributed mode:** the copies are in the storage of the chat files. A
+  cluster needs the same shared object storage, or shared folder, that chat
+  files already need. A frontend that is older than this level sends no file:
+  the result says `unavailable`, and the text does not name the file.
+- **Detect:** `delegation.get` returns `messageFiles: true`. An older host
+  refuses a request that has `files`, so name the files in `text` there. In Go,
+  use `DelegationView.SupportsMessageFiles`.
 
 #### Notify the person (feature level 26)
 
@@ -819,7 +954,9 @@ gives `delegable`, the delegated operations that the manifest asks for, and
 `delegationSetup`, its `capabilities.delegation` as declared.
 
 The reference add-on `addons/internal/hostopsdemo` uses all ten operations
-and declares a read tool and an action for the agent runs, and
+and declares a read tool and an action for the agent runs. Its action `attach`
+takes a file of the calling chat and sends it with a message, and its read
+`file` returns that file to the page of the same person.
 `tests/addons/delegatedflow` runs it end to end.
 
 ### System operations
@@ -854,11 +991,37 @@ no user behind it. The System operations of this version are the
 - **Sign-in off.** Every request is the local owner, who is the administrator.
   With sign-in on and local-owner mode, the host cannot name the account, so
   calls during a request are refused. Background calls still work.
-- **One node only.** In distributed mode, or with separate add-on owner and
-  frontend roles, a granted call is refused with `conflict` and a message that
-  says so.
+- **Node-bound operations.** Ten operations read or change the one node they run
+  on: `system.info`, `models.recommend`, `models.install`, `models.status`,
+  `backends.list`, `backends.install`, `backends.upgrade`, `backends.status`,
+  `settings.updates.get` and `settings.updates.set`. In distributed mode, or
+  with separate add-on owner and frontend roles, LocalAI does not offer them
+  (see [What an add-on gets](#what-an-add-on-gets-when-an-operation-is-not-available)).
+  The registry credential, branding and setup operations are not node-bound. They
+  run on the add-on owner in every topology.
 - **Background limit.** At most 4 background calls of one add-on that change
   something run at once. A further one is refused with `conflict`.
+
+#### What an add-on gets when an operation is not available
+
+When the deployment cannot run a node-bound operation, the install does not grant
+it. The add-on then sees one of two answers:
+
+- An operation that was never granted answers `unknown_op` (HTTP 403), as for any
+  operation without a grant. This is the usual case in a split deployment, because
+  the install dialog does not offer the operation.
+- An operation that the add-on holds, and that the deployment cannot run, answers
+  `conflict` (HTTP 409) with a message that says it works on a single node only.
+  This happens when an add-on was installed on a single node and the deployment
+  was later changed to distributed mode or to separate roles.
+
+An add-on that declares such an operation as optional must handle `unknown_op`
+and carry on. An add-on that declares one as required cannot be installed on a deployment that
+cannot run it. The same check covers a preinstall entry, an install that skips the
+dialog and an upgrade of an installed add-on to a version that requires one: each
+is refused, and the failure code is `operation_unavailable`. (The preinstall file
+itself works on a single node only, where these operations are available.) See
+[Host policy]({{% relref "/addons/contract-reference/host-policy#the-install-step" %}}).
 
 ### Registry credentials
 
@@ -940,8 +1103,16 @@ A host that another add-on holds is refused with `conflict`.
   preinstall entry stops LocalAI from **using** the rule. The rule stays in the
   file until it is deleted.
 
-In distributed mode, or with separate owner and frontend roles, these operations
-are refused and no managed credentials are loaded.
+These operations run on the add-on owner in every topology: a single node,
+distributed mode, and separate owner and frontend roles. Only the add-on owner
+holds the rules, and a frontend loads none. A registry that needs a rule is read
+by the owner. A frontend and a worker do not receive the credential, so they do
+not read it (see
+[Private sources]({{% relref "/administration/distributed-mode#add-ons" %}})).
+
+An owner that runs as its own workload keeps the rules in
+`addon-credentials.yaml` in the `instance` folder of its add-on root. Any other
+owner keeps the file in the data folder, as described above.
 
 ### Instance operations
 
@@ -1094,9 +1265,13 @@ the package no longer matches the preinstall entry.
 LocalAI keeps the layer in `branding/addon/layer.json` under the dynamic
 configuration folder. If the file is damaged, LocalAI starts, logs a warning and
 shows no layer. The next `branding.set` replaces the file. Each change is written
-to the host audit with the names of the fields, never their values. In
-distributed mode, or with separate owner and frontend roles, the operations are
-refused.
+to the host audit with the names of the fields, never their values.
+
+The operations run on the add-on owner in every topology. An owner that runs as
+its own workload keeps the layer in `branding/layer.json` in the `instance`
+folder of its add-on root. A frontend holds no layer file: it asks the owner for
+the layer and keeps the answer in memory (see
+[Owner forwarding]({{% relref "/addons/contract-reference/owner-forwarding#the-branding-route" %}})).
 
 ### Setup page
 
@@ -1146,12 +1321,17 @@ that does not hold the page is refused with `conflict`. `setup.reopen` alone
 does not give the page, because such an add-on could never finish it.
 
 **State.** LocalAI keeps it over restarts in `addon-setup.json` in the data
-folder, bound to the package that called `setup.complete`. It is pending again
+folder (in the `instance` folder of the add-on root, for an owner that runs as
+its own workload), bound to the package that called `setup.complete`. It is pending again
 after an uninstall, after a revoke or a deny rule, and when a package of another
 signer, or another unsigned file, replaces the add-on. Each new version of an
 unsigned file is another package. An upgrade of a signed package keeps it, and
 turning the add-on off and on keeps it. While the grants cannot be read, nothing
 is shown and nothing is deleted.
+
+**Where it runs.** The setup operations run on the add-on owner in every
+topology. A frontend shows the state that the owner reports, so an
+administrator is sent to the same page whichever frontend they use.
 
 **Who can see it.** `GET /api/addons/apps` answers administrators with
 `setup: {addonId, path, pending, available}` when an add-on holds the page. Other

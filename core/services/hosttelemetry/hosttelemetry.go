@@ -6,8 +6,11 @@
 //
 // Every value is optional. A reading that the platform or the backend did not
 // give is nil, and it is never estimated: the API leaves it out and the UI
-// shows a dash. The state lives in memory only. It is empty after a restart
-// and it is not shared between frontends.
+// shows a dash. The one zero that the hub states itself is in the history: the
+// machine was observed and generated nothing. The state lives in memory only
+// and is empty after a restart; package hosthistory stores sums of it. A Hub
+// does not talk to other processes: a distributed frontend feeds it what the
+// other frontends observed (see the At variants of the writers).
 package hosttelemetry
 
 import (
@@ -51,19 +54,34 @@ type Telemetry struct {
 }
 
 // Point is one entry of the history. A value that was not known at that time
-// is null.
+// is null. TokensPerSecond is zero for an observed interval with no
+// generation, and null when the machine was not observed or a backend that gave
+// no generation timing served in it.
 type Point struct {
 	TS                    time.Time `json:"ts"`
 	TokensPerSecond       *float64  `json:"tokens_per_second"`
 	PowerWatts            *float64  `json:"power_watts"`
 	GPUUtilizationPercent *float64  `json:"gpu_utilization_percent"`
 	VRAMUsedPercent       *float64  `json:"vram_used_percent"`
+	// RAMUsedPercent is the used share of the system memory, for the machines
+	// whose models do not run in a GPU memory of their own.
+	RAMUsedPercent *float64 `json:"ram_used_percent"`
+	// Untimed says why TokensPerSecond is null: something generated in the
+	// interval and its backend gave no generation timing. It tells a machine
+	// that cannot be rated from one that was not observed.
+	Untimed bool `json:"untimed,omitempty"`
 }
 
 // History is the answer of a history endpoint.
 type History struct {
 	IntervalSeconds int     `json:"interval_seconds"`
 	Points          []Point `json:"points"`
+	// WindowSeconds is the window the answer covers, which is shorter than
+	// the one asked when there is no stored history.
+	WindowSeconds int `json:"window_seconds,omitempty"`
+	// Stored says that the server keeps history beyond the last hour.
+	Stored  bool           `json:"stored"`
+	Summary *WindowSummary `json:"summary,omitempty"`
 }
 
 // Summary adds up the machines of a cluster. A total is nil when no machine
@@ -99,6 +117,14 @@ type Sample struct {
 	PromptDuration time.Duration
 	// TTFT is the time to the first token. Zero is unknown.
 	TTFT time.Duration
+	// Untimed says that the request produced output over the last Span
+	// without a generation timing. The history has no rate for that time,
+	// instead of calling it idle.
+	Untimed bool
+	Span    time.Duration
+	// UntimedTokens are the tokens of an untimed request, when the backend
+	// counted them. They add to the totals of the history, not to a rate.
+	UntimedTokens int
 }
 
 // rolling keeps the recent samples of one scope.
@@ -134,7 +160,6 @@ func (r *rolling) prune(now time.Time) {
 // request generated in the window.
 func (r *rolling) tokensPerSecond(now time.Time) *float64 {
 	from := now.Add(-ThroughputWindow)
-	type span struct{ a, b time.Time }
 	var spans []span
 	var tokens float64
 	for _, s := range r.samples {
@@ -226,39 +251,183 @@ func nearestRank(sorted []float64, p float64) float64 {
 	return sorted[min(max(rank, 1), len(sorted))-1]
 }
 
-// ring is a fixed-size ring of history points, oldest overwritten first.
-type ring struct {
-	points [historyPoints]Point
-	next   int
-	count  int
+// maxBusySpans bounds the busy time that one history point tracks.
+const maxBusySpans = 512
+
+// span is a time range in which at least one request was generating.
+type span struct{ a, b time.Time }
+
+// mean averages the readings of one history point.
+type mean struct {
+	sum, max float64
+	n        int
 }
 
-func (g *ring) add(p Point) {
-	g.points[g.next] = p
-	g.next = (g.next + 1) % historyPoints
-	g.count = min(g.count+1, historyPoints)
-}
-
-// since returns the points not older than from, oldest first.
-func (g *ring) since(from time.Time) []Point {
-	out := make([]Point, 0, g.count)
-	start := (g.next - g.count + historyPoints) % historyPoints
-	for i := range g.count {
-		p := g.points[(start+i)%historyPoints]
-		if !p.TS.Before(from) {
-			out = append(out, p)
+func (m *mean) add(v *float64) {
+	if v != nil {
+		if m.n == 0 || *v > m.max {
+			m.max = *v
 		}
+		m.sum += *v
+		m.n++
 	}
-	return out
 }
+
+func (m mean) value() *float64 {
+	if m.n == 0 {
+		return nil
+	}
+	v := m.sum / float64(m.n)
+	return &v
+}
+
+// bucket collects everything of one history interval. Intervals are aligned to
+// the wall clock, so that two processes that are given the same observations
+// make the same points, whatever order the observations arrive in.
+type bucket struct {
+	used bool
+	idx  int64
+	// seen says that the machine was observed in the interval, and untimed
+	// that something generated in it that cannot be rated.
+	seen, untimed bool
+	// tokens were generated in the busy time.
+	tokens float64
+	busy   []span // sorted and disjoint
+
+	power, util, vram, ram mean
+
+	// untimedTokens, contributions (requests that generated in the interval)
+	// and requests are only read by the stored history (stats.go).
+	untimedTokens float64
+	contributions int64
+	requests      *requestStats
+}
+
+// addBusy merges one range into the busy time.
+func (b *bucket) addBusy(s span) {
+	i := 0
+	for i < len(b.busy) && b.busy[i].b.Before(s.a) {
+		i++
+	}
+	j := i
+	for j < len(b.busy) && !b.busy[j].a.After(s.b) {
+		if b.busy[j].a.Before(s.a) {
+			s.a = b.busy[j].a
+		}
+		if b.busy[j].b.After(s.b) {
+			s.b = b.busy[j].b
+		}
+		j++
+	}
+	// A full list joins the new range to a neighbour rather than grow.
+	if i == j && len(b.busy) >= maxBusySpans {
+		if i == len(b.busy) {
+			b.busy[i-1].b = s.b
+		} else {
+			b.busy[i].a = s.a
+		}
+		return
+	}
+	b.busy = slices.Replace(b.busy, i, j, s)
+}
+
+func (b *bucket) point() Point {
+	p := Point{
+		TS:                    bucketStart(b.idx + 1),
+		PowerWatts:            b.power.value(),
+		GPUUtilizationPercent: b.util.value(),
+		VRAMUsedPercent:       b.vram.value(),
+		RAMUsedPercent:        b.ram.value(),
+	}
+	var busy time.Duration
+	for _, s := range b.busy {
+		busy += s.b.Sub(s.a)
+	}
+	switch {
+	case busy > 0:
+		v := b.tokens / busy.Seconds()
+		p.TokensPerSecond = &v
+	case b.untimed:
+		p.Untimed = true
+	case b.seen:
+		p.TokensPerSecond = new(float64)
+	}
+	return p
+}
+
+func bucketIndex(t time.Time) int64 { return t.UnixNano() / int64(HistoryInterval) }
+
+func bucketStart(idx int64) time.Time {
+	return time.Unix(0, idx*int64(HistoryInterval)).UTC()
+}
+
+// ringSize holds the closed points of the history and the one still open.
+const ringSize = int64(historyPoints + 1)
 
 type entry struct {
-	all    rolling
-	models map[string]*rolling
-	gpu    GPU
-	gpuAt  time.Time
-	hist   ring
-	lastPt time.Time
+	all     rolling
+	models  map[string]*rolling
+	gpu     GPU
+	gpuAt   time.Time
+	buckets [historyPoints + 1]bucket
+}
+
+// bucket returns the history bucket of idx, or nil when idx is older than the
+// history that is kept at current.
+func (e *entry) bucket(idx, current int64) *bucket {
+	idx = min(idx, current) // a clock ahead of ours writes into the open point
+	if idx < current-int64(historyPoints) {
+		return nil
+	}
+	b := &e.buckets[idx%ringSize]
+	if !b.used || b.idx != idx {
+		*b = bucket{used: true, idx: idx}
+	}
+	return b
+}
+
+// spread gives each history interval that a request generated in its share of
+// the tokens and of the busy time. A request is known only when it finishes, so
+// this also completes points that are already closed.
+func (e *entry) spread(s Sample, now time.Time) {
+	timed := s.CompletionTokens > 0 && s.GenDuration > 0
+	dur := s.GenDuration
+	if !timed {
+		if !s.Untimed {
+			return
+		}
+		dur = max(s.Span, time.Nanosecond)
+	}
+	current := bucketIndex(now)
+	start, end := s.At.Add(-dur), s.At
+	if end.After(now) {
+		end = now
+	}
+	first := max(bucketIndex(start), current-int64(historyPoints))
+	for idx := first; idx <= bucketIndex(end); idx++ {
+		a, b := bucketStart(idx), bucketStart(idx+1)
+		if start.After(a) {
+			a = start
+		}
+		if end.Before(b) {
+			b = end
+		}
+		if !b.After(a) {
+			continue
+		}
+		bk := e.bucket(idx, current)
+		switch {
+		case bk == nil:
+		case !timed:
+			bk.untimed = true
+			bk.contributions++
+			bk.untimedTokens += float64(s.UntimedTokens) * float64(b.Sub(a)) / float64(dur)
+		default:
+			bk.tokens += float64(s.CompletionTokens) * float64(b.Sub(a)) / float64(s.GenDuration)
+			bk.contributions++
+			bk.addBusy(span{a, b})
+		}
+	}
 }
 
 // Hub keeps the telemetry of any number of machines, keyed by an ID chosen by
@@ -288,6 +457,9 @@ func (h *Hub) entry(id string) *entry {
 	return e
 }
 
+// Now is the time of the clock of the hub.
+func (h *Hub) Now() time.Time { return h.now() }
+
 // Record adds one finished request of a model on a machine.
 func (h *Hub) Record(id, model string, s Sample) {
 	h.mu.Lock()
@@ -297,6 +469,15 @@ func (h *Hub) Record(id, model string, s Sample) {
 		s.At = now
 	}
 	e := h.entry(id)
+	e.spread(s, now)
+	current := bucketIndex(now)
+	if b := e.bucket(bucketIndex(s.At), current); b != nil {
+		b.finished(s)
+	}
+	// A sample with no figure only concerns the history.
+	if s.GenDuration <= 0 && s.PromptDuration <= 0 && s.TTFT <= 0 {
+		return
+	}
 	e.all.add(s, now)
 	m := e.models[model]
 	if m == nil {
@@ -314,17 +495,55 @@ func (h *Hub) Record(id, model string, s Sample) {
 	}
 }
 
-// SetGPU stores a GPU reading. A reading with no value is ignored, so a
-// platform that reports nothing never creates an entry.
-func (h *Hub) SetGPU(id string, g GPU) {
+// SetGPU stores a GPU reading taken now. A reading with no value is ignored, so
+// a platform that reports nothing never creates an entry.
+func (h *Hub) SetGPU(id string, g GPU) { h.SetGPUAt(id, g, h.now()) }
+
+// SetGPUAt is SetGPU for a reading taken at the given time.
+func (h *Hub) SetGPUAt(id string, g GPU, at time.Time) {
 	if g.UtilizationPercent == nil && g.PowerWatts == nil && g.TemperatureC == nil {
 		return
 	}
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	e := h.entry(id)
-	e.gpu = g
-	e.gpuAt = h.now()
+	// A reading that arrives late must not replace a newer one.
+	if !at.Before(e.gpuAt) {
+		e.gpu = g
+		e.gpuAt = at
+	}
+	if b := e.bucket(bucketIndex(at), bucketIndex(h.now())); b != nil {
+		b.seen = true
+		b.power.add(g.PowerWatts)
+		b.util.add(g.UtilizationPercent)
+	}
+}
+
+// SetRAMAt adds the used share of the system memory, read at the given time, to
+// the history. A nil reading is ignored.
+func (h *Hub) SetRAMAt(id string, usedPercent *float64, at time.Time) {
+	if usedPercent == nil {
+		return
+	}
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if b := h.entry(id).bucket(bucketIndex(at), bucketIndex(h.now())); b != nil {
+		b.seen = true
+		b.ram.add(usedPercent)
+	}
+}
+
+// ModelTTFTP50Ms is the median time to first token of one model on a machine
+// over the last LatencyWindow, or nil when no request gave one.
+func (h *Hub) ModelTTFTP50Ms(id, model string) *float64 {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	e := h.entries[id]
+	if e == nil || e.models[model] == nil {
+		return nil
+	}
+	p50, _ := e.models[model].ttft(h.now())
+	return p50
 }
 
 // ModelTokensPerSecond is the generation rate of one model on a machine, or
@@ -380,27 +599,19 @@ func (h *Hub) telemetryLocked(id string) *Telemetry {
 	return t
 }
 
-// Tick adds a point to the history of a machine when a history interval has
-// passed since the last one. vramUsedPercent is nil when unknown. Call it on
-// every heartbeat or timer tick: it is cheap and does nothing in between.
-func (h *Hub) Tick(id string, vramUsedPercent *float64) {
+// Tick says that the machine is present now, so that its history has a point
+// for this interval even when it is idle. vramUsedPercent is nil when unknown.
+// Call it on every heartbeat or timer tick.
+func (h *Hub) Tick(id string, vramUsedPercent *float64) { h.TickAt(id, vramUsedPercent, h.now()) }
+
+// TickAt is Tick for a machine that was seen at the given time.
+func (h *Hub) TickAt(id string, vramUsedPercent *float64, at time.Time) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	now := h.now()
-	e := h.entry(id)
-	// A tick a little early still counts, so that jitter of the heartbeat does
-	// not skip a point.
-	if !e.lastPt.IsZero() && now.Sub(e.lastPt) < HistoryInterval-HistoryInterval/10 {
-		return
+	if b := h.entry(id).bucket(bucketIndex(at), bucketIndex(h.now())); b != nil {
+		b.seen = true
+		b.vram.add(vramUsedPercent)
 	}
-	e.lastPt = now
-	p := Point{TS: now, VRAMUsedPercent: vramUsedPercent}
-	if t := h.telemetryLocked(id); t != nil {
-		p.TokensPerSecond = t.TokensPerSecond
-		p.PowerWatts = t.PowerWatts
-		p.GPUUtilizationPercent = t.GPUUtilizationPercent
-	}
-	e.hist.add(p)
 }
 
 // ClampWindow limits a history window to HistoryWindow. A window of zero or
@@ -414,6 +625,14 @@ func ClampWindow(d time.Duration) (time.Duration, bool) {
 
 // History returns the points of the last window, oldest first. The window is
 // clamped to HistoryWindow. A machine without points gets an empty list.
+//
+// A point covers one whole HistoryInterval and is stamped with its end. The
+// interval that is still running has no point yet. The tokens per second of a
+// point is the tokens generated in the interval divided by the time in it in
+// which at least one request was generating, zero when nothing generated while
+// the machine was observed; the other values are the average of the readings of
+// the interval. A request is rated when it finishes, so the points of a running
+// one read zero until then.
 func (h *Hub) History(id string, window time.Duration) History {
 	window, ok := ClampWindow(window)
 	if !ok {
@@ -422,8 +641,19 @@ func (h *Hub) History(id string, window time.Duration) History {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	out := History{IntervalSeconds: int(HistoryInterval / time.Second), Points: []Point{}}
-	if e := h.entries[id]; e != nil {
-		out.Points = e.hist.since(h.now().Add(-window))
+	e := h.entries[id]
+	if e == nil {
+		return out
+	}
+	now := h.now()
+	current := bucketIndex(now)
+	from := now.Add(-window)
+	for idx := current - int64(historyPoints); idx < current; idx++ {
+		b := &e.buckets[idx%ringSize]
+		if !b.used || b.idx != idx || bucketStart(idx+1).Before(from) {
+			continue
+		}
+		out.Points = append(out.Points, b.point())
 	}
 	return out
 }
@@ -507,10 +737,11 @@ func Local() *Hub {
 type Sources struct {
 	GPU             func() GPU
 	VRAMUsedPercent func() *float64
+	RAMUsedPercent  func() *float64
 }
 
 // RunSampler feeds one machine of the hub until ctx ends: every interval it
-// stores the GPU reading and adds a history point when one is due. It is for
+// stores the GPU reading and marks the machine as present. It is for
 // a machine that nothing else reports on, such as the host of a single-mode
 // server.
 func (h *Hub) RunSampler(ctx context.Context, id string, interval time.Duration, src Sources) {
@@ -523,6 +754,9 @@ func (h *Hub) RunSampler(ctx context.Context, id string, interval time.Duration,
 			vram = src.VRAMUsedPercent()
 		}
 		h.Tick(id, vram)
+		if src.RAMUsedPercent != nil {
+			h.SetRAMAt(id, src.RAMUsedPercent(), h.now())
+		}
 	}
 	tick()
 	t := time.NewTicker(interval)

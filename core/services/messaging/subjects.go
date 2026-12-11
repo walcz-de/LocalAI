@@ -1,6 +1,9 @@
 package messaging
 
-import "strings"
+import (
+	"strings"
+	"time"
+)
 
 // sanitizeSubjectToken replaces NATS-reserved characters in a subject token.
 // NATS uses '.' as hierarchy delimiter and '*'/'>' as wildcards.
@@ -218,6 +221,18 @@ func SubjectNodePromptCacheUsage(nodeID string) string {
 	return subjectNodePrefix + sanitizeSubjectToken(nodeID) + ".promptcache.usage"
 }
 
+// SubjectNodeReclaimStatus asks a worker node for its storage reclaim state
+// (workerctl.ReclaimStatusRequest). Request-reply.
+func SubjectNodeReclaimStatus(nodeID string) string {
+	return subjectNodePrefix + sanitizeSubjectToken(nodeID) + ".reclaim.status"
+}
+
+// SubjectNodeReclaimRun asks a worker node to plan or run its storage reclaim
+// (workerctl.ReclaimRunRequest). Request-reply.
+func SubjectNodeReclaimRun(nodeID string) string {
+	return subjectNodePrefix + sanitizeSubjectToken(nodeID) + ".reclaim.run"
+}
+
 // SubjectNodeModelDelete tells a worker node to delete model files from disk.
 // Uses NATS request-reply.
 func SubjectNodeModelDelete(nodeID string) string {
@@ -335,6 +350,62 @@ const subjectSyncStatePrefix = "state."
 // over the peer link only.
 func P2POwnerCallSubject(instance string) string {
 	return "p2p.owner.call." + sanitizeSubjectToken(instance)
+}
+
+// SubjectNodeTelemetry carries NodeTelemetryEvent: what one frontend observed
+// about the worker nodes (their heartbeat readings and the requests it served on
+// them), so that every frontend shows the same readings and history. It sits
+// under the state root with the other state that the replicas share, which the
+// recommended NATS permissions of the frontends already cover.
+const SubjectNodeTelemetry = subjectSyncStatePrefix + "nodes.telemetry"
+
+// NodeTelemetryEvent is a batch of observations of one frontend.
+type NodeTelemetryEvent struct {
+	// Origin names the publishing process, which skips its own events: it has
+	// already counted them.
+	Origin string              `json:"origin"`
+	Items  []NodeTelemetryItem `json:"items"`
+}
+
+// NodeTelemetryItem is one observation about one node. Exactly one of
+// Heartbeat, Request and Removed is set.
+type NodeTelemetryItem struct {
+	NodeID string `json:"node_id"`
+	// AgeMs is how long before publishing the observation was made. An age
+	// instead of a time keeps the clocks of the frontends out of it.
+	AgeMs     int64                   `json:"age_ms,omitempty"`
+	Heartbeat *NodeTelemetryHeartbeat `json:"heartbeat,omitempty"`
+	Request   *NodeTelemetryRequest   `json:"request,omitempty"`
+	// Removed says that the node was deregistered.
+	Removed bool `json:"removed,omitempty"`
+}
+
+// NodeTelemetryHeartbeat is what one heartbeat of a worker said. A nil field is
+// unknown.
+type NodeTelemetryHeartbeat struct {
+	GPUUtilizationPercent *float64 `json:"gpu_utilization_percent,omitempty"`
+	PowerWatts            *float64 `json:"power_watts,omitempty"`
+	GPUTemperatureC       *float64 `json:"gpu_temperature_c,omitempty"`
+	VRAMUsedPercent       *float64 `json:"vram_used_percent,omitempty"`
+	RAMUsedPercent        *float64 `json:"ram_used_percent,omitempty"`
+	// LoadPercent is the sample of the load history of the node.
+	LoadPercent *float64 `json:"load_percent,omitempty"`
+}
+
+// NodeTelemetryRequest is the measurement of one finished request. Durations are
+// in nanoseconds.
+type NodeTelemetryRequest struct {
+	Model            string        `json:"model"`
+	CompletionTokens int           `json:"completion_tokens,omitempty"`
+	GenDuration      time.Duration `json:"gen_ns,omitempty"`
+	PromptTokens     int           `json:"prompt_tokens,omitempty"`
+	PromptDuration   time.Duration `json:"prompt_ns,omitempty"`
+	TTFT             time.Duration `json:"ttft_ns,omitempty"`
+	// Untimed and Span: output with no generation timing over the last Span.
+	Untimed bool          `json:"untimed,omitempty"`
+	Span    time.Duration `json:"span_ns,omitempty"`
+	// UntimedTokens are the generated tokens of an untimed request.
+	UntimedTokens int `json:"untimed_tokens,omitempty"`
 }
 
 // Prefix-Cache Routing Sync (Pub/Sub - broadcast to all frontends)

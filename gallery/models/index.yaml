@@ -8712,7 +8712,7 @@
     files:
       - filename: ds4flash.gguf
         uri: https://huggingface.co/unsloth/DeepSeek-V4-Flash-Vision-Exp-GGUF
-        sha256: ab2d77802f780cc7f29624ba8b741b5af0ea029826593cd6e703060064a36aa8
+        sha256: fc322b629778d90c0217feba7deed0b95f4ad31c00f4e0df3047f17d7622942d
     overrides:
       backend: ds4
       function:
@@ -108870,6 +108870,10 @@
         uri: https://huggingface.co/mudler/Qwen4-35B-A3B-APEX-GGUF/resolve/96e4516f3ac47fa91326d31bddc4e056f252f296/mmproj-Qwen4-35B-A3B-F16.gguf
     overrides:
       backend: llama-cpp
+      function:
+        automatic_tool_parsing_fallback: true
+        grammar:
+          disable: true
       known_usecases:
         - chat
         - vision
@@ -108879,6 +108883,8 @@
         - spec_type:draft-mtp
       parameters:
         model: llama-cpp/models/mudler/Qwen4-35B-A3B-APEX-GGUF/Qwen4-35B-A3B-APEX-I-Balanced.gguf
+      template:
+        use_tokenizer_template: true
 - kind: model
   id: qwen4-35b-a3b-apex-i-balanced-dflash2
   name: qwen4-35b-a3b-apex-i-balanced-dflash2
@@ -109116,6 +109122,10 @@
         uri: https://huggingface.co/mudler/Qwen4-35B-A3B-APEX-GGUF/resolve/96e4516f3ac47fa91326d31bddc4e056f252f296/mmproj-Qwen4-35B-A3B-F16.gguf
     overrides:
       backend: llama-cpp
+      function:
+        automatic_tool_parsing_fallback: true
+        grammar:
+          disable: true
       known_usecases:
         - chat
         - vision
@@ -109125,6 +109135,8 @@
         - spec_type:draft-mtp
       parameters:
         model: llama-cpp/models/mudler/Qwen4-35B-A3B-APEX-GGUF/Qwen4-35B-A3B-APEX-I-Mini.gguf
+      template:
+        use_tokenizer_template: true
 - kind: model
   id: qwen4-35b-a3b-apex-i-mini-dflash2
   name: qwen4-35b-a3b-apex-i-mini-dflash2

@@ -1,5 +1,5 @@
 import { API_CONFIG } from './config'
-import { LOCAL_HISTORY_PATH, nodeHistoryPath } from './nodeTelemetry'
+import { localDailyPath, localHistoryPath, nodeDailyPath, nodeHistoryPath, nodesDailyPath, NODES_HISTORY_PATH } from './nodeTelemetry'
 import { apiUrl } from './basePath'
 import { chatsListPath } from './chatsQuery'
 import { addonsApi } from './addonsClient'
@@ -956,8 +956,9 @@ export const chatPushApi = {
 // Resources API
 export const resourcesApi = {
   get: () => fetchJSON(API_CONFIG.endpoints.resources),
-  // The last hour of this host's readings, in single mode (admin; see nodeTelemetry.js).
-  history: () => fetchJSON(LOCAL_HISTORY_PATH),
+  // This host's readings over a window, and day by day (admin; see nodeTelemetry.js).
+  history: (window) => fetchJSON(localHistoryPath(window)),
+  daily: (days) => fetchJSON(localDailyPath(days)),
 }
 
 // Operations API
@@ -974,6 +975,14 @@ export const operationsApi = {
 export const settingsApi = {
   get: () => fetchJSON(API_CONFIG.endpoints.settings),
   save: (body) => postJSON(API_CONFIG.endpoints.settings, body),
+}
+
+// Storage reclaim (admin).
+//   status()                  -> { categories: [...], recent_events: [...] }
+//   reclaim(category, dryRun) -> the plan; only dryRun false deletes
+export const storageApi = {
+  status: () => fetchJSON(API_CONFIG.endpoints.storage),
+  reclaim: (category, dryRun) => postJSON(API_CONFIG.endpoints.storageReclaim, { category, dry_run: dryRun }),
 }
 
 // The disk prompt cache of llama.cpp.
@@ -1495,8 +1504,11 @@ export const nodesApi = {
   resume: (id) => postJSON(API_CONFIG.endpoints.nodeResume(id), {}),
   approve: (id) => postJSON(API_CONFIG.endpoints.nodeApprove(id), {}),
   getModels: (id) => fetchJSON(API_CONFIG.endpoints.nodeModels(id)),
-  // The last hour of one worker's readings (optional telemetry, see nodeTelemetry.js).
-  history: (id) => fetchJSON(nodeHistoryPath(id)),
+  // One worker's readings over a window, and day by day (optional telemetry, see nodeTelemetry.js).
+  history: (id, window) => fetchJSON(nodeHistoryPath(id, window)),
+  daily: (id, days) => fetchJSON(nodeDailyPath(id, days)),
+  dailyAll: (days) => fetchJSON(nodesDailyPath(days)),
+  historyAll: () => fetchJSON(NODES_HISTORY_PATH),
   // The fleet totals of the readings (admin).
   summary: () => fetchJSON('/api/nodes/summary'),
   getBackends: (id) => fetchJSON(API_CONFIG.endpoints.nodeBackends(id)),
@@ -1550,6 +1562,17 @@ export const nodesApi = {
     body: JSON.stringify({ value }),
   }),
   resetVramBudget: (id) => fetchJSON(API_CONFIG.endpoints.nodeVramBudget(id), {
+    method: 'DELETE',
+  }),
+  // Sticky admin override of the node's routing weight (integer >= 1, default
+  // 100). It applies to the next routing decision; resetWeight restores the
+  // default.
+  updateWeight: (id, weight) => fetchJSON(API_CONFIG.endpoints.nodeWeight(id), {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ weight }),
+  }),
+  resetWeight: (id) => fetchJSON(API_CONFIG.endpoints.nodeWeight(id), {
     method: 'DELETE',
   }),
   // The memory limits a node runs with, each with its source (override,

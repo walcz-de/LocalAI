@@ -106,6 +106,8 @@
       "exit": "Çıkış kodu {{code}}",
       "notApplied": "Uygulanmadı",
       "previewStart": "Dosyanın ilk kısmı.",
+      "pageNoDownload": "İnternet sayfaları indirmeye sunulmaz.",
+"pageSealed": "Bu dosya indirilemez ve önizlenemez.",
       "downloadButton": "İndir",
       "downloadFile": "{{name}} dosyasını indir",
       "review": "İncele ve onayla",

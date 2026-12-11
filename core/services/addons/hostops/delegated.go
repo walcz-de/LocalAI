@@ -7,14 +7,17 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"slices"
 	"strconv"
 	"strings"
 	"sync"
 	"time"
+	"unicode/utf8"
 
 	"github.com/mudler/LocalAI/core/services/addons/delegations"
 	"github.com/mudler/LocalAI/core/services/notify"
+	"github.com/mudler/LocalAI/core/services/studio/connectors"
 	"github.com/mudler/LocalAI/pkg/addons/contract"
 	"github.com/mudler/xlog"
 	"golang.org/x/sync/singleflight"
@@ -65,6 +68,11 @@ type NotifyPost struct {
 	// Notification is the ID of the message. The poster removes its
 	// actions (Store.DeleteNotification) when a queued message fails.
 	Notification string
+	// Files are sent after the text, each a staged copy of this message. A
+	// copy that Post reports as sending is the sender's, which deletes it
+	// once sent or given up; the host deletes the others when Post returns. A
+	// Post that fails takes none, unless the error is ErrOutcomeUnknown.
+	Files []connectors.OutboundFile
 }
 
 // DelegatedHost is what the delegated operations need from the host. Every
@@ -81,8 +89,16 @@ type DelegatedHost struct {
 	// Binding reads a binding. ErrNotFound when there is none.
 	Binding func(ctx context.Context, id string) (NotifyBinding, error)
 	// Post sends a message. It reports queued when the binding waits for its
-	// own limit.
-	Post func(ctx context.Context, p NotifyPost) (queued bool, err error)
+	// own limit, and what became of each of p.Files, in their order.
+	Post func(ctx context.Context, p NotifyPost) (queued bool, files []contract.MessageFileResult, err error)
+	// DataDir is the data directory of an add-on, where the files of its
+	// messages come from. Nil refuses a message with files.
+	DataDir func(addonID string) string
+	// Stage copies a file under a new key, and Discard deletes a copy. Over
+	// max bytes Stage returns workspace.ErrTooLarge. Without both, or with
+	// ErrNoFileStore, the files are contract.FileReasonUnavailable.
+	Stage   func(ctx context.Context, r io.Reader, max int64) (key string, size int64, err error)
+	Discard func(ctx context.Context, key string) error
 	// Chat runs one chat completion as the owner with the body of an
 	// OpenAI-compatible request and returns the response body. Nil, or
 	// ChatOff set, refuses model.chat with ChatOff.
@@ -116,6 +132,8 @@ type DelegatedHost struct {
 	// Done, when closed, stops the watch of the runs that are going.
 	Done <-chan struct{}
 	Now  func() time.Time
+	// opening lets a test change a file between its check and its open.
+	opening func()
 
 	mu    sync.Mutex
 	sent  map[string][]time.Time
@@ -241,13 +259,13 @@ func RegisterDelegated(b *Broker, h *DelegatedHost) error {
 	h.tools = toolCalls{started: map[string][]time.Time{}, running: map[string]int{}}
 	for _, s := range []Spec{
 		{Op: contract.DelegationGetOp, Scope: ScopeDelegated, Timeout: toolsWait + 10*time.Second, Handler: h.get},
-		{Op: contract.ConnectorNotifyOp, Scope: ScopeDelegated, Handler: h.notify},
+		{Op: contract.ConnectorNotifyOp, Scope: ScopeDelegated, Timeout: messageTimeout, Handler: h.notify},
 		{Op: contract.ConnectorActionsOp, Scope: ScopeDelegated, Timeout: time.Duration(contract.MaxActionsWait+10) * time.Second, Handler: h.actions},
 		{Op: contract.ModelChatOp, Scope: ScopeDelegated, Timeout: chatTimeout, Handler: h.chat},
 		{Op: contract.AgentRunOp, Scope: ScopeDelegated, Timeout: time.Duration(contract.MaxAgentWait+10) * time.Second, Handler: h.agentRun},
 		{Op: contract.AgentResultOp, Scope: ScopeDelegated, Timeout: time.Duration(contract.MaxAgentWait+10) * time.Second, Handler: h.agentResult},
 		{Op: contract.ConversationGetOp, Scope: ScopeDelegated, Handler: h.conversationGet},
-		{Op: contract.ConversationPostOp, Scope: ScopeDelegated, Handler: h.conversationPost},
+		{Op: contract.ConversationPostOp, Scope: ScopeDelegated, Timeout: messageTimeout, Handler: h.conversationPost},
 		{Op: contract.InboxPostOp, Scope: ScopeDelegated, Handler: h.inboxPost},
 		{Op: contract.ToolCallOp, Scope: ScopeDelegated, Timeout: toolCallTimeout, Handler: h.toolCall},
 	} {
@@ -277,8 +295,12 @@ func (h *DelegatedHost) get(ctx context.Context, c Call) (json.RawMessage, error
 	// An empty list, not an absent one: it tells the add-on that this host
 	// takes agent IDs.
 	view := contract.DelegationView{Agents: []contract.DelegationAgentRef{}, ToolCalls: new(bool), Conversations: new(bool), Inbox: new(bool),
+		ChatExport: new(bool), MessageFiles: new(bool),
 		Connections: []contract.DelegationConnection{}}
+	*view.MessageFiles = true
 	view.RunsPerHour, view.RunsAtOnce = h.runLimits()
+	// Of the add-on, not of the delegation: told also when there is none.
+	*view.ChatExport = c.holdsOp(contract.WorkspaceExportChatOp)
 	d, err := h.resolve(ctx, c, "")
 	if errors.Is(err, errNoDelegation) {
 		return json.Marshal(view)
@@ -448,6 +470,11 @@ func (h *DelegatedHost) notify(ctx context.Context, c Call) (json.RawMessage, er
 	if req.Purpose != "" && !slices.Contains(h.declared(ctx, c.AddonID).Purposes, req.Purpose) {
 		return nil, fmt.Errorf("%w: purpose is not one of the add-on's notifyPurposes", ErrBadRequest)
 	}
+	files, err := h.openMessageFiles(c.AddonID, req.Files)
+	if err != nil {
+		return nil, err
+	}
+	defer files.close()
 	now := h.now()
 	targets, why := h.notifyTargets(ctx, d, req.Purpose)
 	if len(targets) == 0 {
@@ -457,7 +484,7 @@ func (h *DelegatedHost) notify(ctx context.Context, c Call) (json.RawMessage, er
 			if !h.allow(d.ID, now) {
 				return nil, &refusal{fmt.Sprintf("at most %d messages an hour", NotifyPerHour)}
 			}
-			return h.notifyInbox(ctx, c, d, req.Text)
+			return h.notifyInbox(ctx, c, d, req.Text, files)
 		}
 		return nil, why
 	}
@@ -466,12 +493,17 @@ func (h *DelegatedHost) notify(ctx context.Context, c Call) (json.RawMessage, er
 	if !h.allowN(d.ID, now, len(targets)) {
 		return nil, &refusal{fmt.Sprintf("at most %d messages an hour", NotifyPerHour)}
 	}
+	// Every copy is made before the first message goes.
+	if err := files.stage(ctx, h, c, len(targets)); err != nil {
+		return nil, err
+	}
+	text := files.text(req.Text)
 	notification := delegations.NewToken()
 	code := ""
 	var rows []delegations.Action
 	posts := make([]NotifyPost, 0, len(targets))
-	for _, b := range targets {
-		post := NotifyPost{Binding: b, Text: req.Text, Notification: notification}
+	for i, b := range targets {
+		post := NotifyPost{Binding: b, Text: text, Notification: notification, Files: files.forSend(i)}
 		if len(req.Actions) > 0 {
 			if !b.Buttons {
 				if code == "" {
@@ -496,9 +528,10 @@ func (h *DelegatedHost) notify(ctx context.Context, c Call) (json.RawMessage, er
 	}
 	sent, queuedAny := 0, false
 	var lastErr error
-	for _, post := range posts {
-		queued, err := h.Post(ctx, post)
+	for i, post := range posts {
+		queued, outcomes, err := h.Post(ctx, post)
 		if err != nil {
+			files.failed(i, err)
 			lastErr = err
 			if len(post.Actions) > 0 && len(posts) > 1 {
 				if derr := h.Store.DeleteNotificationOn(ctx, notification, post.Binding.ID); derr != nil {
@@ -510,13 +543,14 @@ func (h *DelegatedHost) notify(ctx context.Context, c Call) (json.RawMessage, er
 		}
 		sent++
 		queuedAny = queuedAny || queued
+		files.took(i, outcomes)
 	}
 	if sent == 0 {
 		h.dropActions(ctx, notification, len(rows))
 		return nil, lastErr
 	}
 	xlog.Info("add-on notification sent", "addon", c.AddonID, "connections", sent, "actions", len(req.Actions), "queued", queuedAny)
-	res := contract.NotifyResult{Delegation: d.ID, Notification: notification, Queued: queuedAny, Buttons: targets[0].Buttons}
+	res := contract.NotifyResult{Delegation: d.ID, Notification: notification, Queued: queuedAny, Buttons: targets[0].Buttons, Files: files.results}
 	if req.Purpose != "" || len(targets) > 1 {
 		res.Connections = sent
 	}
@@ -572,8 +606,8 @@ func (h *DelegatedHost) inboxFallback(ctx context.Context, c Call, d delegations
 
 // notifyInbox puts a message in the person's inbox: its first line is the
 // title and the rest the body. Actions cannot be answered there, so they are
-// left out.
-func (h *DelegatedHost) notifyInbox(ctx context.Context, c Call, d delegations.Delegation, text string) (json.RawMessage, error) {
+// left out. No file goes there: the body names them.
+func (h *DelegatedHost) notifyInbox(ctx context.Context, c Call, d delegations.Delegation, text string, files *messageFiles) (json.RawMessage, error) {
 	if !h.posts.allow(d.ID, h.now(), InboxPostsPerHour) {
 		return nil, &refusal{fmt.Sprintf("at most %d notifications an hour", InboxPostsPerHour)}
 	}
@@ -582,7 +616,11 @@ func (h *DelegatedHost) notifyInbox(ctx context.Context, c Call, d delegations.D
 	if name == "" {
 		name = c.AddonID
 	}
+	files.none(contract.FileReasonNoConnection)
 	title, body := inboxParts(text)
+	if line := files.line(text); line != "" {
+		body = inboxBody(body, line)
+	}
 	n := notify.Notification{Principal: d.UserID, Origin: c.AddonID, Source: notify.SourceAddon,
 		Kind: notify.KindNeedsAttention, Status: notify.StatusOK, Title: title, Body: body,
 		Code: inboxCode, Params: map[string]any{"addon": c.AddonID, "name": name}}
@@ -590,7 +628,25 @@ func (h *DelegatedHost) notifyInbox(ctx context.Context, c Call, d delegations.D
 		return nil, err
 	}
 	xlog.Info("add-on notification in the inbox in place of a connection", "addon", c.AddonID)
-	return json.Marshal(contract.NotifyResult{Delegation: d.ID, Notification: delegations.NewToken(), Inbox: true})
+	return json.Marshal(contract.NotifyResult{Delegation: d.ID, Notification: delegations.NewToken(), Inbox: true, Files: files.results})
+}
+
+// inboxBody ends the body of an inbox row with line, cutting the body so that
+// line stays.
+func inboxBody(body, line string) string {
+	line = cutText(line, contract.MaxInboxBody)
+	room := contract.MaxInboxBody - utf8.RuneCountInString(line) - 1
+	if body == "" || room < 2 {
+		return line
+	}
+	return cutText(body, room) + "\n" + line
+}
+
+func cutText(s string, max int) string {
+	if r := []rune(s); len(r) > max {
+		return string(r[:max-1]) + "…"
+	}
+	return s
 }
 
 // inboxParts cuts a message into the title and the body of an inbox row.
@@ -599,13 +655,7 @@ func inboxParts(text string) (string, string) {
 	title := strings.TrimSpace(lines[0])
 	body := strings.TrimSpace(strings.Join(lines[1:], "\n"))
 	title = strings.ReplaceAll(title, "\t", " ")
-	if r := []rune(title); len(r) > contract.MaxInboxTitle {
-		title = string(r[:contract.MaxInboxTitle-1]) + "…"
-	}
-	if r := []rune(body); len(r) > contract.MaxInboxBody {
-		body = string(r[:contract.MaxInboxBody-1]) + "…"
-	}
-	return title, body
+	return cutText(title, contract.MaxInboxTitle), cutText(body, contract.MaxInboxBody)
 }
 
 // actionRows are the records of the actions of one message. to holds where the

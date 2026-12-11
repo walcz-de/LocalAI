@@ -473,6 +473,16 @@
     "unknown": "L'esito non è ancora noto. Potrebbe essere stato applicato. Controlla lo stato prima di chiedere di nuovo.",
     "refresh": "Controlla lo stato"
   },
+  "artifactViewer": {
+    "private": "Privato, solo per te",
+    "play": "Riproduci",
+    "progress": "Caricamento, {{percent}}%",
+    "truncated": "È mostrato solo il primo MiB.",
+    "broken": "Questo file non può essere mostrato qui.",
+    "left": "Questa pagina ha provato ad aprirne un'altra, quindi è stata chiusa.",
+    "frameTitle": "Anteprima di {{name}}",
+    "retry": "Riprova"
+  },
   "artifact": {
     "title": "File pronto",
     "loading": "Caricamento del file",
@@ -486,6 +496,8 @@
     "failed": "Non è stato possibile completare il file. Non si può scaricare nulla. Esporta di nuovo.",
     "expired": "Questo file è scaduto ed è stato rimosso. I dati di origine non sono cambiati. Esporta di nuovo.",
     "download": "Scarica",
+    "sealed": "Questo file non può essere scaricato né visualizzato in anteprima.",
+    "openPreview": "Apri anteprima",
     "states": {
       "loading": "Caricamento",
       "withdrawn": "Non disponibile",
@@ -935,6 +947,12 @@
     "existingGrants": "Questa installazione usa solo i permessi esistenti. Non concede nuovi accessi all’host.",
     "cannotInstallBlocked": "Questo add-on richiede {{ops}}, che la politica dell'amministratore blocca. Non può essere installato.",
     "cannotInstallUnsupported": "Questo add-on richiede {{ops}}, che questo LocalAI non supporta. Non può essere installato.",
+    "cannotInstallUnavailable": "Questo add-on richiede {{ops}}, che non è disponibile in questo deployment. Non può essere installato.",
+    "unavailable": {
+      "intro": "Queste operazioni non possono essere eseguite qui. Non vengono proposte per l'approvazione e per esse non viene concesso nulla.",
+      "required": "Obbligatoria",
+      "title": "Non disponibile in questo deployment"
+    },
     "chip": "In attesa di approvazione",
     "confirm": {
       "revokeBody": "{{name}} perde tutto ciò che hai consentito tu o l'interruttore generale. I permessi del deployment restano. Se perde un accesso necessario, si ferma.",
@@ -974,6 +992,7 @@
       "unsigned_not_acknowledged": "Non è stato installato nulla. Controlla di nuovo il componente aggiuntivo e conferma che ti fidi.",
       "approval_stale": "Il pacchetto è cambiato da quando l'hai guardato. Controlla il nuovo elenco e approva di nuovo.",
       "blocked_by_policy": "La politica dell'amministratore blocca un'operazione necessaria a questo add-on. Non è cambiato nulla.",
+      "operation_unavailable": "Un'operazione richiesta da questo add-on non è disponibile in questo deployment. Non è stato modificato nulla.",
       "locked_by_deployment": "L’accesso all’host è bloccato. Non puoi modificarlo qui.",
       "install_locked_deployment": "Installazione non messa in coda. L'amministratore del server ha disattivato le modifiche ai permessi dell'host dal browser.",
       "install_locked_no_auth": "Installazione non messa in coda. L'accesso degli utenti è disattivato, quindi questo server non consente di modificare i permessi dell'host dal browser.",

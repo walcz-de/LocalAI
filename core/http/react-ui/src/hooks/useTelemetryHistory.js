@@ -1,53 +1,78 @@
-import { useCallback, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { nodesApi, resourcesApi } from '../utils/api'
-import { runBounded } from '../utils/nodeFleet'
-import { readHistory, series, sumHistories } from '../utils/nodeTelemetry'
+import { readDaily } from '../utils/history'
+import { readBatch, readHistory } from '../utils/nodeTelemetry'
 import { usePolling } from './usePolling'
 
-// The last hour of one source's readings. It polls only while `enabled` (a
-// detail page or an open inspector is on screen) and, like every poll here,
-// stops while the tab is hidden. A failed read, or a backend that has no
-// history, leaves `history` null and the pages draw no graph.
-//
-//   key     the worker id, or 'local' for this host
-export function useTelemetryHistory(key, { enabled = true, intervalMs = 10_000 } = {}) {
-  const [state, setState] = useState({ key: null, history: null })
-  const read = useCallback(async () => {
-    try {
-      const answer = key === 'local' ? await resourcesApi.history() : await nodesApi.history(key)
-      setState({ key, history: readHistory(answer) })
-    } catch {
-      setState({ key, history: null })
-    }
-  }, [key])
-  usePolling(read, intervalMs, { enabled: enabled && Boolean(key) })
-  // Another worker's graph must never show under this one while it loads.
-  return state.key === key ? state.history : null
+// Polls `read`, and reads at once when it changes: another worker, window or
+// range must not wait for the next tick.
+function useSourcePolling(read, intervalMs, enabled) {
+  usePolling(read, intervalMs, { enabled, immediate: false })
+  useEffect(() => { if (enabled) void read() }, [read, enabled])
 }
 
-// The graphs of the roster: the generated tokens per second of every worker
-// that reports a rate (one small graph per row) and their sum (the strip). One
-// point is 30 s of history, so it is read at that rhythm. Above MAX_WORKERS the
-// reads would cost too much and no graph is drawn.
-//
-//   returns { total: [numbers], byNode: Map(id -> [numbers and nulls]) }
-const MAX_WORKERS = 32
-const NONE = Object.freeze({ total: [], byNode: new Map() })
-export function useFleetHistory(ids, { enabled = true, intervalMs = 30_000 } = {}) {
-  const [state, setState] = useState(NONE)
-  const idsRef = useRef(ids)
-  idsRef.current = ids
-  const wanted = ids.length > 0 && ids.length <= MAX_WORKERS
+// One source's readings over a window (the last hour by default). `key` is the
+// worker id, or 'local' for this host. It is undefined until the first answer,
+// null when the source has none, and a failed poll keeps what the last one
+// gave: a blip must not blank a graph.
+export function useTelemetryHistory(key, { enabled = true, window = '1h', intervalMs = window === '1h' ? 10_000 : 60_000 } = {}) {
+  const [state, setState] = useState({ source: null, history: undefined })
+  const source = `${key} ${window}`
+  const wanted = useRef(source)
+  wanted.current = source
   const read = useCallback(async () => {
-    const list = idsRef.current
-    if (list.length === 0 || list.length > MAX_WORKERS) { setState(NONE); return }
-    const results = await runBounded(list, 4, id => nodesApi.history(id))
-    const histories = results.map(result => (result.status === 'fulfilled' ? readHistory(result.value) : null))
-    setState({
-      total: sumHistories(histories, 'tps'),
-      byNode: new Map(list.map((id, index) => [id, series(histories[index], 'tps')])),
-    })
+    try {
+      const answer = key === 'local' ? await resourcesApi.history(window) : await nodesApi.history(key, window)
+      // A slow answer of the source that was asked before is dropped.
+      if (wanted.current === source) setState({ source, history: readHistory(answer) })
+    } catch {
+      if (wanted.current !== source) return
+      setState(current => (current.source === source ? current : { source, history: null }))
+    }
+  }, [key, window, source])
+  useSourcePolling(read, intervalMs, enabled && Boolean(key))
+  // Another worker's graph must never show under this one while it loads.
+  return state.source === source ? state.history : undefined
+}
+
+// The stored days of one source: the worker id, 'local' for this host, or
+// 'cluster' for all workers. `data` is undefined while loading.
+export function useDailyHistory(key, days) {
+  const source = `${key} ${days}`
+  const [state, setState] = useState({ source: null, data: undefined, error: null })
+  const wanted = useRef(source)
+  wanted.current = source
+  const read = useCallback(async () => {
+    try {
+      let answer
+      if (key === 'local') answer = await resourcesApi.daily(days)
+      else if (key === 'cluster') answer = await nodesApi.dailyAll(days)
+      else answer = await nodesApi.daily(key, days)
+      const data = readDaily(answer)
+      if (!data) throw new Error('unexpected answer')
+      if (wanted.current === source) setState({ source, data, error: null })
+    } catch (error) {
+      if (wanted.current !== source) return
+      setState(current => (current.source === source && current.data ? current : { source, data: undefined, error }))
+    }
+  }, [key, days, source])
+  useSourcePolling(read, 60_000, true)
+  return state.source === source ? { data: state.data, error: state.error, retry: read } : { data: undefined, error: null, retry: read }
+}
+
+// The downsampled hour of every worker and their sum, in one request. A point
+// covers 90 s, so it is read at half a minute. Undefined until the first
+// answer, null when the server has none; a failed poll keeps the last one.
+export function useFleetHistory({ enabled = true, intervalMs = 30_000 } = {}) {
+  const [batch, setBatch] = useState(undefined)
+  const read = useCallback(async () => {
+    try {
+      const next = readBatch(await nodesApi.historyAll())
+      if (next) setBatch(next)
+    } catch {
+      setBatch(current => current ?? null)
+    }
   }, [])
-  usePolling(read, intervalMs, { enabled: enabled && wanted })
-  return wanted ? state : NONE
+  usePolling(read, intervalMs, { enabled })
+  return batch
 }

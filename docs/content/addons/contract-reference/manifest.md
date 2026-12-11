@@ -78,7 +78,7 @@ The four compatibility ranges above are integers that every published add-on sta
 without making every published add-on incompatible, so the host also has a **feature
 level**: one integer that counts the additive manifest features it understands.
 
-- The host declares its level (`contract.HostFeatureLevel`). This version has level 28. Level 23 adds `librarySources` for signed-file installation.
+- The host declares its level (`contract.HostFeatureLevel`). This version has level 29. Level 23 adds `librarySources` for signed-file installation. Level 29 adds no manifest field: it is [`workspace.export.chat`]({{% relref "/addons/contract-reference/host-operations#export-a-file-of-the-calling-chat-feature-level-29" %}}) and the [files of a message]({{% relref "/addons/contract-reference/host-operations#send-files-with-a-message-feature-level-29" %}}) (`delegation.get` returns `chatExport` and `messageFiles`).
   A host that predates the levels is level 1.
 - A manifest may set `featureLevel` (a positive integer, default 1). It states the level
   the add-on needs. A manifest that uses a field of a higher level must say so: the
@@ -489,6 +489,9 @@ draw the same thing.
   `allowCustom` (a typed name is accepted); `clearable`; `searchable`; `variant`
   (`chip` or `field`); `models` and `loading` when the add-on holds the list itself.
   `HomeModelPicker` and `ModelSelector` stay as names for the same picker.
+- `sdk.ui` also has the two views of a private file result: `ArtifactCard` and
+  `ArtifactViewer`, which shows a picture, video, text or HTML file in place. See
+  [Show a file in the page]({{% relref "/addons/contract-reference/apps-and-pages#show-a-file-in-the-page" %}}).
 - `sdk.ui` also has the settings kit, for a settings section or any form: see
   [The settings kit](#the-settings-kit).
 - `sdk.ui` also has the Share dialog, `ShareDialog`, and the role and sharing line

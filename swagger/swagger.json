@@ -1252,7 +1252,7 @@
                         }
                     },
                     "409": {
-                        "description": "revision_conflict or approval_stale",
+                        "description": "revision_conflict, approval_stale or operation_unavailable",
                         "schema": {
                             "$ref": "#/definitions/addons.AddonErrorResponse"
                         }
@@ -1268,7 +1268,7 @@
         },
         "/api/addons/host-grants/preview": {
             "post": {
-                "description": "Administrators only (an administrator's session or API key). The owner resolves and stages the release, reads the verified manifest of the staged package, computes the answer against the policy and discards the stage. Returns the digest of the staged package, the requested operations with plain text and risk, and for each one held (already allowed), grantable, blocked (a deny rule, which wins over every grant) or unsupported; canInstall false with blockedRequired when a required operation is blocked; whether the blanket approval would grant on install; the revision of the grants document; and a single-use nonce (five minutes, bound to the caller's credential, the add-on, the digest and the revision) that the install must present. Operations granted before an earlier uninstall carry hinted true so the dialog may tick them; a hint grants nothing. Changes no state.",
+                "description": "Administrators only (an administrator's session or API key). The owner resolves and stages the release, reads the verified manifest of the staged package, computes the answer against the policy and discards the stage. Returns the digest of the staged package, the requested operations with plain text and risk, and for each one held (already allowed), grantable, blocked (a deny rule, which wins over every grant) or unsupported; canInstall false with blockedRequired when a required operation is blocked; the declared operations this deployment cannot run in unavailable, with the reason (not offered for approval; a required one makes canInstall false); whether the blanket approval would grant on install; the revision of the grants document; and a single-use nonce (five minutes, bound to the caller's credential, the add-on, the digest and the revision) that the install must present. Operations granted before an earlier uninstall carry hinted true so the dialog may tick them; a hint grants nothing. Changes no state.",
                 "consumes": [
                     "application/json"
                 ],
@@ -1445,7 +1445,7 @@
                         }
                     },
                     "409": {
-                        "description": "revision_conflict or operation_conflict",
+                        "description": "revision_conflict, operation_conflict or operation_unavailable",
                         "schema": {
                             "$ref": "#/definitions/addons.AddonErrorResponse"
                         }
@@ -19965,6 +19965,74 @@
                 }
             }
         },
+        "/api/nodes/history": {
+            "get": {
+                "tags": [
+                    "Nodes"
+                ],
+                "summary": "Read the downsampled telemetry history of every node",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "How far back, such as 15m or 1h. Longer than 1h is clamped.",
+                        "name": "window",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "The width of one point, such as 90s. Rounded up to a multiple of 30s.",
+                        "name": "step",
+                        "in": "query"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/hosttelemetry.Batch"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/schema.ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/api/nodes/history/daily": {
+            "get": {
+                "description": "Returns the sum of all workers for each of the last UTC days, and the totals of each worker over the range. A worker that was removed keeps its history until it expires. Admin only.",
+                "tags": [
+                    "Nodes"
+                ],
+                "summary": "Read the daily history of the cluster",
+                "parameters": [
+                    {
+                        "type": "integer",
+                        "default": 30,
+                        "description": "How many days, 1 to 90.",
+                        "name": "days",
+                        "in": "query"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/hosthistory.Cluster"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/schema.ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
         "/api/nodes/models": {
             "get": {
                 "tags": [
@@ -19979,6 +20047,23 @@
                             "items": {
                                 "$ref": "#/definitions/nodes.NodeModel"
                             }
+                        }
+                    }
+                }
+            }
+        },
+        "/api/nodes/summary": {
+            "get": {
+                "description": "Returns the sum of the tokens per second and of the power draw of the healthy nodes, how many nodes reported power, and how many nodes were counted. A total is left out when no node reports it. Admin only.",
+                "tags": [
+                    "Nodes"
+                ],
+                "summary": "Read the cluster totals of the node telemetry",
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/hosttelemetry.Summary"
                         }
                     }
                 }
@@ -20037,6 +20122,98 @@
                         "schema": {
                             "type": "object",
                             "additionalProperties": true
+                        }
+                    }
+                }
+            }
+        },
+        "/api/nodes/{id}/history": {
+            "get": {
+                "description": "Returns the points of tokens per second, power draw, GPU utilisation and memory use of one node, oldest first, with a summary of the window. Up to 1h the points are 30 seconds wide and in the memory of the frontend; a longer window reads the stored 5-minute history (steps of 5m up to 6h, 15m up to 24h, 1h beyond). Without a store the answer covers the last hour and says so in window_seconds. A value that was not known at that time is null. Admin only.",
+                "tags": [
+                    "Nodes"
+                ],
+                "summary": "Read the telemetry history of a node",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Node ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "default": "1h",
+                        "description": "How far back to read, such as 15m, 1h, 6h, 24h or 7d. A longer window is clamped to 7d.",
+                        "name": "window",
+                        "in": "query"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/hosttelemetry.History"
+                        }
+                    },
+                    "400": {
+                        "description": "invalid window",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": true
+                        }
+                    },
+                    "404": {
+                        "description": "node not found",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": true
+                        }
+                    }
+                }
+            }
+        },
+        "/api/nodes/{id}/history/daily": {
+            "get": {
+                "description": "Returns one entry for each of the last UTC days, oldest first, with the totals of the last seven days and of the seven before. A day with no data has a null summary. stored is false, and days empty, when the server keeps no history. Admin only.",
+                "tags": [
+                    "Nodes"
+                ],
+                "summary": "Read the daily history of a node",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Node ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "integer",
+                        "default": 30,
+                        "description": "How many days, 1 to 90.",
+                        "name": "days",
+                        "in": "query"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/hosthistory.Daily"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/schema.ErrorResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/schema.ErrorResponse"
                         }
                     }
                 }
@@ -20227,6 +20404,211 @@
                     },
                     "404": {
                         "description": "node not found",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": true
+                        }
+                    }
+                }
+            }
+        },
+        "/api/nodes/{id}/reclaim": {
+            "get": {
+                "description": "Effective settings and their source, availability, disk usage, staged models and recent deletions of one worker. An older or unreachable worker answers 200 with supported or reachable false.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "storage"
+                ],
+                "summary": "Storage reclaim of a node",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Node ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/nodes.NodeStorageView"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": true
+                        }
+                    }
+                }
+            }
+        },
+        "/api/nodes/{id}/reclaim/run": {
+            "post": {
+                "description": "dry_run defaults to true. A real run deletes the least recently used items of one category of one worker. It answers 409 storage_reclaim_disabled when the category is off, and 409 storage_reclaim_blocked, naming the reason, when the worker may not delete now.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "storage"
+                ],
+                "summary": "Preview or run the storage reclaim of a node",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Node ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "Category and dry_run",
+                        "name": "request",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/localai.NodeStorageRunRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/nodes.NodeStorageRunView"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": true
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": true
+                        }
+                    },
+                    "409": {
+                        "description": "Conflict",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": true
+                        }
+                    },
+                    "507": {
+                        "description": "Insufficient Storage",
+                        "schema": {
+                            "$ref": "#/definitions/localai.StorageLimitError"
+                        }
+                    }
+                }
+            }
+        },
+        "/api/nodes/{id}/reclaim/settings": {
+            "put": {
+                "description": "Overrides the flags of one worker without a restart. The override is stored in the cluster and survives restarts. The fields given are merged into the override: an absent category or field keeps what it had, and a field set to null is removed, so the flag of the worker applies again. A category with no field and an unknown field are refused with 400. DELETE clears a whole override.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "storage"
+                ],
+                "summary": "Set the storage reclaim override of a node",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Node ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "Settings per category",
+                        "name": "request",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/localai.NodeStorageSettingsRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/nodes.NodeStorageView"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": true
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": true
+                        }
+                    }
+                }
+            },
+            "delete": {
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "storage"
+                ],
+                "summary": "Clear the storage reclaim override of a node",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Node ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "models or staging; empty clears both",
+                        "name": "category",
+                        "in": "query"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/nodes.NodeStorageView"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": true
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
                         "schema": {
                             "type": "object",
                             "additionalProperties": true
@@ -20440,6 +20822,90 @@
                             "type": "object",
                             "additionalProperties": {
                                 "type": "boolean"
+                            }
+                        }
+                    },
+                    "404": {
+                        "description": "node not found",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": true
+                        }
+                    }
+                }
+            }
+        },
+        "/api/nodes/{id}/weight": {
+            "put": {
+                "tags": [
+                    "Nodes"
+                ],
+                "summary": "Update a node's routing weight",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Node ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "New weight (integer \u003e= 1)",
+                        "name": "request",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/localai.UpdateNodeWeightRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "type": "integer"
+                            }
+                        }
+                    },
+                    "400": {
+                        "description": "invalid weight",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": true
+                        }
+                    },
+                    "404": {
+                        "description": "node not found",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": true
+                        }
+                    }
+                }
+            },
+            "delete": {
+                "tags": [
+                    "Nodes"
+                ],
+                "summary": "Reset a node's routing weight to the default",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Node ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "type": "integer"
                             }
                         }
                     },
@@ -23507,6 +23973,72 @@
                         "description": "Service Unavailable",
                         "schema": {
                             "$ref": "#/definitions/schema.ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/api/resources/history": {
+            "get": {
+                "description": "Returns the points of tokens per second, power draw, GPU utilisation and memory use of the machine that runs this server, oldest first, with a summary of the window. Up to 1h the points are 30 seconds wide and in memory; a longer window reads the stored 5-minute history (steps of 5m up to 6h, 15m up to 24h, 1h beyond). Without a store the answer covers the last hour and says so in window_seconds. A value that was not known at that time is null. Admin only.",
+                "tags": [
+                    "Monitoring"
+                ],
+                "summary": "Read the telemetry history of this machine",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "default": "1h",
+                        "description": "How far back to read, such as 1h, 6h, 24h or 7d. A longer window is clamped to 7d.",
+                        "name": "window",
+                        "in": "query"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/hosttelemetry.History"
+                        }
+                    },
+                    "400": {
+                        "description": "invalid window",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": true
+                        }
+                    }
+                }
+            }
+        },
+        "/api/resources/history/daily": {
+            "get": {
+                "description": "Returns one entry for each of the last UTC days, oldest first, with the totals of the last seven days and of the seven before. A day with no data has a null summary. stored is false, and days empty, when the server keeps no history. A frontend of a cluster does not store its own machine: read /api/nodes/history/daily there. Admin only.",
+                "tags": [
+                    "Monitoring"
+                ],
+                "summary": "Read the daily history of this machine",
+                "parameters": [
+                    {
+                        "type": "integer",
+                        "default": 30,
+                        "description": "How many days, 1 to 90.",
+                        "name": "days",
+                        "in": "query"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/hosthistory.Daily"
+                        }
+                    },
+                    "400": {
+                        "description": "invalid days",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": true
                         }
                     }
                 }
@@ -30886,14 +31418,14 @@
         "enginesettings.Capability": {
             "type": "string",
             "enum": [
-                "drafting",
                 "command-line",
-                "tensor-placement"
+                "tensor-placement",
+                "drafting"
             ],
             "x-enum-varnames": [
-                "CapabilityDrafting",
                 "CapabilityCommandLine",
-                "CapabilityTensorPlacement"
+                "CapabilityTensorPlacement",
+                "CapabilityDrafting"
             ]
         },
         "enginesettings.Choice": {
@@ -32343,6 +32875,13 @@
                 "upgrade": {
                     "description": "Upgrade is true if the operation re-installs a backend to move it to a\nnewer build. Without it an upgrade reads as an install: the UI needs the\ndifference for its wording and for what Retry has to call.",
                     "type": "boolean"
+                },
+                "warnings": {
+                    "description": "Warnings are notes the operation raised without failing: today, what the\nGGUF malware scan found in a downloaded file. They stay on the status\n(and on the history record) so the UI can show them next to the outcome.",
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
                 }
             }
         },
@@ -33119,6 +33658,13 @@
                 "title": {
                     "type": "string"
                 },
+                "unavailable": {
+                    "description": "Unavailable lists the declared operations, required and optional, that\nthis deployment cannot run. They are not in Ops and cannot be approved.\nAn unavailable required operation makes CanInstall false.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/gateway.HostOpUnavailable"
+                    }
+                },
                 "version": {
                     "type": "string"
                 }
@@ -33193,6 +33739,17 @@
                 },
                 "revision": {
                     "type": "integer"
+                }
+            }
+        },
+        "gateway.HostOpUnavailable": {
+            "type": "object",
+            "properties": {
+                "op": {
+                    "type": "string"
+                },
+                "reason": {
+                    "type": "string"
                 }
             }
         },
@@ -33889,6 +34446,115 @@
                 }
             }
         },
+        "hosthistory.Cluster": {
+            "type": "object",
+            "properties": {
+                "days": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/hosthistory.Day"
+                    }
+                },
+                "last_7_days": {
+                    "description": "Last7 is today and the six days before it, Previous7 the seven before\nthose, whatever the range of Days.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/hosthistory.Period"
+                        }
+                    ]
+                },
+                "previous_7_days": {
+                    "$ref": "#/definitions/hosthistory.Period"
+                },
+                "stored": {
+                    "description": "Stored is false when the server keeps no history beyond the last hour.\nDays is then empty.",
+                    "type": "boolean"
+                },
+                "workers": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/hosthistory.WorkerTotals"
+                    }
+                }
+            }
+        },
+        "hosthistory.Daily": {
+            "type": "object",
+            "properties": {
+                "days": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/hosthistory.Day"
+                    }
+                },
+                "last_7_days": {
+                    "description": "Last7 is today and the six days before it, Previous7 the seven before\nthose, whatever the range of Days.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/hosthistory.Period"
+                        }
+                    ]
+                },
+                "previous_7_days": {
+                    "$ref": "#/definitions/hosthistory.Period"
+                },
+                "stored": {
+                    "description": "Stored is false when the server keeps no history beyond the last hour.\nDays is then empty.",
+                    "type": "boolean"
+                }
+            }
+        },
+        "hosthistory.Day": {
+            "type": "object",
+            "properties": {
+                "date": {
+                    "type": "string"
+                },
+                "partial": {
+                    "description": "Partial is a day that is still running or was observed for only a part.",
+                    "type": "boolean"
+                },
+                "summary": {
+                    "$ref": "#/definitions/hosttelemetry.WindowSummary"
+                },
+                "workers": {
+                    "description": "Workers is how many workers have data on the day, in a cluster answer.",
+                    "type": "integer"
+                }
+            }
+        },
+        "hosthistory.Period": {
+            "type": "object",
+            "properties": {
+                "days_with_data": {
+                    "type": "integer"
+                },
+                "summary": {
+                    "$ref": "#/definitions/hosttelemetry.WindowSummary"
+                }
+            }
+        },
+        "hosthistory.WorkerTotals": {
+            "type": "object",
+            "properties": {
+                "days_with_data": {
+                    "type": "integer"
+                },
+                "id": {
+                    "type": "string"
+                },
+                "name": {
+                    "type": "string"
+                },
+                "removed": {
+                    "description": "Removed is a worker that has history and is not registered any more.",
+                    "type": "boolean"
+                },
+                "summary": {
+                    "$ref": "#/definitions/hosttelemetry.WindowSummary"
+                }
+            }
+        },
         "hostops.RequestSummary": {
             "type": "object",
             "properties": {
@@ -33943,6 +34609,202 @@
                 },
                 "requiredCount": {
                     "type": "integer"
+                }
+            }
+        },
+        "hosttelemetry.Batch": {
+            "type": "object",
+            "properties": {
+                "interval_seconds": {
+                    "type": "integer"
+                },
+                "nodes": {
+                    "type": "object",
+                    "additionalProperties": {
+                        "$ref": "#/definitions/hosttelemetry.Series"
+                    }
+                },
+                "total": {
+                    "description": "Total adds up the tokens per second of the machines. Its other values\nare null.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/hosttelemetry.Series"
+                        }
+                    ]
+                }
+            }
+        },
+        "hosttelemetry.Figures": {
+            "type": "object",
+            "properties": {
+                "average": {
+                    "type": "number"
+                },
+                "peak": {
+                    "type": "number"
+                }
+            }
+        },
+        "hosttelemetry.History": {
+            "type": "object",
+            "properties": {
+                "interval_seconds": {
+                    "type": "integer"
+                },
+                "points": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/hosttelemetry.Point"
+                    }
+                },
+                "stored": {
+                    "description": "Stored says that the server keeps history beyond the last hour.",
+                    "type": "boolean"
+                },
+                "summary": {
+                    "$ref": "#/definitions/hosttelemetry.WindowSummary"
+                },
+                "window_seconds": {
+                    "description": "WindowSeconds is the window the answer covers, which is shorter than\nthe one asked when there is no stored history.",
+                    "type": "integer"
+                }
+            }
+        },
+        "hosttelemetry.Last": {
+            "type": "object",
+            "properties": {
+                "gpu_utilization_percent": {
+                    "$ref": "#/definitions/hosttelemetry.Reading"
+                },
+                "power_watts": {
+                    "$ref": "#/definitions/hosttelemetry.Reading"
+                },
+                "ram_used_percent": {
+                    "$ref": "#/definitions/hosttelemetry.Reading"
+                },
+                "tokens_per_second": {
+                    "$ref": "#/definitions/hosttelemetry.Reading"
+                },
+                "vram_used_percent": {
+                    "$ref": "#/definitions/hosttelemetry.Reading"
+                }
+            }
+        },
+        "hosttelemetry.Point": {
+            "type": "object",
+            "properties": {
+                "gpu_utilization_percent": {
+                    "type": "number"
+                },
+                "power_watts": {
+                    "type": "number"
+                },
+                "ram_used_percent": {
+                    "description": "RAMUsedPercent is the used share of the system memory, for the machines\nwhose models do not run in a GPU memory of their own.",
+                    "type": "number"
+                },
+                "tokens_per_second": {
+                    "type": "number"
+                },
+                "ts": {
+                    "type": "string"
+                },
+                "untimed": {
+                    "description": "Untimed says why TokensPerSecond is null: something generated in the\ninterval and its backend gave no generation timing. It tells a machine\nthat cannot be rated from one that was not observed.",
+                    "type": "boolean"
+                },
+                "vram_used_percent": {
+                    "type": "number"
+                }
+            }
+        },
+        "hosttelemetry.Reading": {
+            "type": "object",
+            "properties": {
+                "ts": {
+                    "type": "string"
+                },
+                "value": {
+                    "type": "number"
+                }
+            }
+        },
+        "hosttelemetry.Series": {
+            "type": "object",
+            "properties": {
+                "last": {
+                    "$ref": "#/definitions/hosttelemetry.Last"
+                },
+                "points": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/hosttelemetry.Point"
+                    }
+                }
+            }
+        },
+        "hosttelemetry.Summary": {
+            "type": "object",
+            "properties": {
+                "nodes": {
+                    "description": "Nodes is how many nodes the totals were asked for.",
+                    "type": "integer"
+                },
+                "power_reporting_nodes": {
+                    "description": "PowerReportingNodes is how many nodes gave a power reading, so a total\nthat misses some nodes can be told from a complete one.",
+                    "type": "integer"
+                },
+                "total_power_watts": {
+                    "type": "number"
+                },
+                "total_tokens_per_second": {
+                    "type": "number"
+                }
+            }
+        },
+        "hosttelemetry.WindowSummary": {
+            "type": "object",
+            "properties": {
+                "average_tokens_per_second": {
+                    "description": "AverageTokensPerSecond is the rate while generating.",
+                    "type": "number"
+                },
+                "energy_wh": {
+                    "description": "EnergyWh is the energy of the power readings over the observed time.",
+                    "type": "number"
+                },
+                "gpu_utilization_percent": {
+                    "$ref": "#/definitions/hosttelemetry.Figures"
+                },
+                "observed_seconds": {
+                    "description": "ObservedSeconds is how long the machine was seen in the window.",
+                    "type": "integer"
+                },
+                "p5_tokens_per_second": {
+                    "description": "RateP5TokensPerSecond is the rate that 95% of the requests beat.",
+                    "type": "number"
+                },
+                "power_watts": {
+                    "$ref": "#/definitions/hosttelemetry.Figures"
+                },
+                "ram_used_percent": {
+                    "$ref": "#/definitions/hosttelemetry.Figures"
+                },
+                "requests": {
+                    "type": "integer"
+                },
+                "tokens": {
+                    "description": "Tokens is the number of tokens generated.",
+                    "type": "number"
+                },
+                "ttft_p50_ms": {
+                    "type": "number"
+                },
+                "ttft_p95_ms": {
+                    "type": "number"
+                },
+                "vram_used_percent": {
+                    "$ref": "#/definitions/hosttelemetry.Figures"
                 }
             }
         },
@@ -34700,6 +35562,30 @@
                 }
             }
         },
+        "localai.NodeStorageRunRequest": {
+            "type": "object",
+            "properties": {
+                "category": {
+                    "description": "Category is models or staging.",
+                    "type": "string"
+                },
+                "dry_run": {
+                    "description": "DryRun defaults to true: nothing is deleted unless it is false.",
+                    "type": "boolean"
+                }
+            }
+        },
+        "localai.NodeStorageSettingsRequest": {
+            "type": "object",
+            "properties": {
+                "models": {
+                    "$ref": "#/definitions/workerctl.ReclaimLimitsPatch"
+                },
+                "staging": {
+                    "$ref": "#/definitions/workerctl.ReclaimLimitsPatch"
+                }
+            }
+        },
         "localai.PromptCacheClearRequest": {
             "type": "object",
             "properties": {
@@ -35081,6 +35967,15 @@
             "properties": {
                 "value": {
                     "description": "Value is the new per-model replica cap on this node. Must be \u003e= 1.",
+                    "type": "integer"
+                }
+            }
+        },
+        "localai.UpdateNodeWeightRequest": {
+            "type": "object",
+            "properties": {
+                "weight": {
+                    "description": "Weight is the relative routing weight, an integer \u003e= 1 (default 100).",
                     "type": "integer"
                 }
             }
@@ -36115,8 +37010,87 @@
                     "description": "staging, loading, loaded, unloading, idle",
                     "type": "string"
                 },
+                "tokens_per_second": {
+                    "description": "TokensPerSecond is the generation rate of the model on this node over\nthe last 10 s. It is not stored. Absent when the model did not generate.",
+                    "type": "number"
+                },
+                "ttft_p50_ms": {
+                    "description": "TTFTP50Ms is the median time to first token of the model on this node\nover the last 5 min. It is not stored. Absent when no request gave one.",
+                    "type": "number"
+                },
                 "updated_at": {
                     "type": "string"
+                }
+            }
+        },
+        "nodes.NodeStorageRunView": {
+            "type": "object",
+            "properties": {
+                "message": {
+                    "type": "string"
+                },
+                "node_id": {
+                    "type": "string"
+                },
+                "plan": {
+                    "$ref": "#/definitions/reclaim.PlanView"
+                },
+                "reachable": {
+                    "type": "boolean"
+                },
+                "reason": {
+                    "description": "Reason is as in NodeStorageView, or says why the category deletes\nnothing: disabled, shared_directory, older_workers, unverified,\nfrontend_unreachable or overlapping_directories.",
+                    "type": "string"
+                },
+                "supported": {
+                    "type": "boolean"
+                }
+            }
+        },
+        "nodes.NodeStorageView": {
+            "type": "object",
+            "properties": {
+                "categories": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/workerctl.ReclaimCategoryState"
+                    }
+                },
+                "message": {
+                    "type": "string"
+                },
+                "node_id": {
+                    "type": "string"
+                },
+                "node_name": {
+                    "type": "string"
+                },
+                "override": {
+                    "description": "Override is what an admin set. OverrideApplied is true when the worker\nruns this revision.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/workerctl.ReclaimOverride"
+                        }
+                    ]
+                },
+                "override_applied": {
+                    "type": "boolean"
+                },
+                "reachable": {
+                    "type": "boolean"
+                },
+                "reason": {
+                    "type": "string"
+                },
+                "recent_events": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/reclaim.EventView"
+                    }
+                },
+                "supported": {
+                    "description": "Supported is false for a node that has no storage reclaim to control,\nsuch as a worker of an older version. Reachable is false when a\nsupported worker did not answer. Reason is empty when both are true,\nelse older_worker, not_a_backend_node, pending or unreachable.",
+                    "type": "boolean"
                 }
             }
         },
@@ -55105,6 +56079,14 @@
                 "size_vram": {
                     "description": "SizeVRAM is DRM-accounted resident device memory in bytes. Nil means\nthe backend process tree has no complete supported reading.",
                     "type": "integer"
+                },
+                "tokens_per_second": {
+                    "description": "TokensPerSecond is the generation rate of the model on this machine\nover the last 10 s. Absent when the model did not generate.",
+                    "type": "number"
+                },
+                "ttft_p50_ms": {
+                    "description": "TTFTP50Ms is the median time to first token of the model on this\nmachine over the last 5 min. Absent when no request gave one.",
+                    "type": "number"
                 }
             }
         },
@@ -56606,6 +57588,169 @@
                 },
                 "vramDisplay": {
                     "type": "string"
+                }
+            }
+        },
+        "workerctl.ReclaimBool": {
+            "type": "object",
+            "properties": {
+                "source": {
+                    "type": "string"
+                },
+                "value": {
+                    "type": "boolean"
+                }
+            }
+        },
+        "workerctl.ReclaimCategoryState": {
+            "type": "object",
+            "properties": {
+                "available": {
+                    "description": "Available: the category is on and may delete now.",
+                    "type": "boolean"
+                },
+                "category": {
+                    "type": "string"
+                },
+                "disk_free_bytes": {
+                    "type": "integer"
+                },
+                "disk_total_bytes": {
+                    "type": "integer"
+                },
+                "error": {
+                    "type": "string"
+                },
+                "item_count": {
+                    "type": "integer"
+                },
+                "limits": {
+                    "$ref": "#/definitions/reclaim.LimitsView"
+                },
+                "message": {
+                    "type": "string"
+                },
+                "models": {
+                    "description": "Models lists the staged models, least recently used first, up to\nreclaim.MaxListedItems. Only the models category has them.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/workerctl.StagedModelInfo"
+                    }
+                },
+                "models_total": {
+                    "type": "integer"
+                },
+                "protected_count": {
+                    "type": "integer"
+                },
+                "settings": {
+                    "$ref": "#/definitions/workerctl.ReclaimSettingsView"
+                },
+                "unavailable_reason": {
+                    "description": "Reason is empty when available, else disabled, shared_directory,\nolder_workers, unverified, frontend_unreachable or\noverlapping_directories. Message says it in words.",
+                    "type": "string"
+                },
+                "used_bytes": {
+                    "type": "integer"
+                }
+            }
+        },
+        "workerctl.ReclaimLimits": {
+            "type": "object",
+            "properties": {
+                "enabled": {
+                    "type": "boolean"
+                },
+                "max_size": {
+                    "type": "string"
+                },
+                "min_free": {
+                    "type": "string"
+                },
+                "ttl": {
+                    "type": "string"
+                }
+            }
+        },
+        "workerctl.ReclaimLimitsPatch": {
+            "type": "object",
+            "properties": {
+                "enabled": {
+                    "type": "boolean"
+                },
+                "max_size": {
+                    "type": "string"
+                },
+                "min_free": {
+                    "type": "string"
+                },
+                "ttl": {
+                    "type": "string"
+                }
+            }
+        },
+        "workerctl.ReclaimOverride": {
+            "type": "object",
+            "properties": {
+                "models": {
+                    "$ref": "#/definitions/workerctl.ReclaimLimits"
+                },
+                "revision": {
+                    "description": "Revision grows with every change, also with a clear. A worker ignores a\nrevision older than the one it runs.",
+                    "type": "integer"
+                },
+                "staging": {
+                    "$ref": "#/definitions/workerctl.ReclaimLimits"
+                }
+            }
+        },
+        "workerctl.ReclaimSettingsView": {
+            "type": "object",
+            "properties": {
+                "enabled": {
+                    "$ref": "#/definitions/workerctl.ReclaimBool"
+                },
+                "max_size": {
+                    "$ref": "#/definitions/workerctl.ReclaimValue"
+                },
+                "min_free": {
+                    "$ref": "#/definitions/workerctl.ReclaimValue"
+                },
+                "ttl": {
+                    "$ref": "#/definitions/workerctl.ReclaimValue"
+                }
+            }
+        },
+        "workerctl.ReclaimValue": {
+            "type": "object",
+            "properties": {
+                "source": {
+                    "type": "string"
+                },
+                "value": {
+                    "type": "string"
+                }
+            }
+        },
+        "workerctl.StagedModelInfo": {
+            "type": "object",
+            "properties": {
+                "id": {
+                    "type": "string"
+                },
+                "last_used": {
+                    "type": "string"
+                },
+                "protected_reason": {
+                    "description": "Protected says why the model is kept now. Empty: it may be deleted.",
+                    "type": "string"
+                },
+                "reclaimable_bytes": {
+                    "type": "integer"
+                },
+                "size_bytes": {
+                    "description": "SizeBytes is what the model holds on disk, ReclaimableBytes what a\ndelete would free.",
+                    "type": "integer"
                 }
             }
         }
