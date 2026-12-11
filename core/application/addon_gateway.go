@@ -303,15 +303,26 @@ func addonWorkspacePrincipal(hasAccounts bool) func(contract.Actor) string {
 // an account that is not active, the answer is no.
 func addonFeatureCheck(db *gorm.DB) func(userID, feature string) bool {
 	return func(userID, feature string) bool {
-		if db == nil || userID == "" {
-			return false
-		}
-		var u auth.User
-		if db.Where("id = ? AND status = ?", userID, auth.StatusActive).First(&u).Error != nil {
-			return false
-		}
-		return auth.HasFeatureAccess(db, &u, feature)
+		ok, err := addonFeatureAccess(db, userID, feature)
+		return err == nil && ok
 	}
+}
+
+// addonFeatureAccess is addonFeatureCheck for a caller that must tell a refusal
+// from a database that could not answer.
+func addonFeatureAccess(db *gorm.DB, userID, feature string) (bool, error) {
+	if db == nil || userID == "" {
+		return false, nil
+	}
+	var u auth.User
+	err := db.Where("id = ? AND status = ?", userID, auth.StatusActive).First(&u).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	return auth.FeatureAccess(db, &u, feature)
 }
 
 // addonAdminCheck answers whether an actor is an administrator. With an account
@@ -468,6 +479,10 @@ func (a *Application) startAddonGateway() error {
 	g.PublisherAdmin = func(ctx context.Context, actor contract.Actor) error {
 		return auth.ValidateAddonActor(ctx, a.authDB, actor, true)
 	}
+	if mode == auth.AddonModeLocalOwner && a.authDB != nil {
+		// Reminders are set by each account, so a test names its person.
+		g.ReminderPerson = auth.AddonRevalidate(a.authDB, auth.AddonModeNamedUser)
+	}
 	if cfg.InstanceID != cfg.OwnerID {
 		g.Forward = carrier
 		a.addonGateway = g
@@ -490,6 +505,7 @@ func (a *Application) startAddonGateway() error {
 	// every frontend: a frontend forwards and never asks it.
 	access := auth.NewAddonAccess(a.authDB, mode)
 	g.Access = access
+	g.ReminderTester = addonReminderTester{a}
 	// A change of a user's add-ons, saved on any frontend, stops the user's
 	// work here, where it runs. Only named accounts have such a list.
 	if a.authDB != nil && mode == auth.AddonModeNamedUser {
@@ -678,6 +694,7 @@ func (a *Application) startAddonGateway() error {
 	manage := resources.New(resourceOpts)
 	g.Resources = manage
 	g.Sharing = manage
+	a.addonResources = manage
 	// The services of the frontends look up, create and run the resources
 	// of their kinds through the leases of the owner.
 	g.ShareAuthority = policy.NewShareHost(a.applicationConfig.Context, p)

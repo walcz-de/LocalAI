@@ -857,3 +857,15 @@ read). The name alone does not opt in. The read receives the provider's invocati
 ID and returns `{"progress":{"message":"Indexing documents","percent":40}}`;
 omit `percent` when unknown and return `{"progress":null}` to clear. The SDK's
 `progress.Store` scopes these snapshots to the authenticated actor and invocation.
+
+### Reminder sources (feature level 30)
+
+An entry of `capabilities.events` can name the people to remind of the time of a
+thing, with `recipients`, `detail` and `overdue`. A manifest that uses one of
+these fields, or a `{a.dot.path}` placeholder in `link`, declares
+`featureLevel: 30`. The rules are in
+[Reminders]({{% relref "/addons/contract-reference/reminders#manifest-fields" %}}).
+
+An add-on with such an event may declare `delegation.notifyPurposes` without the
+`connector.notify` host operation: the person chooses where the messages go, and
+the add-on gets no way to write one.
