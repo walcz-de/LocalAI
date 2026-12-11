@@ -1106,7 +1106,12 @@
           "a key that is a step",
           "missing",
           "braces that are no path stay",
-          "a value is not expanded again"
+          "a value is not expanded again",
+          "accepts up to four widgets of a UI that has no page",
+          "refuses a widget that breaks a rule",
+          "needs featureLevel 31, and a level 30 host refuses it",
+          "reads the exact keys of a widget and keeps them through a round trip",
+          "accepts the example widgets of the UI fixture add-on"
         ]
       },
       {
@@ -3180,7 +3185,9 @@
           "test sends nowhere when nothing is allowed",
           "reports what the owner answers to a test",
           "names the signed-in person to the owner",
-          "gates the reminder routes by authentication and feature"
+          "gates the reminder routes by authentication and feature",
+          "a real inbox grant stays one when sending is added",
+          "a real connection stays one when inbox posts are added"
         ]
       },
       {
@@ -4448,7 +4455,9 @@
           "keeps consent to reminders away from operations the add-on asks for later, until saved again",
           "lets a person turn reminders off when the resource or the add-on cannot be listed",
           "test sends nowhere when nothing is allowed",
-          "reports what the owner answers to a test"
+          "reports what the owner answers to a test",
+          "a real inbox grant stays one when sending is added",
+          "a real connection stays one when inbox posts are added"
         ]
       },
       {
@@ -5250,7 +5259,9 @@
           "lets a person turn reminders off when the resource or the add-on cannot be listed",
           "test sends nowhere when nothing is allowed",
           "reports what the owner answers to a test",
-          "names the signed-in person to the owner"
+          "names the signed-in person to the owner",
+          "a real inbox grant stays one when sending is added",
+          "a real connection stays one when inbox posts are added"
         ]
       }
     ]
@@ -5350,7 +5361,9 @@
           "when the UI does not hold the page",
           "is not available when the holder is not listed",
           "offers several delegated agents only to an add-on that declares their feature level",
-          "marks an add-on whose event names the people to remind"
+          "marks an add-on whose event names the people to remind",
+          "carries the declaration with every language of its text",
+          "offers no widget of an add-on that is turned off"
         ]
       },
       {
@@ -6133,7 +6146,9 @@
           "lets a person turn reminders off when the resource or the add-on cannot be listed",
           "test sends nowhere when nothing is allowed",
           "reports what the owner answers to a test",
-          "names the signed-in person to the owner"
+          "names the signed-in person to the owner",
+          "a real inbox grant stays one when sending is added",
+          "a real connection stays one when inbox posts are added"
         ]
       }
     ]
@@ -6897,6 +6912,7 @@
       "unit: tools: a confirmation names the displayed proposal and its digest and nothing a model supplied",
       "go: accepts the Tables definitions and classifies every model-facing tool",
       "go: keeps the schema bytes of a parsed manifest equal to what the runtime echoes back",
+      "go: keeps the order of the manifest in the definition a model gets",
       "go: rejects a definition that declares an identity, role, approval or operation property",
       "go: rejects an undeclared tool, a repeated tool, an unknown kind and a missing or unbounded schema",
       "go: binds every tool kind of a chat call to the chat",
@@ -7366,6 +7382,8 @@
       "go: restores the backup itself when a migration that keeps the format fails halfway",
       "go: keeps a running add-on unavailable and recoverable when the backup cannot be verified at rollback",
       "go: copies a WAL database consistently with a manifest, digests, restricted permissions and the owner state",
+      "go: backs up and restores a database under a path with URI characters",
+      "go: backs up a database that uses features of a recent SQLite",
       "go: holds admission and invalidates pending proposals for the add-on while it copies",
       "go: reports a corrupt backup and refuses to use it",
       "go: stops before copying when the storage is too small and leaves no partial backup",

@@ -147,6 +147,8 @@
             "options_localai_graph_arenas": "Moins de préparation entre les mots",
             "options_localai_split_gate": "Réponses plus rapides des petits modèles sur Jetson Thor",
             "options_localai_small_k_inclusive": "Réponses plus rapides d'autres petits modèles sur Jetson Thor",
+            "options_localai_mmvq_geom": "Décodage plus rapide des modèles à mélange d'experts sur Jetson Thor",
+            "options_localai_li_small_tile": "Décodage plus rapide de plusieurs requêtes sur Jetson Thor",
             "options_localai_rdna35_q6k_mmq": "Prompts plus rapides pour les modèles Q6_K sur AMD",
             "options_localai_rdna35_fa_wmma_nogqa": "Prompts plus rapides pour plus de modèles sur AMD",
             "options_localai_metal_moe_fewrow": "Modèles mixture-of-experts plus rapides sur Apple",
@@ -378,9 +380,16 @@
             "draftOff": {
                 "name": "Désactivé",
                 "short": "Non",
-                "text": "Pas de brouillon : chaque jeton vient du modèle seul.",
+                "text": "Aucun brouillon : ni modèle brouillon, ni MTP, ni propositions tirées du texte. Écrit spec_type: none.",
                 "bestFor": "Beaucoup de requêtes en parallèle, et les comparaisons de vitesse.",
-                "line": "Pas de brouillon."
+                "line": "Aucun brouillon."
+            },
+            "draftAuto": {
+                "name": "Automatique",
+                "short": "Automatique",
+                "text": "Rien n'est défini. LocalAI peut proposer à partir du texte de la requête et de la réponse, et s'arrête là où cela ne rapporte pas.",
+                "bestFor": "Chat courant.",
+                "line": "Rien de défini : LocalAI décide."
             },
             "draftChat": {
                 "name": "Chat : modèle brouillon",
@@ -450,7 +459,11 @@
             "modes": {
                 "off": {
                     "label": "Désactivé",
-                    "doc": "Pas de brouillon. Chaque token vient du modèle seul."
+                    "doc": "Aucun brouillon : ni modèle brouillon, ni MTP, ni propositions tirées du texte. Écrit spec_type: none."
+                },
+                "auto": {
+                    "label": "Automatique",
+                    "doc": "Rien n'est défini. LocalAI peut proposer à partir du texte de la requête et de la réponse, et s'arrête là où cela ne rapporte pas."
                 },
                 "ngram": {
                     "label": "N-gramme",
@@ -620,6 +633,8 @@
             "options_localai_graph_arenas": "Les étapes de décodage et de vérification spéculative gardent le graphe de chaque forme de lot au lieu de le reconstruire chaque fois que le nombre de flux ou de tokens proposés change. Backport d'une pull request ouverte de llama.cpp. Avec un modèle brouillon, décodage de 5 % à 8 % plus rapide sur GB10 avec Qwen3-8B ; décodage simple et MTP inchangés ou plus rapides.",
             "options_localai_split_gate": "Décodage des modèles à lignes courtes (petits modèles) : le noyau matrice-vecteur lit les poids gate dans une boucle à part. Rétroportage d'une pull request ouverte de llama.cpp, avec des résultats identiques. Automatique ne l'utilise que sur Jetson Thor, où Qwen2.5 1.5B et 3B ont décodé 3 % à 4 % plus vite. Activé l'utilise sur tous les GPU qui ont ce noyau : sur GB10 rien n'a changé, et son auteur annonce 11 % à 21 % sur une RTX 3060, ce que LocalAI n'a pas mesuré. Désactivé exécute le code d'origine.",
             "options_localai_small_k_inclusive": "Décodage des modèles dont les lignes sont exactement à la limite des lignes courtes (2048 valeurs en Q4_K, par exemple) : ils utilisent aussi le noyau matrice-vecteur pour lignes courtes. Tiré d'une révision antérieure d'une pull request ouverte de llama.cpp, avec des résultats identiques. Automatique ne l'utilise que sur Jetson Thor, où Qwen2.5-3B Q4_K_M a décodé 18 % plus vite et OLMoE 7 %, ou 22 % et 18 % avec la boucle des poids gate. Activé l'utilise sur tous les GPU qui ont ce noyau : sur GB10 il était 1 % à 3 % plus lent. Désactivé exécute le code d'origine.",
+            "options_localai_mmvq_geom": "Géométrie de lancement du noyau matrice-vecteur pour les matmul d'un seul jeton au décodage des modèles à mélange d'experts avec des poids Q5_K, Q6_K et Q8_0 : un bloc de 1 ou 2 warps sur 4 lignes au lieu de 4 warps sur une ligne, pour un jeton d'une matmul d'experts et pour 1 à 3 colonnes des autres matmul. Automatique ne l'exécute que sur Jetson Thor, où le décodage d'un modèle 35B-A3B avec 3B de paramètres actifs a été 5 % à 8 % plus rapide, une fenêtre de 2 ou 3 jetons 7 % à 9 % plus rapide dans llama-bench, et le décodage avec MTP jusqu'à 1 % plus rapide. Il n'a pas été mesuré sur GB10. Activé l'exécute sur tout GPU NVIDIA. Désactivé (0) utilise la géométrie d'origine. La somme d'une ligne est faite dans un autre ordre, donc le décodage simple peut différer du résultat d'origine dans les derniers bits ; la sortie avec MTP était identique.",
+            "options_localai_li_small_tile": "Décodage de plusieurs séquences et vérification spéculative des modèles dotés d'un indexeur de sélection de blocs à 4 têtes (Qwen4) : pour 2 à 7 tokens, l'indexeur lit les clés une fois pour plusieurs tokens au lieu d'une fois par token. Issu d'une pull request ouverte de llama.cpp. Auto ne l'active que sur Jetson Thor, où un modèle 35B-A3B avec 3B de paramètres actifs décodant 4 ou 6 séquences a été 3 à 5 % plus rapide avec un contexte de 32K et 11 % plus rapide avec 4 séquences à 100K ; un seul flux avec MTP a gagné jusqu'à 2 %. Non mesuré sur GB10. Activé l'utilise sur tous les GPU. Désactivé exécute le code d'origine. Le traitement du prompt ne change pas.",
             "options_localai_rdna35_q6k_mmq": "Les poids Q6_K avec 257 à 512 jetons de prompt utilisent le noyau de produit matriciel quantifié au lieu d'une déquantification suivie d'un produit matriciel hipBLAS. Traitement du prompt de 8,7 à 10,1 % plus rapide pour un modèle Q6_K de 8B sur Strix Halo.",
             "options_localai_rdna35_fa_wmma_nogqa": "Les modèles sans attention à requêtes groupées (GQA), comme OLMoE, exécutent l'attention du prompt sur le noyau WMMA de flash attention. Traitement du prompt de 2 à 6 % plus rapide pour OLMoE sur Strix Halo.",
             "options_localai_metal_moe_fewrow": "Modèles MoE avec experts Q8_0 : de 8 à 31 jetons envoyés au même expert partagent une seule lecture de ses poids. OLMoE a décodé 1,5 à 1,7 fois plus vite avec 8 à 16 séquences.",
@@ -629,7 +644,7 @@
             "options_localai_moe_cache_preload": "Quand un modèle utilise un cache MoE, au chargement, un lot de la taille d'un prompt compte les experts utilisés par chaque couche et copie les plus utilisés dans le cache sur l'appareil, pour que les premiers prompts ne les lisent pas depuis le fichier du modèle. Sur GB10, avec un modèle MoE de 47 Go en streaming sous un budget de 31 Gio, le premier prompt court a répondu en 0,72 s au lieu de 2,15 s et le premier prompt de 6K tokens en 6,6 s au lieu de 7,8 s, pour 3 s de chargement en plus, avec la même sortie. Les prompts suivants et la génération n'ont pas changé. Désactivé laisse le cache vide au chargement.",
             "options_localai_mmq_fused_iq": "Traitement du prompt des modèles à mélange d'experts avec des experts IQ2_XXS, IQ2_XS, IQ2_S, IQ3_XXS ou IQ3_S : les matmuls gate et up et le GLU d'une couche s'exécutent comme un seul noyau, ce que llama.cpp upstream ne fait que pour Q4_K, Q5_K, Q6_K, Q8_0, IQ4_XS et NVFP4. Les activations sont quantifiées et les experts triés une fois au lieu de deux, et le noyau du GLU disparaît. Sur GB10, Qwen3.8 Flash-Next IQ3_XXS a lu des prompts de 3,9K et 5,8K tokens de 2,5 % à 2,8 % plus vite avec un ubatch de 2048 et de 4,0 % à 4,8 % plus vite avec 4096 ; la génération et les prompts d'un modèle diffusé depuis le disque n'ont pas changé. Chaque valeur est sommée dans un seul bloc, comme dans le noyau fusionné d'upstream, donc les derniers chiffres peuvent différer du chemin non fusionné (autant qu'en changeant l'ubatch). Désactivé exécute le chemin d'upstream.",
             "options_localai_fa_q4_0_rows": "Décodage des modèles qui ne lisent que certaines cellules d'un long contexte (les couches d'attention parcimonieuse de Qwen4) avec un cache K/V q4_0 : seules les cellules nécessaires sont converties en f16 et le noyau MMA parcimonieux s'exécute, là où le noyau dense lisait chaque cellule. Rétroportage d'une pull request ouverte de llama.cpp. Sur GB10, Qwen3.8 Flash-Next IQ3_XXS a décodé 10 % plus vite avec un contexte de 32K et 21 % plus vite à 64K ; les contextes courts n'ont pas changé. C'est un noyau différent du noyau dense, donc une longue réponse gloutonne peut diverger après quelques dizaines de mots. Désactivé exécute le chemin upstream.",
-            "options_localai_ngram_auto": "Sans modèle brouillon ni MTP, le serveur propose des tokens à partir du texte lui-même : il copie ce qui a suivi la dernière apparition des mots actuels, et le modèle vérifie chaque token proposé, donc la sortie est identique. Il mesure ce que coûte la proposition et l'arrête là où elle ne rapporte pas, si bien que les modèles exécutés en partie depuis le disque ne perdent rien. Sur GB10 avec Qwen3-8B à 1 flux, les réponses qui répètent leur entrée (modifications de code, citations) ont été de 2,7 à 5,4 fois plus rapides ; les autres textes sont restés à moins de 1 % de la vitesse sans. Désactivé garde le comportement de llama.cpp : pas de proposition sans modèle brouillon."
+            "options_localai_ngram_auto": "Sans modèle brouillon ni MTP, le serveur propose des tokens à partir du texte lui-même : il copie ce qui a suivi la dernière apparition des mots actuels, et le modèle vérifie chaque token proposé, donc la sortie est identique. Il mesure ce que coûte la proposition et l'arrête là où elle ne rapporte pas, si bien que les modèles exécutés en partie depuis le disque ne perdent rien. Sur GB10 avec Qwen3-8B à 1 flux, les réponses qui répètent leur entrée (modifications de code, citations) ont été de 2,7 à 5,4 fois plus rapides ; les autres textes sont restés à moins de 1 % de la vitesse sans. Un modèle avec spec_type: none ne reçoit jamais ces propositions, même avec cet interrupteur activé. Désactivé garde le comportement de llama.cpp : pas de proposition sans modèle brouillon."
         },
         "fieldHints": {
             "options_localai_mmq_stream_k_order": "Le modèle commence à répondre un peu plus tôt aux longs prompts ; en Automatique, uniquement sur NVIDIA GB10 (DGX Spark). Désactivez-le s'il vous faut des résultats identiques à ceux sans lui, car ils peuvent différer très légèrement.",
@@ -642,6 +657,8 @@
             "options_localai_graph_arenas": "Les réponses arrivent un peu plus vite, surtout avec un modèle brouillon.",
             "options_localai_split_gate": "Les petits modèles écrivent les réponses un peu plus vite sur NVIDIA Jetson Thor, avec des résultats identiques. Automatique ne l'utilise que là.",
             "options_localai_small_k_inclusive": "Certains petits modèles, comme Qwen2.5-3B, écrivent les réponses nettement plus vite sur NVIDIA Jetson Thor, avec des résultats identiques. Automatique ne l'utilise que là.",
+            "options_localai_mmvq_geom": "Les modèles à mélange d'experts avec des poids Q5_K, Q6_K et Q8_0 se décodent quelques pour cent plus vite sur NVIDIA Jetson Thor. Automatique ne l'utilise que là. Le décodage simple peut différer dans les derniers bits d'un résultat ; 0 le désactive.",
+            "options_localai_li_small_tile": "Les modèles Qwen4 écrivent leurs réponses un peu plus vite sur NVIDIA Jetson Thor quand plusieurs requêtes tournent en même temps, surtout avec de longues conversations. Automatique ne l'utilise que là.",
             "options_localai_rdna35_q6k_mmq": "Les prompts sont lus plus tôt avec les fichiers Q6_K sur les puces graphiques AMD RDNA3.5, comme Strix Halo.",
             "options_localai_rdna35_fa_wmma_nogqa": "Certains modèles, comme OLMoE, lisent les prompts un peu plus tôt sur AMD RDNA3.5.",
             "options_localai_metal_moe_fewrow": "Les modèles mixture-of-experts au format Q8_0 répondent plus vite à de nombreuses requêtes sur les GPU Apple.",

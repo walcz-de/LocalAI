@@ -967,6 +967,8 @@ export const operationsApi = {
   cancel: (jobID) => postJSON(API_CONFIG.endpoints.cancelOperation(jobID), {}),
   pause: (jobID) => postJSON(API_CONFIG.endpoints.pauseOperation(jobID), {}),
   dismiss: (jobID) => postJSON(API_CONFIG.endpoints.dismissOperation(jobID), {}),
+  // Replays the request stored with a failed model install; 404 when none is.
+  retry: (jobID) => postJSON(API_CONFIG.endpoints.retryOperation(jobID), {}),
   history: () => fetchJSON(API_CONFIG.endpoints.operationsHistory),
   clearHistory: () => fetchJSON(API_CONFIG.endpoints.operationsHistory, { method: 'DELETE' }),
 }
@@ -983,6 +985,9 @@ export const settingsApi = {
 export const storageApi = {
   status: () => fetchJSON(API_CONFIG.endpoints.storage),
   reclaim: (category, dryRun) => postJSON(API_CONFIG.endpoints.storageReclaim, { category, dry_run: dryRun }),
+  // Dry runs of the models: the state of each one, and the plan for an install.
+  modelStates: () => postJSON(API_CONFIG.endpoints.storageReclaim, { category: 'models', dry_run: true, include_items: true }),
+  installPlan: (bytes) => postJSON(API_CONFIG.endpoints.storageReclaim, { category: 'models', dry_run: true, incoming_bytes: bytes }),
 }
 
 // The disk prompt cache of llama.cpp.

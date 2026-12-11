@@ -24869,7 +24869,7 @@ const docTemplate = `{
         },
         "/api/storage/reclaim": {
             "post": {
-                "description": "Computes which items of a storage category the reclaim would delete, least recently used first, and skips the items that are in use. With dry_run true, or left out, nothing is deleted. With dry_run false the plan is carried out, but only when the category is enabled and the plan meets every limit; otherwise nothing is deleted and the answer is 409 or 507. Administrators only.",
+                "description": "Computes which items of a storage category the reclaim would delete, least recently used first, and skips the items that are in use. With dry_run true, or left out, nothing is deleted; a dry run also takes incoming_bytes, to plan for a download that has not happened, and for the models include_items, to list every model with its place in the order of deletion. With dry_run false the plan is carried out, but only when the category is enabled and the plan meets every limit; otherwise nothing is deleted and the answer is 409 or 507. Administrators only.",
                 "consumes": [
                     "application/json"
                 ],
@@ -28997,6 +28997,10 @@ const docTemplate = `{
                         "$ref": "#/definitions/addons.DelegationConnection"
                     }
                 },
+                "connectionsRemindersOnly": {
+                    "description": "ConnectionsRemindersOnly says the same of the connections shown here.",
+                    "type": "boolean"
+                },
                 "conversations": {
                     "description": "Conversations says that the add-on may post into the conversations in\nwhich the caller used it (conversation.post).",
                     "type": "boolean"
@@ -29016,6 +29020,10 @@ const docTemplate = `{
                     "description": "Inbox says that the add-on may add notifications to the caller's inbox\n(inbox.post), and that a message of connector.notify that no chosen\nconnection can take goes to the inbox.",
                     "type": "boolean"
                 },
+                "inboxRemindersOnly": {
+                    "description": "InboxRemindersOnly says that the inbox shown here was chosen for\nreminders only and that the add-on now asks for an operation that would\nuse it. It does not use it until the person saves again.",
+                    "type": "boolean"
+                },
                 "model": {
                     "type": "string"
                 },
@@ -29028,10 +29036,6 @@ const docTemplate = `{
                 },
                 "reconfirm": {
                     "description": "Reconfirm says that the caller must look at the choice again: an\nallowed tool changed or is gone, or the agent gained an act grant that\nits runs do not hold until the caller saves again.",
-                    "type": "boolean"
-                },
-                "remindersOnly": {
-                    "description": "RemindersOnly says that the inbox or a connection shown here was chosen\nfor reminders only and that the add-on now asks for an operation that\nwould use it. It uses neither until the person saves again.",
                     "type": "boolean"
                 },
                 "roles": {
@@ -30320,6 +30324,74 @@ const docTemplate = `{
                     "type": "array",
                     "items": {
                         "$ref": "#/definitions/apps.SlotView"
+                    }
+                },
+                "widgets": {
+                    "description": "Widgets are the components a person may add to Home. The list declares\nthem only; Home draws one when the person's own layout names it.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/apps.WidgetView"
+                    }
+                }
+            }
+        },
+        "apps.WidgetView": {
+            "type": "object",
+            "properties": {
+                "component": {
+                    "description": "Component is the export of the add-on module that draws the content.",
+                    "type": "string",
+                    "example": "OverviewWidget"
+                },
+                "defaultSize": {
+                    "type": "string",
+                    "enum": [
+                        "s",
+                        "m",
+                        "l"
+                    ],
+                    "example": "l"
+                },
+                "description": {
+                    "type": "string",
+                    "example": "What is new."
+                },
+                "descriptions": {
+                    "type": "object",
+                    "additionalProperties": {
+                        "type": "string"
+                    }
+                },
+                "id": {
+                    "description": "ID is the manifest identifier, which home.json names.",
+                    "type": "string",
+                    "example": "overview"
+                },
+                "sizes": {
+                    "description": "Sizes are the offered sizes of the Home grid; DefaultSize is one of them.",
+                    "type": "array",
+                    "items": {
+                        "type": "string",
+                        "enum": [
+                            "s",
+                            "m",
+                            "l"
+                        ]
+                    },
+                    "example": [
+                        "m",
+                        "l"
+                    ]
+                },
+                "title": {
+                    "description": "Title and Description are the default-language text; Titles and\nDescriptions carry every language when the manifest localizes it.",
+                    "type": "string",
+                    "example": "Overview"
+                },
+                "titles": {
+                    "type": "object",
+                    "additionalProperties": {
+                        "type": "string"
                     }
                 }
             }
@@ -33173,6 +33245,14 @@ const docTemplate = `{
                 "rolled_back": {
                     "description": "RolledBack is true for a failed backend upgrade (or forced install)\nwhose new build did not start and whose previous build was put back:\nthe backend still runs the version it ran before. On a cluster it is\ntrue when every node that failed rolled back.",
                     "type": "boolean"
+                },
+                "storage_limit": {
+                    "description": "StorageLimit is set when the operation failed because storage reclaim\ncannot make room for its download within the limits.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/reclaim.LimitFailure"
+                        }
+                    ]
                 },
                 "total_bytes": {
                     "type": "integer"
@@ -36201,6 +36281,13 @@ const docTemplate = `{
                     "description": "Category is the storage category that cannot get under its limit.",
                     "type": "string"
                 },
+                "kept_bytes": {
+                    "description": "KeptBytes is what the category still uses when everything that may be\ndeleted is gone. LargerThanLimit is true when the write alone is above\nthe limit.",
+                    "type": "integer"
+                },
+                "larger_than_limit": {
+                    "type": "boolean"
+                },
                 "limit": {
                     "description": "Limit is the limit that cannot be met, in bytes.",
                     "type": "integer"
@@ -36243,6 +36330,14 @@ const docTemplate = `{
                 "dry_run": {
                     "description": "DryRun computes the plan and deletes nothing. It is true when left out:\na request has to say dry_run false to delete.",
                     "type": "boolean"
+                },
+                "include_items": {
+                    "description": "IncludeItems adds to the answer the state of every item, in the order of\ndeletion. Dry runs of the models only: their number is bounded by the\ninstalled models.",
+                    "type": "boolean"
+                },
+                "incoming_bytes": {
+                    "description": "IncomingBytes is the size of a write that has not happened yet, such as\na model download. The plan makes room for it. Dry runs only.",
+                    "type": "integer"
                 }
             }
         },
@@ -36624,6 +36719,10 @@ const docTemplate = `{
                     "type": "integer"
                 },
                 "sizeDisplay": {
+                    "type": "string"
+                },
+                "sizeSource": {
+                    "description": "SizeSource is SizeFromFiles when SizeBytes is the sum of the sizes of\nthe files to download. It is empty when the size is a figure the gallery\ndeclares or a guess from a repository listing.",
                     "type": "string"
                 },
                 "source": {
@@ -39904,6 +40003,32 @@ const docTemplate = `{
                 }
             }
         },
+        "reclaim.ItemStatusView": {
+            "type": "object",
+            "properties": {
+                "due_reason": {
+                    "description": "DueReason is set when the next background check deletes the item: ttl,\nsize_cap or free_space.",
+                    "type": "string"
+                },
+                "id": {
+                    "type": "string"
+                },
+                "last_used": {
+                    "type": "string"
+                },
+                "position": {
+                    "description": "Position is the place of the item in the order of deletion, from 1. It\nis 0 for an item that is never deleted: a protected one, one that frees\nno space, or any item of a category that is off or has no limit.",
+                    "type": "integer"
+                },
+                "protected": {
+                    "description": "Protected items are in use or pinned and are never deleted.",
+                    "type": "boolean"
+                },
+                "size_bytes": {
+                    "type": "integer"
+                }
+            }
+        },
         "reclaim.ItemView": {
             "type": "object",
             "properties": {
@@ -39919,6 +40044,33 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "size_bytes": {
+                    "type": "integer"
+                }
+            }
+        },
+        "reclaim.LimitFailure": {
+            "type": "object",
+            "properties": {
+                "category": {
+                    "type": "string"
+                },
+                "kept_bytes": {
+                    "description": "KeptBytes and LargerThanLimit say why, as in PlanView.",
+                    "type": "integer"
+                },
+                "larger_than_limit": {
+                    "type": "boolean"
+                },
+                "limit": {
+                    "type": "integer"
+                },
+                "limit_kind": {
+                    "type": "string"
+                },
+                "needed": {
+                    "type": "integer"
+                },
+                "shortfall_bytes": {
                     "type": "integer"
                 }
             }
@@ -39988,6 +40140,31 @@ const docTemplate = `{
                     "items": {
                         "type": "string"
                     }
+                },
+                "incoming_bytes": {
+                    "description": "IncomingBytes is the size of the write the dry run made room for.",
+                    "type": "integer"
+                },
+                "items": {
+                    "description": "Items lists every item of the category, in the order of deletion. It is\npresent only when the request asked for it.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/reclaim.ItemStatusView"
+                    }
+                },
+                "kept_bytes": {
+                    "description": "KeptBytes is what the category still uses when everything that may be\ndeleted is gone. LargerThanLimit is true when the incoming write alone\nis above the limit.",
+                    "type": "integer"
+                },
+                "larger_than_limit": {
+                    "type": "boolean"
+                },
+                "limit_bytes": {
+                    "type": "integer"
+                },
+                "limit_kind": {
+                    "description": "LimitKind names the limit that is not met when the plan is not\nsufficient: max_size, min_free or disk_total. LimitBytes is that limit.",
+                    "type": "string"
                 },
                 "protected": {
                     "description": "Protected lists the items that are in use and were skipped. It stops\nat MaxListedItems.",

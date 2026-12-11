@@ -1224,7 +1224,7 @@
         "--spec-type"
       ],
       "type": "string",
-      "default": "none, or draft-simple with a draft model",
+      "default": "unset: draft-simple with a draft model, else text drafting; none turns drafting off",
       "doc": "Kind of speculative decoding, or several comma-separated: draft-simple, draft-mtp, draft-eagle3, ngram-simple, ngram-mod and others.",
       "group": "speculative"
     },
@@ -2024,6 +2024,32 @@
       "hardware": "NVIDIA CUDA and AMD ROCm (not RDNA)"
     },
     {
+      "key": "localai_mmvq_geom",
+      "target": "option",
+      "path": "options",
+      "option": "localai_mmvq_geom",
+      "type": "bool",
+      "default": "auto",
+      "doc": "Launch geometry of the mat-vec kernel for single-token decode matmuls of mixture-of-experts models with Q5_K, Q6_K and Q8_0 weights: a block of 1 or 2 warps on 4 rows instead of 4 warps on one row, for one token of an expert matmul and for 1 to 3 columns of the other matmuls. Auto runs it only on Jetson Thor, where decode of a 35B-A3B model with 3B active parameters was 5% to 8% faster, a window of 2 or 3 tokens 7% to 9% faster in llama-bench, and decode with MTP up to 1% faster. It has not been measured on GB10. On runs it on every NVIDIA GPU. Off (0) runs the upstream geometry. The sum of a row is added in another order, so plain decode can differ from the upstream result in the last bits; MTP output was identical.",
+      "group": "localai_patches",
+      "localai_only": true,
+      "env": "LLAMA_LOCALAI_MMVQ_GEOM",
+      "hardware": "NVIDIA CUDA"
+    },
+    {
+      "key": "localai_li_small_tile",
+      "target": "option",
+      "path": "options",
+      "option": "localai_li_small_tile",
+      "type": "bool",
+      "default": "auto",
+      "doc": "Decode of several sequences and speculative verify of models with a 4-head block selection indexer (Qwen4): for 2 to 7 tokens the indexer reads the keys once for several tokens instead of once per token. From an open llama.cpp pull request. Auto runs it only on Jetson Thor, where a 35B-A3B model with 3B active parameters decoding 4 or 6 sequences was 3% to 5% faster at a 32K context and 11% faster with 4 sequences at 100K; one stream with MTP gained up to 2%. It has not been measured on GB10. On runs it on every GPU. Off runs the upstream code. Prompt processing does not change.",
+      "group": "localai_patches",
+      "localai_only": true,
+      "env": "LLAMA_LOCALAI_LI_SMALL_TILE",
+      "hardware": "NVIDIA CUDA and AMD ROCm"
+    },
+    {
       "key": "localai_rdna35_q6k_mmq",
       "target": "option",
       "path": "options",
@@ -2147,7 +2173,7 @@
       "option": "localai_ngram_auto",
       "type": "bool",
       "default": "on",
-      "doc": "With no draft model and no MTP, the server drafts from the text itself: it copies what followed the last time the current words appeared, and the model checks every drafted token, so the output is the same. It times what drafting costs and stops it where it does not pay, so models that run partly from disk lose nothing. On GB10 with Qwen3-8B at 1 stream, answers that repeat their input (code edits, quotes) ran 2.7x to 5.4x faster; other text ran within 1% of the speed without it. Mixture-of-experts models are left alone, except one that streams its experts from disk with a single slot. Off keeps upstream behaviour: no drafting without a draft model.",
+      "doc": "With no draft model and no MTP, the server drafts from the text itself: it copies what followed the last time the current words appeared, and the model checks every drafted token, so the output is the same. It times what drafting costs and stops it where it does not pay, so models that run partly from disk lose nothing. On GB10 with Qwen3-8B at 1 stream, answers that repeat their input (code edits, quotes) ran 2.7x to 5.4x faster; other text ran within 1% of the speed without it. Mixture-of-experts models are left alone, except one that streams its experts from disk with a single slot. A model with spec_type: none never gets this drafter, also with this switch on. Off keeps upstream behaviour: no drafting without a draft model.",
       "group": "localai_patches",
       "localai_only": true,
       "env": "LLAMA_LOCALAI_NGRAM_AUTO",
@@ -2465,12 +2491,25 @@
     {
       "id": "draftOff",
       "name": "Off",
-      "description": "No drafting: every token comes from the model alone.",
+      "description": "No drafting at all: no draft model, no MTP and no drafting from the text. Writes spec_type: none.",
       "settings": null,
       "profile": true,
       "set": "drafting",
       "draft_mode": "off",
       "best_for": "Many parallel requests, and speed comparisons."
+    },
+    {
+      "id": "draftAuto",
+      "name": "Automatic",
+      "description": "Nothing is set. LocalAI can draft from the text of the request and the answer, and stops where that does not pay.",
+      "settings": {
+        "spec_adaptive": null,
+        "spec_mode": null
+      },
+      "profile": true,
+      "set": "drafting",
+      "draft_mode": "auto",
+      "best_for": "Normal chat."
     },
     {
       "id": "draftChat",
@@ -2524,6 +2563,8 @@
         "localai_mmq_fused_iq": null,
         "localai_fa_q4_0_rows": null,
         "localai_mmq_stream_k_order": null,
+        "localai_mmvq_geom": null,
+        "localai_li_small_tile": null,
         "localai_moe_group_small": null,
         "localai_moe_cache_preload": null,
         "localai_ngram_auto": null,
@@ -2554,6 +2595,8 @@
         "localai_mmq_fused_iq": false,
         "localai_fa_q4_0_rows": false,
         "localai_mmq_stream_k_order": false,
+        "localai_mmvq_geom": false,
+        "localai_li_small_tile": false,
         "localai_moe_group_small": false,
         "localai_moe_cache_preload": false,
         "localai_ngram_auto": false,
@@ -2666,7 +2709,13 @@
       {
         "id": "off",
         "label": "Off",
-        "doc": "No drafting. Every token comes from the model alone."
+        "doc": "No drafting at all: no draft model, no MTP and no drafting from the text. Writes spec_type: none."
+      },
+      {
+        "id": "auto",
+        "label": "Automatic",
+        "doc": "Nothing is set. LocalAI can draft from the text of the request and the answer, and stops where that does not pay.",
+        "unset": true
       },
       {
         "id": "ngram",
