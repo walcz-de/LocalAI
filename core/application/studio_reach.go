@@ -57,6 +57,9 @@ func (a *Application) studioHelperModels(chatModel string) map[string][]string {
 	out := map[string][]string{"media": {vision, a.studioHelperModel(media.Transcription)}}
 	if c := a.applicationConfig; c != nil && c.Collections.EmbeddingModel != "" {
 		out["collections"] = []string{c.Collections.EmbeddingModel}
+		if c.Collections.RerankerModel != "" {
+			out["collections"] = append(out["collections"], c.Collections.RerankerModel)
+		}
 	}
 	return out
 }

@@ -153,11 +153,24 @@ Set these as environment variables or flags. Most can also be set in the
 | `LOCALAI_COLLECTIONS_VECTOR_ENGINE` | `chromem` | The vector engine: `chromem` (files on disk) or `postgres`. |
 | `LOCALAI_COLLECTIONS_DATABASE_URL` | empty | The PostgreSQL URL. Used with the `postgres` engine. |
 | `LOCALAI_COLLECTIONS_EMBEDDING_MODEL` | `granite-embedding-107m-multilingual` | The model that makes the embeddings. |
+| `LOCALAI_COLLECTIONS_RERANKER_MODEL` | empty | A [reranker model]({{% relref "/models/capabilities/text/reranker" %}}) that reorders the passages of a search. See [Reranking](#reranking). |
 | `LOCALAI_COLLECTIONS_MAX_CHUNKING_SIZE` | `400` | The largest size of a chunk. |
 | `LOCALAI_COLLECTIONS_CHUNK_OVERLAP` | `0` | How much neighbouring chunks overlap. |
 | `LOCALAI_COLLECTIONS_API_URL` | The LocalAI API of this server | The API that the embedding calls go to. Set it only with a key: the calls then leave the process. |
 | `LOCALAI_COLLECTIONS_API_KEY` | The first API key of LocalAI | The key for those calls. Without it the embedding calls run inside the process and need none. |
 | `LOCALAI_COLLECTIONS_DEFAULT_MODEL` | empty | The default model of the collections service. |
+
+## Reranking
+
+A search ranks the passages by the vector engine alone. Set a reranker model
+(`LOCALAI_COLLECTIONS_RERANKER_MODEL`, `--collections-reranker-model`, or
+**Reranker model** in the settings, key `collections_reranker_model`) and each
+search fetches four times as many passages as asked for, sends them with the
+query to `/v1/rerank` on that model, and returns the best ones in the
+reranker's order. The `similarity` of a passage is then the reranker's
+relevance score. The model must be installed and serve the rerank API. The
+setting applies to the next search, without a restart. Empty turns reranking
+off. A search fails when the rerank call fails.
 
 ## PostgreSQL vector engine
 

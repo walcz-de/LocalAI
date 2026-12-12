@@ -126,12 +126,24 @@ func New(appConfig *config.ApplicationConfig, bus messaging.Broadcaster, opts ..
 func (s *Service) config(collectionDBPath, fileAssets string) *lagi.Config {
 	cfg := s.appConfig.Collections
 	return &lagi.Config{
-		LLMAPIURL: s.apiURL, LLMAPIKey: s.apiKey, HTTPClient: s.httpClient,
+		ModelSettings: s.modelSettings,
+		LLMAPIURL:     s.apiURL, LLMAPIKey: s.apiKey, HTTPClient: s.httpClient,
 		CollectionDBPath: collectionDBPath, FileAssets: fileAssets,
 		VectorEngine: cfg.VectorEngine, EmbeddingModel: cfg.EmbeddingModel,
 		MaxChunkingSize: cfg.MaxChunkingSize, ChunkOverlap: cfg.ChunkOverlap, DatabaseURL: cfg.DatabaseURL,
 	}
 }
+
+// modelSettings gives every collection the reranker of the settings. It is
+// read at each search, so a change of collections_reranker_model needs no
+// restart. The embedding model stays the one the backend was made with.
+func (s *Service) modelSettings(string) (lagi.CollectionModelSettings, error) {
+	return lagi.CollectionModelSettings{RerankerModel: s.RerankerModel()}, nil
+}
+
+// RerankerModel names the model that reranks the passages of a search, or ""
+// when searches are not reranked.
+func (s *Service) RerankerModel() string { return s.appConfig.Collections.RerankerModel }
 
 // share makes the frontends agree on the list of collections. With the
 // PostgreSQL vector engine the database is the shared registry; with any other

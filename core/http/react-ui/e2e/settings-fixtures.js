@@ -20,7 +20,7 @@ export function settingsFixture(overrides = {}) {
     autoload_galleries: true, autoload_backend_galleries: true, vram_persistent_cache: true,
     api_keys: ['sk-shared-1'],
     open_responses_store_ttl: '0', collections_enabled: true, collections_default_model: 'qwen3-8b-instruct',
-    collections_embedding_model: 'bge-m3', collections_max_chunking_size: 400, collections_chunk_overlap: 0,
+    collections_embedding_model: 'bge-m3', collections_reranker_model: '', collections_max_chunking_size: 400, collections_chunk_overlap: 0,
     collections_db_path: '', collections_vector_engine: 'chromem',
     collections_database_url: '', chats_vision_model: '', chats_transcription_model: '',
     distributed_disk_headroom_check: true, shared_pages_enabled: true, mcp_connectors_allow_private: false,
