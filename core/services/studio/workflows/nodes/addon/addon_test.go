@@ -24,12 +24,17 @@ func TestAddon(t *testing.T) {
 type call struct {
 	addon, tool, key string
 	args             map[string]any
+	connection       string
 }
 
 type fakeAddons struct {
 	mu    sync.Mutex
 	calls []call
 	err   error
+	// conns are the owner's connections by add-on; unread says that the
+	// host cannot read them.
+	conns  map[string][]node.AddonConnection
+	unread bool
 }
 
 var tools = map[string]node.AddonTool{
@@ -45,7 +50,11 @@ func (f *fakeAddons) Tool(_, a, n string) (node.AddonTool, bool) {
 	return t, ok
 }
 
-func (f *fakeAddons) Call(_ context.Context, _, a, n string, raw json.RawMessage, key string) (json.RawMessage, error) {
+func (f *fakeAddons) Connections(_, a string) ([]node.AddonConnection, bool) {
+	return f.conns[a], !f.unread
+}
+
+func (f *fakeAddons) Call(_ context.Context, _, a, n, connection string, raw json.RawMessage, key string) (json.RawMessage, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	if f.err != nil {
@@ -53,7 +62,7 @@ func (f *fakeAddons) Call(_ context.Context, _, a, n string, raw json.RawMessage
 	}
 	var args map[string]any
 	_ = json.Unmarshal(raw, &args)
-	f.calls = append(f.calls, call{a, n, key, args})
+	f.calls = append(f.calls, call{a, n, key, args, connection})
 	if n == "search" {
 		return json.RawMessage(`{"hits":[{"title":"one"}]}`), nil
 	}
@@ -158,6 +167,60 @@ var _ = Describe("Add-on step", func() {
 		Expect(codes(`{"addon":"notes","tool":"create"}`, node.Env{Grants: []string{"act.addons"}, Addons: ad})).To(BeEmpty(), "act.addons covers every add-on")
 	})
 
+	Describe("the connection of the call", func() {
+		work, home := node.AddonConnection{ID: "b-work", Name: "Work"}, node.AddonConnection{ID: "b-home", Name: "Home"}
+		shared := node.AddonConnection{ID: "b-team", Name: "Team", Shared: true}
+		codes := func(raw string) []string {
+			var out []string
+			for _, p := range load(raw).Validate(env()) {
+				Expect(p.Field).To(Equal("connection"))
+				out = append(out, p.Code)
+			}
+			return out
+		}
+
+		It("calls with the connection the step names, and with none when it names none", func() {
+			ad.conns = map[string][]node.AddonConnection{"notes": {work, home}}
+			_, err := load(`{"addon":"notes","tool":"search","connection":"b-home"}`).Run(ctx, env(), node.Values{"query": "q"})
+			Expect(err).NotTo(HaveOccurred())
+			_, err = load(`{"addon":"notes","tool":"search"}`).Run(ctx, env(), node.Values{"query": "q"})
+			Expect(err).NotTo(HaveOccurred())
+			Expect(ad.calls).To(HaveLen(2))
+			Expect(ad.calls[0].connection).To(Equal("b-home"))
+			Expect(ad.calls[0].args).NotTo(HaveKey("connection"), "the connection is no argument of the tool")
+			Expect(ad.calls[1].connection).To(BeEmpty(), "the step picks none: the host decides")
+		})
+
+		It("has no problem with no connection, or with the owner's only one", func() {
+			Expect(codes(`{"addon":"notes","tool":"search"}`)).To(BeEmpty(), "an add-on without connections")
+			ad.conns = map[string][]node.AddonConnection{"notes": {work}}
+			Expect(codes(`{"addon":"notes","tool":"search"}`)).To(BeEmpty())
+			Expect(codes(`{"addon":"notes","tool":"search","connection":"b-work"}`)).To(BeEmpty())
+			ad.conns["notes"] = []node.AddonConnection{work, shared}
+			Expect(codes(`{"addon":"notes","tool":"search"}`)).To(BeEmpty(), "the host uses the owner's own one")
+		})
+
+		It("asks for the connection when the host has no single one to use", func() {
+			ad.conns = map[string][]node.AddonConnection{"notes": {work, home}}
+			Expect(codes(`{"addon":"notes","tool":"search"}`)).To(Equal([]string{"addon.no_connection"}))
+			Expect(codes(`{"addon":"notes","tool":"search","connection":"b-home"}`)).To(BeEmpty())
+			ad.conns["notes"] = []node.AddonConnection{shared}
+			Expect(codes(`{"addon":"notes","tool":"search"}`)).To(Equal([]string{"addon.no_connection"}), "a shared one is used only when named")
+			Expect(codes(`{"addon":"notes","tool":"search","connection":"b-team"}`)).To(BeEmpty())
+		})
+
+		It("reports a connection the owner cannot use", func() {
+			ad.conns = map[string][]node.AddonConnection{"notes": {work}, "mail": {home}}
+			Expect(codes(`{"addon":"notes","tool":"search","connection":"b-home"}`)).To(Equal([]string{"addon.unknown_connection"}), "a connection of another add-on")
+			Expect(codes(`{"addon":"notes","tool":"search","connection":"gone"}`)).To(Equal([]string{"addon.unknown_connection"}))
+		})
+
+		It("reports nothing when the connections cannot be read", func() {
+			ad.unread = true
+			Expect(codes(`{"addon":"notes","tool":"search","connection":"gone"}`)).To(BeEmpty())
+		})
+	})
+
 	It("counts a tool that changes things as one that may send or delete", func() {
 		Expect(load(`{"addon":"notes","tool":"search"}`).Effects(env()).Changes()).To(BeFalse())
 		e := load(`{"addon":"notes","tool":"create"}`).Effects(env())
@@ -201,10 +264,10 @@ var _ = Describe("Add-on step", func() {
 })
 
 var _ = Describe("A addon step in a file", func() {
-	It("records the add-on a file needs and scrubs the fixed arguments", func() {
+	It("records the add-on a file needs, scrubs the fixed arguments and drops the connection", func() {
 		k, _ := registry().Kind(addon.Kind)
 		var needed []string
-		cfg := map[string]any{"addon": "mail", "tool": "list", "args": map[string]any{"token": "x"}}
+		cfg := map[string]any{"addon": "mail", "tool": "list", "args": map[string]any{"token": "x"}, "connection": "b-work"}
 		k.Port(cfg, node.Porting{
 			NeedAddon: func(id string) { needed = append(needed, id) },
 			Scrub:     func(any) any { return map[string]any{} },

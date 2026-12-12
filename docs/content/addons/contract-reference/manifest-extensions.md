@@ -452,7 +452,10 @@ a call may reach. The model never sees or sets either.
   before the call. The add-on's manifest and tools do not change and must not use
   an argument of that name (a tool that does is not offered when a chat enables
   two or more connections). A call with no usable connection is refused with the
-  code `select_connection`. The result of a call and the card of a proposal say
+  code `select_connection`. A call from no chat uses the person's only
+  connection, or the one that the add-on step of a workflow names in its
+  `connection` setting, which must be the person's own or shared with them.
+  The result of a call and the card of a proposal say
   which connection acted, for example "as Work, repository acme/widgets"; a
   proposal is applied with the binding it was previewed with. The word for the
   resource in these lines is `resourceLabel`, and the host takes nothing else

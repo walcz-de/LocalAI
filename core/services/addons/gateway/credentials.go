@@ -49,7 +49,8 @@ type connectionKey struct{}
 
 // WithConnection returns a context that names the binding a credentialed call
 // must use. Only host code sets it: the broker, when it applies a proposal
-// with the connection the person saw at the preview. A caller that sets it
+// with the connection the person saw at the preview, and the add-on step of a
+// workflow, with the connection its owner chose for it. A caller that sets it
 // gets that binding or a refusal, never another one.
 func WithConnection(ctx context.Context, bindingID string) context.Context {
 	return context.WithValue(ctx, connectionKey{}, bindingID)

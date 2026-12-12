@@ -19,6 +19,21 @@ export const readsOutside = (action) => {
   return action.kind === 'read' && e.length === 0
 }
 
+// The config of a step whose tool changes. The connection belongs to the
+// add-on, so it stays with another tool of the same add-on.
+export const withTool = (config, addon, tool) => ({
+  addon, tool, args: {},
+  ...(addon === config?.addon && config?.connection ? { connection: config.connection } : {}),
+})
+
+// The config with the connection the step names, or with none: the step then
+// uses the person's only connection of the add-on.
+export const withConnection = (config, id) => {
+  const out = { ...config }
+  delete out.connection
+  return id ? { ...out, connection: id } : out
+}
+
 const toolAct = (step) => `act.addons:${step.config?.addon}`
 
 export default {

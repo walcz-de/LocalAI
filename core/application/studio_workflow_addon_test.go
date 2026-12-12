@@ -25,13 +25,18 @@ type stepOwner struct {
 	receipt json.RawMessage
 	acted   *contract.Request
 	calls   *int
+	// seen, when set, gets the context of a dispatched call.
+	seen func(context.Context, contract.Actor)
 }
 
 func (o stepOwner) Apps(context.Context, contract.Actor) (apps.List, error) {
 	return apps.List{Apps: []apps.App{o.app}}, nil
 }
-func (o stepOwner) Dispatch(context.Context, contract.Actor, contract.Request) (contract.Result, error) {
+func (o stepOwner) Dispatch(ctx context.Context, actor contract.Actor, _ contract.Request) (contract.Result, error) {
 	*o.calls++
+	if o.seen != nil {
+		o.seen(ctx, actor)
+	}
 	return o.out, o.err
 }
 func (o stepOwner) Act(_ context.Context, _ contract.Actor, r contract.Request) (contract.Result, error) {
@@ -63,7 +68,7 @@ var _ = Describe("the add-on call of a workflow step", func() {
 	}
 	call := func(o stepOwner, tool string) (json.RawMessage, error) {
 		b := &studioAddons{adapter: addontools.NewChatToolAdapter(o), mode: auth.AddonModeNamedUser}
-		return callWorkflowAddon(context.Background(), b, nil, "alice", "notes", tool, json.RawMessage(`{}`), "wf:r:s:0")
+		return callWorkflowAddon(context.Background(), b, nil, "alice", "notes", tool, "", json.RawMessage(`{}`), "wf:r:s:0")
 	}
 
 	It("gives only the result of the tool", func() {
@@ -124,12 +129,24 @@ var _ = Describe("the add-on call of a workflow step", func() {
 		Entry("forbidden", gateway.ErrForbidden, nil),
 	)
 
+	It("names the connection of the step to the owner of the add-on, and none without one", func() {
+		for _, want := range []string{"b-work", ""} {
+			o := newOwner()
+			got := "unset"
+			o.seen = func(ctx context.Context, _ contract.Actor) { got = gateway.ConnectionOverride(ctx) }
+			b := &studioAddons{adapter: addontools.NewChatToolAdapter(o), mode: auth.AddonModeNamedUser}
+			_, err := callWorkflowAddon(context.Background(), b, nil, "alice", "notes", "get", want, json.RawMessage(`{}`), "wf:r:s:0")
+			Expect(err).NotTo(HaveOccurred())
+			Expect(got).To(Equal(want))
+		}
+	})
+
 	It("does not call an add-on the owner may not use", func() {
 		o := newOwner()
 		// The owner's actor-scoped catalog does not include notes.
 		o.app.ID = "other"
 		b := &studioAddons{adapter: addontools.NewChatToolAdapter(o), mode: auth.AddonModeNamedUser}
-		_, err := callWorkflowAddon(context.Background(), b, nil, "alice", "notes", "get", json.RawMessage(`{}`), "")
+		_, err := callWorkflowAddon(context.Background(), b, nil, "alice", "notes", "get", "", json.RawMessage(`{}`), "")
 		Expect(err).To(MatchError(gateway.ErrForbidden))
 		Expect(*o.calls).To(BeZero())
 	})

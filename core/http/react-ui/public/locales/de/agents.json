@@ -1519,7 +1519,11 @@
       "yes": "Ja",
       "no": "Nein",
       "badJson": "Prüfe die Klammern und Anführungszeichen dieses Werts.",
-      "badNumber": "Gib eine Zahl ein."
+      "badNumber": "Gib eine Zahl ein.",
+      "connection": "Verbindung",
+      "connectionOnly": "Deine einzige Verbindung",
+      "connectionGone": "{{id}} (nicht mehr verfügbar)",
+      "connectionHint": "Die Verbindung, mit der das Werkzeug läuft. Wähle eine, wenn du mehrere hast."
     },
     "paths": {
       "label": "Pfad {{n}}",
@@ -1611,6 +1615,8 @@
       "paths_no_condition": "hat einen Pfad ohne Bedingung.",
       "paths_bad_condition": "hat eine ungültige Bedingung.",
       "send_no_connection": "hat keinen Kanal zum Senden.",
+      "addon_no_connection": "braucht eine Verbindung: Wähle die, die er nutzt.",
+      "addon_unknown_connection": "nutzt eine Verbindung, die nicht mehr verfügbar ist.",
       "inbox_no_title": "braucht einen Titel.",
       "local_one_type": "Wähle eine Änderung.",
       "local_pick_type": "Wählen Sie ein Ereignis für den Start.",

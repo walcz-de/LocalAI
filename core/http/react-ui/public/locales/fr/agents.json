@@ -1519,7 +1519,11 @@
       "yes": "Oui",
       "no": "Non",
       "badJson": "Vérifiez les crochets et les guillemets de cette valeur.",
-      "badNumber": "Saisissez un nombre."
+      "badNumber": "Saisissez un nombre.",
+      "connection": "Connexion",
+      "connectionOnly": "Votre seule connexion",
+      "connectionGone": "{{id}} (n'est plus disponible)",
+      "connectionHint": "La connexion avec laquelle l'outil s'exécute. Choisissez-en une si vous en avez plusieurs."
     },
     "paths": {
       "label": "Chemin {{n}}",
@@ -1611,6 +1615,8 @@
       "paths_no_condition": "a un chemin sans condition.",
       "paths_bad_condition": "a une condition non valide.",
       "send_no_connection": "n’a aucun canal où envoyer.",
+      "addon_no_connection": "a besoin d'une connexion : choisissez celle qu'elle utilise.",
+      "addon_unknown_connection": "utilise une connexion qui n'est plus disponible.",
       "inbox_no_title": "a besoin d’un titre.",
       "local_one_type": "Choisissez un changement.",
       "local_pick_type": "Choisissez un événement pour le départ.",

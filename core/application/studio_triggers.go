@@ -200,7 +200,7 @@ func (a *Application) automationCatalog(ctx context.Context) ([]studio.CatalogSo
 	}
 	out := make([]studio.CatalogSource, 0, len(srcs))
 	for _, s := range srcs {
-		out = append(out, studio.CatalogSource{ID: s.AddonID, Title: s.Title, Events: s.Events, Tools: s.Tools})
+		out = append(out, studio.CatalogSource{ID: s.AddonID, Title: s.Title, Events: s.Events, Tools: s.Tools, Credentialed: s.Credentialed})
 	}
 	return out, nil
 }

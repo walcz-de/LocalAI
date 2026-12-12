@@ -95,10 +95,14 @@ func catalogOut(cat studiosvc.AutomationCatalog, lang string) schema.ChatsAutoma
 				Label: d.Label.For(lang), Icon: d.Icon, Detect: d.Detection(), Watchable: d.Watchable(), FieldsVersion: d.FieldsVersion,
 				MinIntervalSeconds: d.MinIntervalSeconds, Describes: d.Describes(), Fields: fieldsOut(contract.EffectiveFields(d), lang), Setup: setupOut(d.Setup, lang)})
 		}
+		var conns []schema.ChatsCatalogChoice
+		for _, c := range s.Connections {
+			conns = append(conns, schema.ChatsCatalogChoice{ID: c.ID, Label: c.Name})
+		}
 		for _, t := range s.Tools {
 			out.Actions = append(out.Actions, schema.ChatsCatalogAction{Addon: s.ID, AddonTitle: title, Name: t.Name, Description: t.Description,
 				Kind: t.Kind, Approval: t.Approval, Inputs: schemaFields(t.InputSchema, 1),
-				Effects: slices.Clone(t.Effects), Idempotent: t.Idempotent, Output: outputFields(t.Output, lang)})
+				Effects: slices.Clone(t.Effects), Idempotent: t.Idempotent, Output: outputFields(t.Output, lang), Connections: conns})
 		}
 	}
 	for _, a := range cat.Agents {

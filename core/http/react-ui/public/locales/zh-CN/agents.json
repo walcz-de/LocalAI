@@ -1782,7 +1782,11 @@
       "yes": "是",
       "no": "否",
       "badJson": "请检查此值的括号和引号。",
-      "badNumber": "请输入数字。"
+      "badNumber": "请输入数字。",
+      "connection": "连接",
+      "connectionOnly": "你唯一的连接",
+      "connectionGone": "{{id}}（已不可用）",
+      "connectionHint": "工具运行时使用的连接。如果你有多个连接，请选择一个。"
     },
     "paths": {
       "label": "路径 {{n}}",
@@ -1874,6 +1878,8 @@
       "paths_no_condition": "有一条路径没有条件。",
       "paths_bad_condition": "有无效的条件。",
       "send_no_connection": "没有可发送的频道。",
+      "addon_no_connection": "需要一个连接：请选择它使用的连接。",
+      "addon_unknown_connection": "使用了已不可用的连接。",
       "inbox_no_title": "需要标题。",
       "local_one_type": "请选择一种变动。",
       "local_pick_type": "请为起点选择一个事件。",

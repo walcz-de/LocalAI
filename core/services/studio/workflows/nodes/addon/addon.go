@@ -36,6 +36,10 @@ type Config struct {
 	Tool  string `json:"tool"`
 	// Args are fixed arguments of the call.
 	Args map[string]any `json:"args,omitempty"`
+	// Connection is the id of the connection of the owner that the call
+	// uses, for an add-on whose tools run with a credential. Without it the
+	// call uses the owner's only connection.
+	Connection string `json:"connection,omitempty"`
 }
 
 // ErrNoAddons is returned when the host gave the step no Addons.
@@ -50,8 +54,10 @@ func (kind) Info() node.Info {
 	return node.Info{Kind: Kind, Label: "automations.kinds.addon", Version: 1}
 }
 
-// Port records the add-on the step needs and scrubs its fixed arguments.
+// Port records the add-on the step needs, scrubs its fixed arguments and
+// drops the connection, which belongs to one account.
 func (kind) Port(cfg map[string]any, p node.Porting) {
+	delete(cfg, "connection")
 	if id, _ := cfg["addon"].(string); id != "" {
 		p.NeedAddon(id)
 	}
@@ -87,7 +93,37 @@ func (kind) Validate(c Config, env node.Env) []node.Problem {
 	if !reads(t.Kind) && !env.Holds(node.GrantAddons+":"+c.Addon) {
 		out = append(out, node.Problem{Field: "tool", Code: "addon.no_grant", Message: fmt.Sprintf("the workflow does not hold the permission to act with the add-on %q (act.addons)", c.Addon)})
 	}
+	if p, ok := connectionProblem(c, env); ok {
+		out = append(out, p)
+	}
 	return out
+}
+
+// connectionProblem tells when the call of the step would have no connection
+// to run with: the step names one the owner cannot use, or names none and the
+// host has none to use, as it never picks among several. A doubt is no
+// problem: the call itself is checked again when the step runs.
+func connectionProblem(c Config, env node.Env) (node.Problem, bool) {
+	conns, ok := env.Addons.Connections(env.Owner, c.Addon)
+	if !ok {
+		return node.Problem{}, false
+	}
+	if c.Connection != "" {
+		if slices.ContainsFunc(conns, func(x node.AddonConnection) bool { return x.ID == c.Connection }) {
+			return node.Problem{}, false
+		}
+		return node.Problem{Field: "connection", Code: "addon.unknown_connection", Message: fmt.Sprintf("the connection of the step is not one you can use with the add-on %q", c.Addon)}, true
+	}
+	own := 0
+	for _, x := range conns {
+		if !x.Shared {
+			own++
+		}
+	}
+	if len(conns) == 0 || own == 1 {
+		return node.Problem{}, false
+	}
+	return node.Problem{Field: "connection", Code: "addon.no_connection", Message: fmt.Sprintf("choose the connection the step uses with the add-on %q", c.Addon)}, true
 }
 
 func (kind) Ports(c Config, env node.Env) (in, out []fields.Field) {
@@ -200,7 +236,7 @@ func (kind) Run(ctx context.Context, env node.Env, c Config, in node.Values) (no
 	if err != nil {
 		return node.Result{}, err
 	}
-	res, err := env.Addons.Call(ctx, env.Owner, c.Addon, c.Tool, raw, env.Key)
+	res, err := env.Addons.Call(ctx, env.Owner, c.Addon, c.Tool, c.Connection, raw, env.Key)
 	if err != nil {
 		return node.Result{}, err
 	}

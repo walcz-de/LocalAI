@@ -12237,6 +12237,13 @@ definitions:
         type: string
       approval:
         type: string
+      connections:
+        description: |-
+          Connections are the person's connections of the add-on, their own
+          first: the ids an add-on step can name as its connection.
+        items:
+          $ref: '#/definitions/schema.ChatsCatalogChoice'
+        type: array
       description:
         type: string
       effects:

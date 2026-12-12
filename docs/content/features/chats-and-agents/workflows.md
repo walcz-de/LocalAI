@@ -36,7 +36,7 @@ A workflow has at most 200 steps and 1000 links. Each step has an `id`, a `kind`
 |---|---|---|---|
 | `start` | `{}`, or `{"moved": true}` for a watch | nothing | the fields of the start |
 | `agent` | `{"agent", "instructions", "send", "limit"}` | what the agent declares it takes, and each `{name}` in `instructions` as text | what the agent declares it gives, or one text, `answer` |
-| `addon` | `{"addon", "tool", "args"}` | the inputs of the tool that `args` does not fix | `result`, a record |
+| `addon` | `{"addon", "tool", "args", "connection"}` | the inputs of the tool that `args` does not fix | `result`, a record |
 | `paths` | `{"paths": [{"id", "label", "when", "any"}], "else", "every"}` | the fields its conditions read | one output for each path taken |
 | `filter` | `{"when", "any", "items"}` | the fields its conditions read, or the input that holds the list `items` | `passed`, what came in; with `items`, `items` (the matching items) and `count` |
 | `send` | `{"connection", "channel", "text"}` | each `{name}` in `text` | nothing |
@@ -71,7 +71,9 @@ An add-on step calls one tool of an installed add-on as you, outside any chat. A
 
 An argument fixed in the step is not an input: no line and no edit of an approver replaces it. A fixed text argument may hold placeholders, such as `"title": "Mail from {sender}"`. Each placeholder is an input of its own that a link fills, and the call gets the text with the values in place. An input that only fills a placeholder is not sent to the tool.
 
-The `result` of the step is the result of the tool. The step fails when the add-on refuses the call, and when the change waits for a person to confirm it on the Add-ons page (for example, a connection that is set to ask first). The step is tried again, within its `retry` setting, when the add-on is not running or asks to slow down. When the answer is lost, a step that changes things is tried again only if its tool says that it is idempotent.
+A tool of an add-on that works with a connection (for example a mail account) runs with one of your connections. `connection` in the config is the id of the connection that the step uses: one of your own, or one that is shared with you. The catalog lists them with each tool (`connections`). A step that names no connection uses your only connection of that add-on. LocalAI never picks one among several: when you have more than one, or only connections that other people shared with you, the check reports `addon.no_connection` until the step names one. A connection that is not yours to use, or that no longer exists, is reported as `addon.unknown_connection`, and a call with it is refused. An exported file does not hold the connection.
+
+The `result` of the step is the result of the tool. The step fails when the add-on refuses the call (for example with `select_connection`, when it names no connection and you have several), and when the change waits for a person to confirm it on the Add-ons page (for example, a connection that is set to ask first). The step is tried again, within its `retry` setting, when the add-on is not running or asks to slow down. When the answer is lost, a step that changes things is tried again only if its tool says that it is idempotent.
 
 ### Send message steps
 

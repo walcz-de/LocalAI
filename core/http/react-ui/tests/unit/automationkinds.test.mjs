@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 
 import { followsSteps, kindOf } from '../../src/components/automations/nodes/registry.js'
+import { withConnection, withTool } from '../../src/components/automations/nodes/addon/model.js'
 
 const ctx = { catalog: { agents: [{ id: 'ag' }], actions: [{ addon: 'crm', name: 'tag', kind: 'action' }] } }
 
@@ -47,4 +48,15 @@ test('an add-on step keeps the grant of a tool the catalog does not list', () =>
 test('a kind cleans its config for the server', () => {
   assert.deepEqual(kindOf('agent').clean({ agent: 'ag', model: 'm' }), { agent: 'ag' })
   assert.deepEqual(kindOf('paths').clean({ paths: [{ id: 'a', when: [{ path: ' x ' }, { path: '' }] }] }), { paths: [{ id: 'a', when: [{ path: 'x' }] }] })
+})
+
+test('an add-on step names its connection, and keeps it for another tool of the same add-on only', () => {
+  const step = { addon: 'crm', tool: 'tag', args: { tag: 'vip' } }
+  const named = withConnection(step, 'b-work')
+  assert.deepEqual(named, { ...step, connection: 'b-work' })
+  assert.deepEqual(withConnection(named, ''), step)
+  assert.deepEqual(withConnection(step, ''), step)
+  assert.deepEqual(withTool(named, 'crm', 'find'), { addon: 'crm', tool: 'find', args: {}, connection: 'b-work' })
+  assert.deepEqual(withTool(named, 'mail', 'send'), { addon: 'mail', tool: 'send', args: {} })
+  assert.deepEqual(withTool(step, 'crm', 'find'), { addon: 'crm', tool: 'find', args: {} })
 })

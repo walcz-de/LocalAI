@@ -1519,7 +1519,11 @@
       "yes": "예",
       "no": "아니요",
       "badJson": "이 값의 괄호와 따옴표를 확인하세요.",
-      "badNumber": "숫자를 입력하세요."
+      "badNumber": "숫자를 입력하세요.",
+      "connection": "연결",
+      "connectionOnly": "유일한 연결",
+      "connectionGone": "{{id}} (더 이상 사용할 수 없음)",
+      "connectionHint": "도구가 실행될 때 사용하는 연결입니다. 연결이 둘 이상이면 하나를 선택하세요."
     },
     "paths": {
       "label": "경로 {{n}}",
@@ -1611,6 +1615,8 @@
       "paths_no_condition": "조건 없는 경로가 있습니다.",
       "paths_bad_condition": "올바르지 않은 조건이 있습니다.",
       "send_no_connection": "보낼 채널이 없습니다.",
+      "addon_no_connection": "연결이 필요합니다. 사용할 연결을 선택하세요.",
+      "addon_unknown_connection": "더 이상 사용할 수 없는 연결을 사용합니다.",
       "inbox_no_title": "제목이 필요합니다.",
       "local_one_type": "변경 하나를 선택하세요.",
       "local_pick_type": "시작할 이벤트를 하나 선택하세요.",

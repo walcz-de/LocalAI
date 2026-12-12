@@ -173,6 +173,15 @@ var _ = Describe("automations catalog API", func() {
 		Expect(cat.Agents[0].Addons).To(Equal([]string{"office"}), "the add-ons whose tools it may use")
 	})
 
+	It("lists the person's connections of the add-on with each of its tools", func() {
+		src := demoSource()
+		Expect(catalogOut(studiosvc.AutomationCatalog{Sources: []studiosvc.CatalogSource{src}}, "en").Actions[0].Connections).To(BeEmpty())
+		src.Connections = []studiosvc.Connection{{ID: "b-work", Name: "Work"}, {ID: "b-team", Name: "Team", Shared: true}}
+		for _, a := range catalogOut(studiosvc.AutomationCatalog{Sources: []studiosvc.CatalogSource{src}}, "en").Actions {
+			Expect(a.Connections).To(Equal([]schema.ChatsCatalogChoice{{ID: "b-work", Label: "Work"}, {ID: "b-team", Label: "Team"}}))
+		}
+	})
+
 	It("asks the add-on to describe an event, with the person's setup only, and localizes the answer", func() {
 		r := newRig(true, func(context.Context, string, contract.EventsRequest) (contract.EventsResponse, error) {
 			l := contract.Localized{ByLanguage: map[string]string{"en": "General", "it": "Generale"}}

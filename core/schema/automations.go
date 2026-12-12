@@ -108,6 +108,9 @@ type ChatsCatalogAction struct {
 	// Output are the fields of the result of a call, when the tool declares
 	// them.
 	Output []ChatsCatalogField `json:"output,omitempty"`
+	// Connections are the person's connections of the add-on, their own
+	// first: the ids an add-on step can name as its connection.
+	Connections []ChatsCatalogChoice `json:"connections,omitempty"`
 }
 
 // ChatsCatalogAgent is a saved agent of the owner, with what it takes and
