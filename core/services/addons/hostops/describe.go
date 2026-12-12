@@ -60,6 +60,9 @@ var descriptions = map[string]description{
 	"settings.updates.set":   {"Change update settings", "Turn the automatic upgrades of backends and add-ons on or off.", RiskChangesData},
 	"branding.set":           {"Change how this server looks", "Set the name, tagline, logos and accent colours that everyone sees, also before signing in. Your own branding settings come first.", RiskChangesData},
 	"branding.clear":         {"Restore the look of this server", "Remove the branding the add-on set.", RiskChangesData},
+	"users.limit.set":        {"Limit the number of accounts", "Set the most accounts this server allows; new sign-ups are refused above it. Existing accounts are kept.", RiskChangesData},
+	"users.limit.clear":      {"Remove the account limit", "Remove the limit on accounts that the add-on set.", RiskChangesData},
+	"users.limit.status":     {"See the account limit", "See the limit on accounts that the add-on set, never the limit of another add-on.", RiskRead},
 	"setup.complete":         {"Finish the setup page", "Stop sending administrators from the home page to this add-on's setup page.", RiskChangesData},
 	"setup.reopen":           {"Ask for setup again", "Send administrators from the home page to this add-on's setup page until it is done.", RiskChangesData},
 	"events.emit":            {"Report changes", "Tell your watches when something in the add-on is added, changed or removed.", RiskRead},
@@ -74,6 +77,8 @@ var descriptions = map[string]description{
 	"conversation.get":       {"Know where you use it", "When you use one of its tools in a conversation, get a reference that lets it post back there later. The reference says nothing about the conversation.", RiskRead},
 	"conversation.post":      {"Post into your conversations", "Write messages into the conversations in which you used it, if you allow it, also on the connection they are on. It cannot read them.", RiskChangesData},
 	"inbox.post":             {"Notify you in LocalAI", "Add notifications to your LocalAI inbox, if you allow it, also when you are not using it. Browsers where you turned notifications on get them too.", RiskChangesData},
+	"resources.register":     {"Register its resources", "Make the host know a resource that the add-on keeps itself, so you can give it to a saved agent. It acts only for you and only while you use it.", RiskChangesData},
+	"resources.release":      {"Release its resources", "Remove a resource the add-on registered for you from the host's list. The add-on keeps its own data.", RiskChangesData},
 	"tool.call":              {"Read with your tools", "Run the reading tools you tick for your agents, without the model, and see what they return, also when you are not using it. It never runs a tool that writes, sends or spends.", RiskRead},
 }
 

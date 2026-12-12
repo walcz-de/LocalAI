@@ -540,7 +540,7 @@ func (h addonInstance) setAddonUpgrades(ctx context.Context, value bool) error {
 }
 
 // registerAddonInstanceOps registers the system, model, backend, update
-// setting, branding and setup operations.
+// setting, branding, setup, user limit and resource registration operations.
 func (a *Application) registerAddonInstanceOps(b *hostops.Broker) error {
 	var audit hostops.InstanceAudit
 	if g := a.addonGrants; g != nil && g.audit != nil {
@@ -549,7 +549,9 @@ func (a *Application) registerAddonInstanceOps(b *hostops.Broker) error {
 				hostops.OpModelsInstall: hostgrants.AuditModelInstall, hostops.OpBackendsInstall: hostgrants.AuditBackendInstall,
 				hostops.OpBackendsUpgrade: hostgrants.AuditBackendUpgrade, hostops.OpUpdateSettingsSet: hostgrants.AuditUpdateSettings,
 				hostops.OpBrandingSet: hostgrants.AuditBrandingSet, hostops.OpBrandingClear: hostgrants.AuditBrandingClear,
+				hostops.OpUsersLimitSet: hostgrants.AuditUserLimitSet, hostops.OpUsersLimitClear: hostgrants.AuditUserLimitClear,
 				hostops.OpSetupComplete: hostgrants.AuditSetupComplete, hostops.OpSetupReopen: hostgrants.AuditSetupReopen,
+				hostops.OpResourcesRegister: hostgrants.AuditResourceRegister, hostops.OpResourcesRelease: hostgrants.AuditResourceRelease,
 			}
 			// No By: a System operation is recorded with a zero actor.
 			return g.audit.Append(hostgrants.AuditEntry{Event: events[op], AddonID: addonID, Ops: []string{op}, Target: target, OperationID: operationID, Reason: outcome})
@@ -565,6 +567,10 @@ func (a *Application) registerAddonInstanceOps(b *hostops.Broker) error {
 	if a.addonSetup != nil {
 		setup = a.addonSetup
 	}
+	var userLimit hostops.UserLimitStore
+	if a.addonUserLimit != nil {
+		userLimit = a.addonUserLimit
+	}
 	return errors.Join(
 		hostops.RegisterSystemInfo(b, host),
 		hostops.RegisterModels(b, host, audit, jobs),
@@ -572,5 +578,7 @@ func (a *Application) registerAddonInstanceOps(b *hostops.Broker) error {
 		hostops.RegisterUpdateSettings(b, host, audit),
 		hostops.RegisterBranding(b, branding, audit),
 		hostops.RegisterSetup(b, setup, audit),
+		hostops.RegisterUserLimit(b, userLimit, audit),
+		hostops.RegisterResources(b, &hostops.ResourceHost{Registry: addonResourceRegistry{a}, Audit: audit}),
 	)
 }

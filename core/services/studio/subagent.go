@@ -65,6 +65,7 @@ func (s *Service) chatToolsAll(ctx context.Context, x session.Access) (session.T
 	if err != nil {
 		return session.TurnTools{}, err
 	}
+	s.holdWorkerGrant(ctx, rec)
 	sub := rec.Kind == session.KindSubAgent
 	if sub && rec.AgentID == "" {
 		px, err := x.ForChat(rec.ParentID)
@@ -134,6 +135,9 @@ func (s *Service) chatToolsAll(ctx context.Context, x session.Access) (session.T
 	tools = append(tools, nudge.wrap(s.fileNudgeTools(fx, s.announceFileChanges(fa, s.skillHintTools(fa, s.binaryHintTools(fa, cmds.State == CommandsAvailable, dropHidden(s.d.Files.Tools(fx), hidden))))))...)
 	if !sub {
 		tools = append(tools, s.attachTools(ctx, fx, rec)...)
+	} else {
+		// The worker of a handover job marks its files on the job.
+		tools = s.handoverFileTools(ctx, fx, rec, tools)
 	}
 	if s.d.Media != nil {
 		tools = append(tools, s.skillHintTools(fa, dropHidden(s.d.Media.Tools(s.d.Files, x, rec.Model), hidden))...)
@@ -205,6 +209,7 @@ func (s *Service) chatToolsAll(ctx context.Context, x session.Access) (session.T
 		// goes in front of the message, not in the prompt, so a text that
 		// changes with each message does not restart the harness.
 		turnContext, providerNote = s.providerContext(ctx, rec, sc, legacy)
+		turnContext = joinBlocks(turnContext, s.handoverContext(ctx, rec))
 		if st := s.memoryState(ctx, rec, legacy); !st.On && st.Code != MemoryOffFiles {
 			// Off: the model hears it in one line, and has no note and no tool.
 			line := memoryOffLine(st)
@@ -235,8 +240,11 @@ func (s *Service) chatToolsAll(ctx context.Context, x session.Access) (session.T
 	}
 	if !sub && !hidden[spawnAgentName] {
 		// The agent argument is offered only when list_agents is: the chat
-		// switched the saved agents on and its user may use them.
-		tools = append(tools, s.spawnTool(x, hasTool(tools, listAgentsName)))
+		// switched the saved agents on and its user may use them. In a
+		// messaging chat the turn must also be the owner's.
+		saved := hasTool(tools, listAgentsName)
+		may := saved && s.mayHandOver(ctx, rec)
+		tools = append(tools, s.spawnTool(x, may, saved && !may && rec.Origin == session.OriginConnector))
 		// In a connector chat the wait needs the loops.wait capability of the
 		// sender, as wait_for does.
 		if s.loopAllowed(ctx, rec, contract.CapLoopsWait) {
@@ -383,13 +391,17 @@ func (s *Service) chatToolsAll(ctx context.Context, x session.Access) (session.T
 
 // spawnTool is spawn_agent for the chat of x: a generic sub-agent gets
 // tools built from x, so it reaches what the parent's turn reaches.
-func (s *Service) spawnTool(x session.Access, savedAgents bool) session.Tool {
+func (s *Service) spawnTool(x session.Access, savedAgents, onlyDirect bool) session.Tool {
 	desc := "Start a sub-agent that works on a task and reports back. Use it for a self-contained piece of work. " +
 		"By default you wait for its answer. With wait=false it runs in the background and its result arrives later as a message."
 	agent := ""
 	if savedAgents {
 		desc += " With agent, the sub-agent is one of the user's saved agents (see " + listAgentsName + "): it works with that agent's instructions, model and tools."
 		agent = `"agent":{"type":"string","description":"The id or name of a saved agent from ` + listAgentsName + `. Omit for a plain sub-agent with your tools. Cannot be combined with tools."},`
+	}
+	if onlyDirect {
+		// The saved agents of list_agents cannot be started from this chat.
+		desc += " Saved agents can be started " + handoverWhere + "; tell the person so if they ask for one."
 	}
 	return session.Tool{
 		Name:        "spawn_agent",
@@ -445,6 +457,9 @@ func (s *Service) spawn(ctx context.Context, x session.Access, raw json.RawMessa
 		if err := s.savedAgentsAllowed(ctx, parent); err != nil {
 			return "", err
 		}
+		if !s.mayHandOver(ctx, parent) {
+			return "", ErrHandoverNotYours
+		}
 		if unattended(parent.Origin) {
 			// The chat of a saved agent has no origin, so it would not carry the
 			// rights of this run.
@@ -483,8 +498,14 @@ func (s *Service) spawn(ctx context.Context, x session.Access, raw json.RawMessa
 			model = agent.Model
 		}
 	}
-	if err := s.registerChild(ctx, a.Principal, a.ChatID, &child{id: childID, title: title, background: !wait}); err != nil {
-		return "", err
+	// A saved agent started from a messaging chat is a stored job, whatever
+	// wait says: nothing in this process waits for it, and its limit is the
+	// job store's.
+	asJob := agent.ID != "" && s.handsOver(ctx, parent)
+	if !asJob {
+		if err := s.registerChild(ctx, a.Principal, a.ChatID, &child{id: childID, title: title, background: !wait}); err != nil {
+			return "", err
+		}
 	}
 	now := parent.Updated
 	// The restriction is copied from the stored record: the collections that
@@ -519,6 +540,9 @@ func (s *Service) spawn(ctx context.Context, x session.Access, raw json.RawMessa
 		s.forgetChild(parentKey, childID)
 		return "", err
 	}
+	if asJob {
+		return s.handOver(ctx, parent, rec, agent, task)
+	}
 	s.bus.Publish(parentKey, session.Event{Kind: session.KindSubAgentStarted, IDs: []string{childID}, Text: title})
 	childKey := key(a.Principal, childID)
 	if agent.ID == "" {
@@ -526,6 +550,7 @@ func (s *Service) spawn(ctx context.Context, x session.Access, raw json.RawMessa
 		s.allowed[childKey] = s.fitLoadSkill(a, subset)
 		s.mu.Unlock()
 	}
+	s.access.inherit(childID, a.ChatID)
 	done := s.waitFor(childKey)
 	if _, err := s.send(context.WithoutCancel(ctx), a.Principal, childID, session.Message{Text: task}); err != nil {
 		// The child never ran: drop what was set up for it, or the waiter and
@@ -918,7 +943,8 @@ func (s *Service) reportBack(a workspace.Actor, childID, title string, done <-ch
 
 // stopChildren stops every running sub-agent of a conversation, wherever its
 // turn runs: the store knows the children, and Stop reaches a turn on another
-// frontend over the bus.
+// frontend over the bus. The worker of a handover job is left alone: the job
+// ends only when it is stopped itself or its parent chat is deleted.
 func (s *Service) stopChildren(p, conv string) {
 	go func() {
 		ctx := context.Background()
@@ -928,6 +954,9 @@ func (s *Service) stopChildren(p, conv string) {
 			return
 		}
 		for _, k := range kids {
+			if s.handedOver(ctx, k) {
+				continue
+			}
 			if err := s.Stop(ctx, p, k.ID); err != nil {
 				s.log.Warn("studio: could not stop a sub-agent", "chat", k.ID, "error", err)
 			}

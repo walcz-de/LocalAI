@@ -55,6 +55,7 @@ func registeredBuiltinOperations() []string {
 	Expect(RegisterUpdateSettings(b, nil, nil)).To(Succeed())
 	Expect(RegisterBranding(b, nil, nil)).To(Succeed())
 	Expect(RegisterSetup(b, nil, nil)).To(Succeed())
+	Expect(RegisterUserLimit(b, nil, nil)).To(Succeed())
 	store, err := delegations.NewFileStore("")
 	Expect(err).NotTo(HaveOccurred())
 	Expect(RegisterDelegated(b, &DelegatedHost{Store: store,
@@ -62,6 +63,7 @@ func registeredBuiltinOperations() []string {
 		Post: func(context.Context, NotifyPost) (bool, []contract.MessageFileResult, error) {
 			panic("registration only")
 		}})).To(Succeed())
+	Expect(RegisterResources(b, &ResourceHost{Registry: nil})).To(Succeed())
 	// Each registration error is checked above, so a duplicate cannot be hidden
 	// by the broker's map. Ops includes dynamic progress/stop and inbound specs.
 	return b.Ops()

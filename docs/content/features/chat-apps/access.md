@@ -97,6 +97,14 @@ add-on.
 
 Pairing needs only a stable sender ID, so an add-on without roles supports it too.
 
+**This is me.** A verified account can belong to somebody else, such as a colleague.
+Mark the accounts that are your own with the switch **This is me** on a verified
+person, or with `PUT /api/chats/connectors/<id>/paired/<sender>` and `{"me": true}`.
+A marked account can hand work to your other agents from a direct chat. The mark is off by default. Only the owner of the connection can set it,
+signed in to the settings page or the API: a chat message and an agent cannot. It
+ends with the pairing, stays when you verify the same account again to renew the
+pairing, and is gone when you remove the pairing. The API shows it as `paired[].me`.
+
 The host checks these values for every message. A sender may use a capability when
 the capability is in `caps`, no switch is off, and:
 
@@ -168,7 +176,13 @@ channel to `act`, in the form, until you save).
 The access view and the log name the way a sender got a capability: `allowlist`,
 `paired`, `channel` (a member of a channel set to `act`), `agent-connection` (the write
 tools of an add-on the agent is connected to) or `role:<id>`. If several people share one turn, the turn gets only what
-all of them may do.
+all of them may do. A message that waits narrows a turn from the moment
+the turn takes it, not before, and the grant of a waiting message counts for 2 hours:
+a message taken later gets a turn with no capabilities. A message whose sender the
+server cannot name gets a turn with no capabilities too. The grants of waiting messages
+live in the memory of one server process. With several servers, a message queued on one
+and taken by a turn on another gives that turn no rights (it fails closed). A turn
+that carries one sender's messages only gets that sender's rights, as before.
 
 A tool of an add-on that holds your credential and changes something outside
 LocalAI (a comment on an issue, for example) needs `tools.write`. So does a tool

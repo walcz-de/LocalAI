@@ -91,20 +91,38 @@ func (s *Service) ServeStart(ctx context.Context, req workerctl.ChatStartRequest
 		}
 	}
 	if req.Grant != nil {
-		// The frontend already narrowed the grant to the senders of the turn.
-		s.access.set(req.ChatID, grantOf(req.Grant))
+		// The grant is the one of the sender of this message. It rides the
+		// context: a message that waits keeps it, and the turn that carries
+		// the message holds the intersection of the grants of its messages.
+		// A turn that runs holds its own grant meanwhile. A resumed turn and
+		// a handover job's turn have no message to carry it, so they hold it
+		// as the chat's grant.
+		g := grantOf(req.Grant)
+		ctx = withTurnGrant(ctx, g)
+		if req.Resume || req.Handover {
+			s.access.set(req.ChatID, g)
+		}
+	} else if req.Handover {
+		// A handover job reads its own stored grant, never the chat's.
+		s.access.clear(req.ChatID)
 	}
 	if req.Sender != nil {
 		ctx = withTurnWho(ctx, turnWho{Sender: senderOf(req.Sender)})
+	} else if req.Grant != nil && len(req.Grant.Senders) > 0 {
+		// A grant needs a sender to belong to.
+		ctx = withTurnWho(ctx, turnWho{Sender: &session.Sender{ID: req.Grant.Senders[0]}})
 	}
 	if req.NoWait {
 		ctx = withNoWait(ctx)
 	}
 	var res SendResult
 	var err error
-	if req.Resume {
+	switch {
+	case req.Handover:
+		res, err = s.startHandoverTurn(ctx, req.Principal, req.ChatID, req.Text)
+	case req.Resume:
 		res, err = s.ResumeInterrupted(ctx, req.Principal, req.ChatID)
-	} else {
+	default:
 		res, err = s.SendWithFiles(ctx, req.Principal, req.ChatID, req.Text, nil)
 	}
 	if busy := (*AgentBusyError)(nil); errors.As(err, &busy) {

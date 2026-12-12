@@ -251,12 +251,20 @@ databases of Tables. An add-on can ask that each saved agent names the resources
 may use. In the agent form, the add-on's row in **What it can use** then lists your
 resources under the add-on's own word for them ("Which databases it may use"), each
 with a checkbox and a mode: **Read** or **Read and change**. Nothing ticked means the
-agent can use none, and the row says so. The words come from the add-on's manifest
+agent can use none, and the row says so, unless the add-on declares that an agent with
+no list uses every resource (`agentDefault: "all"`): then the row says that it can use
+all of them, and ticking some limits it. The words come from the add-on's manifest
 (`noun`, `noun_plural` and their translation); the form names no add-on.
 
 Over the API an agent has `resources`, an object from add-on ID to a list of
-`{"id": "<resource id>", "mode": "read" | "write"}`. A `PUT` that does not name
-`resources` keeps the stored list, and `{}` clears it. A mode other than `read` or
+`{"id": "<resource id>", "mode": "read" | "write"}`, at most 100 entries for each add-on. A
+longer list is refused with a `400` when you save the agent, and the form stops you at 100.
+A list that is too long for any other reason (for example one stored by an older version)
+makes the calls of the agent to that add-on fail with a clear error; it never makes the
+agent unlimited. A `PUT` that does not name
+`resources` keeps the stored list, and `{}` clears it. For an add-on that defaults to
+all, an empty list means every resource, and the add-on row in `GET /api/chats/{id}/addons`
+carries `agent_default: "all"`. A mode other than `read` or
 `write`, a repeated resource or an ID that is not a resource ID is a `400`. The field
 has no effect on an add-on that does not opt in. `GET
 /api/chats/agents/addons/{addon}/resources` lists what you can give an agent for one

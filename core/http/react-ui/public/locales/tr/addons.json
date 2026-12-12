@@ -220,7 +220,7 @@
       "name": "En fazla 256 karakterlik bir ad gir.",
       "reference": "Bu bir başvuru adına benzemiyor. Gizli değeri değil, yapılandırılmış bir kimlik bilgisinin adını kullan.",
       "required": "İmza zorunlu olduğunda gereklidir.",
-      "url": "Bir http veya https adresi gir.",
+      "url": "Bir http, https veya oci:// adresi gir.",
       "urlCredentials": "Adres kullanıcı adı veya şifre içermemeli.",
       "urlQuery": "Adres sorgu dizesi veya parça içermemeli.",
       "either": "Tam kimliği veya deseni kullan, ikisini birden değil.",
@@ -251,7 +251,7 @@
     "hints": {
       "id": "Küçük harf, rakam ve tire. Sonradan değiştirilemez.",
       "reference": "Bir yöneticinin bu sunucuda yapılandırdığı kimlik bilgisinin adı. Buraya asla token veya şifre yapıştırma.",
-      "url": "Kimlik bilgisi veya sorgu dizesi içermeyen bir https adresi.",
+      "url": "Kimlik bilgisi veya sorgu dizesi içermeyen bir https ya da oci:// adresi.",
       "identityRegex": "^ ile $ arasında sabitlenmiş, tam kimlik yerine kullanılan bir desen. Backend kitaplıkları bunu, master ve etiketlerden gelen yapıların ikisinin de doğrulanması için kullanır. Bir eklenti, ancak kaynak depo da ayarlanmışsa bir desene göre doğrulanır.",
       "sourceRepository": "İmzanın yapılmış olması gereken deponun https adresi, örneğin https://github.com/owner/repo. LocalAI bunu imza sertifikasıyla birebir karşılaştırır.",
       "format": "Kitaplık dizini, ortak kitaplık girdisi biçimini kullanır. Galeri dizini, galeri bayraklarının adlandırdığı gibi bir model veya backend galerisidir.",
@@ -2118,5 +2118,33 @@
     "removeBody_one": "Eklenti kapatılır ve bu sunucudan kaldırılır. Verileri korunur, yeniden kurmak onları geri getirir. Hiçbir şey silinmez.",
     "removeBody_other": "Eklenti kapatılır ve bu sunucudan kaldırılır. Verileri korunur, yeniden kurmak onları geri getirir. Hiçbir şey silinmez.",
     "removeConfirm": "{{count}} tanesini kaldır"
+  },
+  "move": {
+    "noticeTitle": "{{library}} de bu eklentiyi sunuyor",
+    "noticeBody": "Bu kopya yüklenen bir dosyadan geldi. Verileriyle birlikte {{library}} kitaplığına taşıyabilir ve sonraki sürümleri oradan alabilirsiniz.",
+    "action": "Bu kitaplığa taşı",
+    "actionNamed": "{{name}} eklentisini {{library}} kitaplığına taşı",
+    "title": "{{name}} eklentisini bu kitaplığa taşı",
+    "from": "Şu anki kaynak",
+    "to": "Taşınacağı yer",
+    "fromValue": "{{origin}}, sürüm {{version}}",
+    "toValue": "{{library}}, sürüm {{version}}",
+    "signer": "İmzalayan",
+    "warning": "{{library}} yayıncısı, {{name}} eklentisinin tuttuğu tüm verileri alır. Yalnızca bu yayıncıya güveniyorsanız taşıyın.",
+    "keeps": "Önce bir yedek alınır. Seçimler, bağlantılar, izinler ve bildirimler kalır. Yeni paket başlamazsa mevcut sürüm yeniden çalışır.",
+    "oneWay": "Veriler yüklenen bir dosyaya geri taşınamaz.",
+    "confirm": "{{name}} eklentisinin tüm verilerini {{library}} yayıncısına ver",
+    "confirmAction": "Taşı",
+    "running": "Taşınıyor. Önce yedek alınır, sonra yeni paket başlar.",
+    "failed": "Taşıma tamamlanmadı. Sahip olduğunuz sürüm verileriyle birlikte yüklü kalır.",
+    "reviewAgain": "Yeniden incele",
+    "done": "{{name}} artık {{library}} kitaplığından geliyor.",
+    "errors": {
+      "source": "Yalnızca imzasız bir dosyadan yüklenen eklentinin verileri bir kitaplığa taşınabilir. Hiçbir şey değişmedi.",
+      "target": "Veriler yalnızca bu sunucudaki bir kitaplığın imzalı paketine taşınabilir. Hiçbir şey değişmedi.",
+      "addon": "Kitaplık paketi başka bir eklenti. Hiçbir şey değişmedi.",
+      "older": "Kitaplık, verileri yazan sürümden daha eski bir sürüm sunuyor. Hiçbir şey değişmedi.",
+      "publisher": "Bu eklentinin önceki bir sürümünü başka bir yayıncı imzaladı, bu yüzden verileri taşınamaz. Hiçbir şey değişmedi."
+    }
   }
 }

@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"path/filepath"
 	"sync"
 	"sync/atomic"
@@ -89,6 +90,40 @@ var _ = Describe("the host operations that a dedicated add-on owner hands to a f
 		_, found, err := r.AgentName(context.Background(), "ann", "ag")
 		Expect(found).To(BeFalse())
 		Expect(err).NotTo(HaveOccurred(), "the frontend answered: it knows no such agent")
+	})
+
+	It("asks a frontend for the resource limit of an agent, for one add-on, and reads none as none", func() {
+		var got hostOpRequest
+		var ids hostOpIDs
+		reply := `{"limit":{"resources":[{"resourceId":"r1","mode":"write"}]}}`
+		q := &fakeQueue{serve: func(data []byte) []byte {
+			Expect(json.Unmarshal(data, &got)).To(Succeed())
+			Expect(json.Unmarshal(got.Body, &ids)).To(Succeed())
+			out, _ := json.Marshal(hostOpReply{Body: json.RawMessage(reply)})
+			return out
+		}}
+		r := addonRemoteOps{bus: q}
+		lim, err := r.AgentLimit(context.Background(), "ann", "ag", "notes")
+		Expect(err).NotTo(HaveOccurred())
+		Expect(got.Op).To(Equal("agent.limit"))
+		Expect(got.Owner).To(Equal("ann"))
+		Expect(ids).To(Equal(hostOpIDs{AgentID: "ag", AddonID: "notes"}))
+		Expect(lim).To(Equal(&contract.AgentLimit{Resources: []contract.AgentLimitEntry{{ResourceID: "r1", Mode: "write"}}}))
+		reply = `{}`
+		lim, err = r.AgentLimit(context.Background(), "ann", "ag", "notes")
+		Expect(err).NotTo(HaveOccurred())
+		Expect(lim).To(BeNil())
+		var long []contract.AgentLimitEntry
+		for i := 0; i <= contract.MaxAgentLimitEntries; i++ {
+			long = append(long, contract.AgentLimitEntry{ResourceID: fmt.Sprintf("r%03d", i), Mode: "read"})
+		}
+		b, _ := json.Marshal(hostOpLimit{Limit: &contract.AgentLimit{Resources: long}})
+		reply = string(b)
+		lim, err = r.AgentLimit(context.Background(), "ann", "ag", "notes")
+		Expect(err).To(MatchError(contract.ErrAgentLimitInvalid), "a limit that cannot be sent is not read as no limit")
+		Expect(lim).To(BeNil())
+		_, err = addonRemoteOps{bus: &fakeQueue{err: messaging.ErrNoResponders}}.AgentLimit(context.Background(), "ann", "ag", "notes")
+		Expect(err).To(MatchError(ContainSubstring("no frontend answered")), "an outage is not read as no limit")
 	})
 
 	It("maps the errors of the operations to the errors of a combined process", func() {

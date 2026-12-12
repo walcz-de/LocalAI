@@ -1573,6 +1573,9 @@ type ChatsAddonResources struct {
 	Noun       string `json:"noun,omitempty" example:"database"`
 	NounPlural string `json:"noun_plural,omitempty" example:"databases"`
 	Language   string `json:"language,omitempty" example:"it"`
+	// AgentDefault is "all" when an agent with no list of this add-on may use
+	// every resource; empty when no list means no resource.
+	AgentDefault string `json:"agent_default,omitempty" enums:"all" example:"all"`
 }
 
 // ChatsAgentResourceChoice is one resource you can give an agent.
@@ -2376,6 +2379,14 @@ type ChatsConnectorPaired struct {
 	SenderID  string    `json:"sender_id"`
 	PairedAt  time.Time `json:"paired_at"`
 	ExpiresAt time.Time `json:"expires_at"`
+	// Me says that the owner marked the account as their own.
+	Me bool `json:"me"`
+}
+
+// ChatsConnectorPairedRequest is what the owner sets on a paired sender.
+type ChatsConnectorPairedRequest struct {
+	// Me marks the account as the owner's own. Absent means false.
+	Me bool `json:"me"`
 }
 
 // ChatsConnectorAccessDecision is whether one kind of sender may use one

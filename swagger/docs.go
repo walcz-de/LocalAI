@@ -1207,7 +1207,7 @@ const docTemplate = `{
         },
         "/api/addons/host-grants/install": {
             "post": {
-                "description": "Administrators only, from their own browser session (same-origin fetch, X-LocalAI-Confirm equal to addonId@digest, the add-on and the digest of the approved package). API keys, bearer tokens, MCP sessions and tool calls are refused with 403 not_human_surface. Carries the approval the dialog collected: the digest of the previewed package, the operations ticked, the revision of the grants document and the preview nonce. The owner stages the package again and grants only the operations that are approved AND declared by that verified manifest AND registered by the host AND not denied; a different package is 409 approval_stale, a changed document 409 revision_conflict, an expired or reused nonce 409 approval_stale. A required operation that is neither held nor approved is refused (approval_required) and one that a deny rule blocks is 403 blocked_by_policy; nothing is written then. An unsigned package (a local file, or one from a library that requires no signature) that asks for a privileged operation or a credential host also needs approve.acknowledgeUnsigned, or the answer is 403 unsigned_not_acknowledged. For action upgrade, expectedDigest and candidateDigest pin the upgrade as in the plain upgrade. The plain dispatch install carries no approval. Repeating the operationId with the same request returns the recorded operation. After outcome_unknown keep the operationId and poll the operation status.",
+                "description": "Administrators only, from their own browser session (same-origin fetch, X-LocalAI-Confirm equal to addonId@digest, the add-on and the digest of the approved package). API keys, bearer tokens, MCP sessions and tool calls are refused with 403 not_human_surface. Carries the approval the dialog collected: the digest of the previewed package, the operations ticked, the revision of the grants document and the preview nonce. The owner stages the package again and grants only the operations that are approved AND declared by that verified manifest AND registered by the host AND not denied; a different package is 409 approval_stale, a changed document 409 revision_conflict, an expired or reused nonce 409 approval_stale. A required operation that is neither held nor approved is refused (approval_required) and one that a deny rule blocks is 403 blocked_by_policy; nothing is written then. An unsigned package (a local file, or one from a library that requires no signature) that asks for a privileged operation or a credential host also needs approve.acknowledgeUnsigned, or the answer is 403 unsigned_not_acknowledged. For action upgrade, expectedDigest and candidateDigest pin the upgrade as in the plain upgrade. With move, the call moves the data of an add-on installed from an unsigned file upload to the signed library release of the move preview (action upgrade, or install for retained data): X-LocalAI-Confirm is then addonId@digest@previousReceipt, move.confirm must be true (400 confirmation_mismatch), the nonce must come from a move preview, and a previous package that changed since is 409 approval_stale. A verified backup is taken first, the add-on is upgraded in place, and a package that does not start leaves what ran before running. The plain dispatch install carries no approval. Repeating the operationId with the same request returns the recorded operation. After outcome_unknown keep the operationId and poll the operation status.",
                 "consumes": [
                     "application/json"
                 ],
@@ -1271,7 +1271,7 @@ const docTemplate = `{
         },
         "/api/addons/host-grants/preview": {
             "post": {
-                "description": "Administrators only (an administrator's session or API key). The owner resolves and stages the release, reads the verified manifest of the staged package, computes the answer against the policy and discards the stage. Returns the digest of the staged package, the requested operations with plain text and risk, and for each one held (already allowed), grantable, blocked (a deny rule, which wins over every grant) or unsupported; canInstall false with blockedRequired when a required operation is blocked; the declared operations this deployment cannot run in unavailable, with the reason (not offered for approval; a required one makes canInstall false); whether the blanket approval would grant on install; the revision of the grants document; and a single-use nonce (five minutes, bound to the caller's credential, the add-on, the digest and the revision) that the install must present. Operations granted before an earlier uninstall carry hinted true so the dialog may tick them; a hint grants nothing. Changes no state.",
+                "description": "Administrators only (an administrator's session or API key). The owner resolves and stages the release, reads the verified manifest of the staged package, computes the answer against the policy and discards the stage. Returns the digest of the staged package, the requested operations with plain text and risk, and for each one held (already allowed), grantable, blocked (a deny rule, which wins over every grant) or unsupported; canInstall false with blockedRequired when a required operation is blocked; the declared operations this deployment cannot run in unavailable, with the reason (not offered for approval; a required one makes canInstall false); whether the blanket approval would grant on install; the revision of the grants document; and a single-use nonce (five minutes, bound to the caller's credential, the add-on, the digest and the revision) that the install must present. Operations granted before an earlier uninstall carry hinted true so the dialog may tick them; a hint grants nothing. With move true the preview is of moving the data of an add-on installed from an unsigned file upload to this signed library release: the answer also carries move, with the origin, version and digest the data comes from, the library it goes to and previousReceipt, which the install must send back; 409 move_source_not_upload, move_target_unverified, move_other_addon, move_version_older, move_other_publisher or incompatible_data_format say why the data cannot move. Changes no state.",
                 "consumes": [
                     "application/json"
                 ],
@@ -3462,7 +3462,7 @@ const docTemplate = `{
                 }
             },
             "put": {
-                "description": "Delegates one connection of the signed-in person (connector.notify sends to its notification chat, and connector.actions reads the answers), one model (model.chat runs it as the person, against their usage and quota) and saved agents with the tools their runs may call (agent.run runs one as the person, unattended) to the add-on. With toolCalls the add-on may also run the ticked tools that only read itself, with no model (tool.call). With conversations it may post messages into the conversations in which the person used it (conversation.post). With inbox it may add notifications to the person's inbox (inbox.post). One agent is given with agent, agentTools, agentToolHashes and agentActs; several with delegatedAgents, at most 16, each checked in the same way, and only for an add-on that declares feature level 24. An already delegated agent whose tools cannot be read now is kept with at most the tools it already allows. With showToolNames the add-on is also told, by delegation.get, the names of the ticked tools that its runs would have and where each comes from. Each may be empty; the write replaces the whole delegation, except that a write without connections that names the same first connection keeps the stored connections, and an agent given without roles keeps its roles. The connection must be the person's own, the model one the person may use, the agent one of the person's own saved agents, and each tool one that the agent has. A tool the agent gains later is off until it is allowed here. Each tool is kept with who serves it and a digest of its definition, and the act grants the agent holds are kept as the most its runs hold: a tool that changes is off, and a grant the agent gains later is not held, until the person saves again (the read says reconfirm). The save carries what the person saw (agentToolHashes from the hash of each tool in toolChoices, and agentActs from toolActs); when the agent changed since, it is refused with 409 choice_changed. The add-on gets nothing it does not ask for. The write needs the person's own browser session (same-origin fetch with X-LocalAI-Confirm equal to the add-on ID): an API key, a bearer token, an MCP session or a tool call is refused with 403 not_human_surface, so no model or add-on can delegate for a person. The ID of the delegation stays the same across changes.",
+                "description": "Delegates one connection of the signed-in person (connector.notify sends to its notification chat, and connector.actions reads the answers), one model (model.chat runs it as the person, against their usage and quota) and saved agents with the tools their runs may call (agent.run runs one as the person, unattended) to the add-on. With toolCalls the add-on may also run the ticked tools that only read itself, with no model (tool.call). With conversations it may post messages into the conversations in which the person used it (conversation.post). With inbox it may add notifications to the person's inbox (inbox.post). One agent is given with agent, agentTools, agentToolHashes and agentActs; several with delegatedAgents, at most 16, each checked in the same way, and only for an add-on that declares feature level 24. An already delegated agent whose tools cannot be read now is kept with at most the tools it already allows. With showToolNames the add-on is also told, by delegation.get, the names of the ticked tools that its runs would have and where each comes from. Each may be empty; the write replaces the whole delegation, except that a write without connections that names the same first connection keeps the stored connections, and an agent given without roles keeps its roles. The connection must be the person's own, the model one the person may use, the agent one of the person's own saved agents, and each tool one that the agent has. A tool the agent gains later is off until it is allowed here. Each tool is kept with who serves it and a digest of its definition, and the act grants the agent holds are kept as the most its runs hold: a tool that changes is off, and a grant the agent gains later is not held, until the person saves again (the read says reconfirm). The save carries what the person saw (agentToolHashes from the hash of each tool in toolChoices, and agentActs from toolActs); when the agent changed since, it is refused with 409 choice_changed. An agent of delegatedAgents that the person did not look at is sent with keepChanged: its changed tools and the grants it held stay as stored, so the read still says reconfirm for it. The add-on gets nothing it does not ask for. The write needs the person's own browser session (same-origin fetch with X-LocalAI-Confirm equal to the add-on ID): an API key, a bearer token, an MCP session or a tool call is refused with 403 not_human_surface, so no model or add-on can delegate for a person. The ID of the delegation stays the same across changes.",
                 "consumes": [
                     "application/json"
                 ],
@@ -8526,6 +8526,58 @@ const docTemplate = `{
             }
         },
         "/api/chats/connectors/{id}/paired/{sender}": {
+            "put": {
+                "description": "Only the owner of the binding can set it. It is off by default, ends with the pairing, and stays when the same sender pairs again. A body without me switches it off. 404 for a sender that is not paired.",
+                "tags": [
+                    "chats"
+                ],
+                "summary": "Mark a paired sender of a connector binding as your own account.",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "the binding's id",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "the sender's id",
+                        "name": "sender",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "the mark",
+                        "name": "request",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/schema.ChatsConnectorPairedRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "The binding",
+                        "schema": {
+                            "$ref": "#/definitions/schema.ChatsConnector"
+                        }
+                    },
+                    "400": {
+                        "description": "The request is not valid",
+                        "schema": {
+                            "$ref": "#/definitions/schema.ErrorResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "No such binding or paired sender",
+                        "schema": {
+                            "$ref": "#/definitions/schema.ErrorResponse"
+                        }
+                    }
+                }
+            },
             "delete": {
                 "description": "The sender can pair again with a new code.",
                 "tags": [
@@ -28749,6 +28801,10 @@ const docTemplate = `{
                         "type": "string"
                     }
                 },
+                "keepChanged": {
+                    "description": "KeepChanged says that the person saved without looking at this agent:\nthe stored tools that changed stay stored, and so off, and the stored\nact grants stay, so the read keeps asking for it (reconfirm).",
+                    "type": "boolean"
+                },
                 "roles": {
                     "description": "Roles are roles the add-on declares (agentRoles) that this agent has.\nA role is on one agent at most; agent.run may name the role in place\nof the agent.",
                     "type": "array",
@@ -29332,6 +29388,32 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "version": {
+                    "type": "string"
+                }
+            }
+        },
+        "addons.MovePreview": {
+            "type": "object",
+            "properties": {
+                "fromDigest": {
+                    "type": "string"
+                },
+                "fromOrigin": {
+                    "description": "FromOrigin, FromVersion and FromDigest are of that package.",
+                    "type": "string"
+                },
+                "fromVersion": {
+                    "type": "string"
+                },
+                "previousReceipt": {
+                    "description": "PreviousReceipt binds the confirmation to the installed package, or to\nthe package that wrote the retained data.",
+                    "type": "string"
+                },
+                "toSourceId": {
+                    "description": "ToSourceID and ToSourceName are the library that gets the data.",
+                    "type": "string"
+                },
+                "toSourceName": {
                     "type": "string"
                 }
             }
@@ -31952,6 +32034,10 @@ const docTemplate = `{
                     "items": {
                         "type": "string"
                     }
+                },
+                "unset": {
+                    "description": "Unset: the mode is a file that names no kind and no model, where the\nbackend decides. Picking it writes neither. A client offers it only\nfor a model that no Auto mode covers.",
+                    "type": "boolean"
                 }
             }
         },
@@ -31993,14 +32079,14 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "modes": {
-                    "description": "Modes are the choices, the first one being Off (no kind, no model).",
+                    "description": "Modes are the choices, the first one being Off (no model, and no kind\nbut OffType).",
                     "type": "array",
                     "items": {
                         "$ref": "#/definitions/enginesettings.DraftMode"
                     }
                 },
                 "off_type": {
-                    "description": "OffType is the kind Off writes when the model would draft without\none (a mode with Auto). Empty: Off always writes no kind.",
+                    "description": "OffType is the kind Off writes, for an engine that can draft when no\nkind is named (a mode with Auto or Unset). Empty: Off writes no kind.",
                     "type": "string"
                 },
                 "streams": {
@@ -33936,6 +34022,14 @@ const docTemplate = `{
                     "description": "ExpectedDigest and CandidateDigest pin an upgrade; both or neither.",
                     "type": "string"
                 },
+                "move": {
+                    "description": "Move makes this the move of the data of an unsigned file upload to the\nlibrary release sourceId names. Action is upgrade for an installed\nadd-on and install for retained data.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/gateway.HostGrantsMove"
+                        }
+                    ]
+                },
                 "operationId": {
                     "type": "string"
                 },
@@ -33947,11 +34041,28 @@ const docTemplate = `{
                 }
             }
         },
+        "gateway.HostGrantsMove": {
+            "type": "object",
+            "properties": {
+                "confirm": {
+                    "description": "Confirm says the person was told that the new publisher gets all the\ndata of the add-on.",
+                    "type": "boolean"
+                },
+                "previousReceipt": {
+                    "description": "PreviousReceipt is move.previousReceipt of the preview: it names the\npackage the person saw as the one that wrote the data.",
+                    "type": "string"
+                }
+            }
+        },
         "gateway.HostGrantsPreviewRequest": {
             "type": "object",
             "properties": {
                 "addonId": {
                     "type": "string"
+                },
+                "move": {
+                    "description": "Move previews the move of the data of an add-on installed from an\nunsigned file upload to this library release.",
+                    "type": "boolean"
                 },
                 "sourceId": {
                     "type": "string"
@@ -34018,6 +34129,14 @@ const docTemplate = `{
                 },
                 "lockedReason": {
                     "type": "string"
+                },
+                "move": {
+                    "description": "Move is present on the preview of a move.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/addons.MovePreview"
+                        }
+                    ]
                 },
                 "nonce": {
                     "type": "string"
@@ -41320,6 +41439,14 @@ const docTemplate = `{
         "schema.ChatsAddonResources": {
             "type": "object",
             "properties": {
+                "agent_default": {
+                    "description": "AgentDefault is \"all\" when an agent with no list of this add-on may use\nevery resource; empty when no list means no resource.",
+                    "type": "string",
+                    "enum": [
+                        "all"
+                    ],
+                    "example": "all"
+                },
                 "language": {
                     "type": "string",
                     "example": "it"
@@ -45129,11 +45256,24 @@ const docTemplate = `{
                 "expires_at": {
                     "type": "string"
                 },
+                "me": {
+                    "description": "Me says that the owner marked the account as their own.",
+                    "type": "boolean"
+                },
                 "paired_at": {
                     "type": "string"
                 },
                 "sender_id": {
                     "type": "string"
+                }
+            }
+        },
+        "schema.ChatsConnectorPairedRequest": {
+            "type": "object",
+            "properties": {
+                "me": {
+                    "description": "Me marks the account as the owner's own. Absent means false.",
+                    "type": "boolean"
                 }
             }
         },
@@ -54139,6 +54279,10 @@ const docTemplate = `{
                     "items": {
                         "type": "string"
                     }
+                },
+                "loaded": {
+                    "description": "Loaded is true when the model is resident now: a request for it does not\nwait for a load. In distributed mode it means loaded on a healthy node.",
+                    "type": "boolean"
                 },
                 "object": {
                     "type": "string"

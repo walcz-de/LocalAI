@@ -105,7 +105,7 @@ func (c addonConversations) Place(ctx context.Context, owner, chatID string) (ho
 	out := hostops.ConversationPlace{ChatID: p.ChatID, Reason: p.Reason, Closed: p.Closed, PlatformChat: p.Chat, Thread: p.Thread}
 	if p.Binding != nil {
 		b := p.Binding.Binding
-		out.Connection = &hostops.NotifyBinding{ID: b.ID, Owner: b.Owner, Kind: b.Kind, Name: b.Name, NotifyChat: b.NotifyChat, Enabled: b.Enabled, Buttons: p.Binding.Buttons}
+		out.Connection = &hostops.NotifyBinding{ID: b.ID, Owner: b.Owner, Kind: b.Kind, Name: b.Name, NotifyChat: b.NotifyChat, Enabled: b.Enabled, Buttons: p.Binding.Buttons, AgentID: b.AgentID}
 	}
 	return out, nil
 }
@@ -295,6 +295,16 @@ func (r addonAgentRunner) AgentRunsAtOnce(ctx context.Context, owner, agentID st
 	return ag.RunsAtOnce, nil
 }
 
+// AgentLimit is hostops.AgentScoper: the resources of the add-on that the
+// agent may use, from the saved agent and the manifest of the add-on.
+func (r addonAgentRunner) AgentLimit(ctx context.Context, owner, agentID, addonID string) (*contract.AgentLimit, error) {
+	svc, err := r.svc()
+	if err != nil {
+		return nil, err
+	}
+	return svc.AgentLimitFor(ctx, owner, agentID, addonID)
+}
+
 func (r addonAgentRunner) Going(ctx context.Context, owner, delegation string) (int, error) {
 	svc, err := r.svc()
 	if err != nil {
@@ -473,5 +483,5 @@ func (a *Application) delegatedBinding(ctx context.Context, id string) (hostops.
 		return hostops.NotifyBinding{}, err
 	}
 	b := ab.Binding
-	return hostops.NotifyBinding{ID: b.ID, Owner: b.Owner, Kind: b.Kind, Name: b.Name, NotifyChat: ab.Notify.Chat, NotifySource: ab.Notify.Source, Enabled: b.Enabled && !b.CredentialsOnly(), Buttons: ab.Buttons}, nil
+	return hostops.NotifyBinding{ID: b.ID, Owner: b.Owner, Kind: b.Kind, Name: b.Name, NotifyChat: ab.Notify.Chat, NotifySource: ab.Notify.Source, Enabled: b.Enabled && !b.CredentialsOnly(), Buttons: ab.Buttons, AgentID: b.AgentID}, nil
 }

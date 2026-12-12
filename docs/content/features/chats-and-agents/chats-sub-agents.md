@@ -19,11 +19,19 @@ later as a message in the conversation and as a `sub_agent_done` event.
   list with `kind` set to `subagent` and a `parent_id`.
 - A sub-agent gets the parent's tools, or a subset the parent names. It cannot
   start sub-agents of its own.
+- A sub-agent of a [messaging chat]({{% relref "/features/chat-apps" %}}) works for
+  the same sender. The sender's permissions also apply to the tools of a saved
+  agent run as a sub-agent, and to the loops and waits of a sub-agent. A saved
+  agent started there is a [handover](#handover-from-a-messaging-app). For these
+  checks the sub-agent holds what the sender held when it started and still
+  holds, at each turn. When no sender is known, for example after a restart or
+  on another frontend, these checks allow nothing that needs a permission.
 - A chat runs at most four sub-agents in the background at once. The count
   comes from the shared store, so it holds when turns of the same chat run on
   different frontends of a cluster.
 - Stopping a chat, or a turn that fails, stops its running sub-agents, also
-  when they run on another frontend and when the parent has no turn left.
+  when they run on another frontend and when the parent has no turn left. A
+  [handover](#handover-from-a-messaging-app) is the exception.
 - A `sub_agent_started` event (with the run's id and title) and a
   `sub_agent_done` event mark the run in the parent's event stream.
 - A sub-agent of a chat whose agent works in [one
@@ -115,6 +123,118 @@ curl -s -X PUT localhost:8080/api/chats/$ID/builtins -H 'Content-Type: applicati
 to keep them. An opt-in group in `off` is ignored. The group in `GET
 /api/chats/{id}/tools` has `opt_in: true`, and `usable` and `reason` say whether
 it can serve the chat now.
+
+### Handover from a messaging app
+
+In a [messaging chat]({{% relref "/features/chat-apps" %}}), `spawn_agent` with
+`agent` hands the work to that saved agent as a stored job. The call returns at
+once, whatever `wait` says, with a four-character code such as `#K7QF`. The
+saved agent works in a sub-agent chat of its own.
+
+**Who may start one.** Only you, and only in a direct chat: a group or a shared
+thread keeps the earlier words of other members in the context of the model, so
+it never starts a handover. Where it is refused, the description of
+`spawn_agent` says so, and so does the refusal: saved agents can be started
+only from a direct chat with an account that you marked "This is me" in the
+connection settings. If a bot of yours could start saved agents in a group or
+from an account that is not marked before this release, it cannot now: mark
+your own account and write to the bot in a direct chat. A job also ends, as
+stopped, when the mark or the pairing of the account that started it ends.
+Every message that the turn carries must come
+from a paired account that you marked as your own ("this is me") in the
+settings of the connection. This includes a message that waited for the turn or
+joined it while it ran. It also includes the earlier messages of a thread that
+the first turn of a new chat reads: one line from another person, or one whose
+author cannot be told, is enough. The bot's own answers do not count. When one
+is from another person, or from no sender at all (a loop, a wait, the report of
+a sub-agent, a turn that runs again or was edited, or you typing in the web UI),
+`spawn_agent` refuses a call that names `agent`. A turn that starts that way
+does not offer the argument. The chat also needs **Saved agents** switched on,
+as above. A plain sub-agent, without `agent`, does not change.
+
+**The limit.** One conversation (the chat and thread in the messaging app) has
+at most four unfinished handovers. A fifth is refused until one ends.
+
+**Stopping.** Stopping the chat, or a turn of it that fails, does not stop a
+handover. Stop it with the stop call of its sub-agent run, also when no turn of
+it runs. Deleting the chat that started it stops it too. `wait_agents` reports a
+handover without waiting for it, and `wait_for` refuses one.
+
+**How the server runs it.** The server gives the saved agent the task as the first
+message of its sub-agent chat, once, also when two frontends run. It ends the
+handover when the worker's turn ends: done with the worker's last answer,
+failed when the turn fails, stopped when the turn is stopped. A server that
+restarts while the worker works goes on from where the worker stopped: the
+worker gets a message that says so, at most three times. After a fourth
+interruption the handover fails. The server forgets an ended handover 30 days
+after it ended, once every notice about it is sent.
+
+**What the worker may do.** It holds its own rights, never the ones of the chat
+that started it. Each turn, the server takes what the person who started the
+handover may do on the connection now, and keeps no more than what that person
+could do when they started it. The server takes these rights again every few seconds while the worker
+runs, so a turn of many hours keeps its tools and a permission taken away
+ends them at once. This holds when the turn runs on the server itself. A turn
+on a chat worker keeps the rights it started with, for two hours at most. Adding one, or a later message from a
+person with more rights in the same chat, adds nothing. A worker cannot hand
+work over, and the messages the server gives it have no sender, so they never
+count as yours.
+
+**When it stops by itself.** The server stops a handover, with a reason, when
+the connection is switched off or deleted, when the agent of the bot or the
+saved agent that works is deleted, when the person who started it is no longer
+let in by the connection, or when the chat that started it or the chat of the
+worker is deleted.
+
+A worker asks for nothing on screen: a command that needs your yes is not
+offered to it, as for every sub-agent. An incognito chat never makes a stored
+job.
+
+**How the result reaches you.** When a handover ends, the server writes one
+message to the conversation that started it, in the same chat and thread, in
+your language: "Researcher finished (#K7QF):" and the worker's last answer, or
+that it failed or was stopped, with the reason. The message goes through the
+normal send path of the connection, so its limit of 20 messages a minute and
+its queue hold. The parent chat gets a note that shows the same sentence in the
+web UI; the note starts no turn. The next turn of the bot is told which
+handovers of the conversation are unfinished or ended in the last 24 hours, with
+up to 600 characters of each result, so it can answer "what happened?".
+
+What the worker wrote is untrusted text. The server cuts it to 4000 characters,
+breaks the forms that notify a whole channel (`@everyone`, `@here`), and breaks
+a line that is a whole answer to a proposal ("yes", "confirm 7K2Q") or such an
+answer with a code inside a line, so a worker cannot make a person confirm
+something by quoting the words that the server acts on. The sentence of the
+server comes first and stays in your language; the worker's text only follows
+it.
+
+The server sends each message at least once. A pass claims it, sends it, and
+marks it sent when the platform took it. A server that stops with the message
+still queued loses nothing: another pass sends it after the claim, 10 minutes
+old, has no mark. The one case that posts a message twice is a stop between the
+platform's reply and the mark. When the message cannot be sent (the connection
+is off or the platform refuses it), the server adds an item to your Inbox with
+the same sentence and a link to the chat, and does not try again.
+
+**Files of a handover.** When the connection sends files, a worker can send
+files with its result. The files it writes, edits or moves with its file tools
+go with the result, and the worker has `attach_file` for a file that a command
+made. At most 5 files go with one result, and the list is kept in the job, so it
+survives a restart. The server sends them after the result message, in a
+message of their own, with the access of the chat that started the job as it is
+at that moment, and it checks each path again: a file outside the folders of that
+chat, a file that is gone, and a file the connection cannot send (too large, or a
+script or program type) is not sent. A file that is too large or of a type that is
+not sent is named in one plain message. The server keeps the paths only, not the
+file contents. A connection with **Send the files the agent makes** off sends no
+file of a job.
+
+State mode: single-runner (advisory lock); tools on any process only write the
+job. The frontend that leads runs the passes over the jobs and starts the
+worker's turn on a chat worker when there is one. Only one thing lives in the
+memory of that frontend: since when the start of a worker's turn fails. The
+handover fails when starts have failed for ten minutes; a new leader counts
+again. Without a chat worker the turn runs on the frontend.
 
 ### Past chats
 

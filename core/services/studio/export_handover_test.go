@@ -1,0 +1,97 @@
+package studio
+
+import (
+	"context"
+	"time"
+
+	"github.com/mudler/LocalAI/core/services/studio/connectors"
+	"github.com/mudler/LocalAI/core/services/studio/session"
+	"github.com/mudler/LocalAI/core/services/studio/workspace"
+)
+
+// JoinSenderForTest narrows the grant of a chat by a second sender, as the
+// connector manager does when a message joins a running turn.
+func (s *Service) JoinSenderForTest(chat string, b connectors.Binding, senderID string, now time.Time) {
+	g, _ := s.access.get(chat)
+	s.access.set(chat, g.merge(turnGrant{Binding: b.ID, Kind: b.Kind, Senders: []string{senderID}, Direct: true, Paired: b.IsPaired(senderID, now)}))
+}
+
+// HandsOverForTest says whether a saved agent started by the chat becomes a
+// stored job.
+func (s *Service) HandsOverForTest(ctx context.Context, rec session.ChatRecord) bool {
+	return s.handsOver(ctx, rec)
+}
+
+// BuiltinRefusalForTest is why the built-in tool is not in a sub-agent chat,
+// or "" when it is.
+func (s *Service) BuiltinRefusalForTest(ctx context.Context, user, conv, name string) string {
+	rec, err := s.getChatEffective(ctx, principal(user), conv)
+	if err != nil {
+		return err.Error()
+	}
+	for _, b := range s.builtinsFor(ctx, s.chatActorFor(ctx, rec), rec, true) {
+		if b.ID == name && !b.OK {
+			return b.Reason
+		}
+	}
+	return ""
+}
+
+// JobCodesForTest are the codes that a new held write of the binding avoids
+// because a job has them.
+func (s *Service) JobCodesForTest(ctx context.Context, owner, binding string) map[string]bool {
+	return s.handovers.codes(ctx, principal(owner), binding)
+}
+
+// DeliverPendingForTest gives the running turn the waiting messages, as the
+// harness does before a model request.
+func (s *Service) DeliverPendingForTest(user, conv string) {
+	if _, settle := s.inputs(workspace.Actor{Principal: principal(user), ChatID: conv})(); settle != nil {
+		settle(nil)
+	}
+}
+
+// GrantCapsForTest are the capabilities of the turn grant of a chat.
+func (s *Service) GrantCapsForTest(chat string) []string {
+	g, _ := s.access.get(chat)
+	return g.Caps
+}
+
+// SendHandoverTurnForTest asks for the turn that the job of a worker chat is
+// owed, as a pass of the handover host does.
+func (s *Service) SendHandoverTurnForTest(ctx context.Context, user, conv, text string) (SendResult, error) {
+	return s.sendHandoverTurn(ctx, principal(user), conv, text)
+}
+
+// MayHandOverForTest says whether the running turn of a chat may start a saved
+// agent.
+func (s *Service) MayHandOverForTest(ctx context.Context, user, conv string) bool {
+	rec, err := s.getChatEffective(ctx, principal(user), conv)
+	return err == nil && s.mayHandOver(ctx, rec)
+}
+
+// ExpireGrantForTest drops the grant of a chat, as the end of grantTTL does.
+// The lifetime is wall time, which a test cannot advance.
+func (s *Service) ExpireGrantForTest(chat string) { s.access.clear(chat) }
+
+// TurnContextForTest is the context that the next turn of a chat gets in front
+// of the message, as the tools of the turn build it.
+func (s *Service) TurnContextForTest(ctx context.Context, user, conv string) (string, error) {
+	rec, err := s.getChatEffective(ctx, principal(user), conv)
+	if err != nil {
+		return "", err
+	}
+	x, err := s.chatAccess(ctx, rec)
+	if err != nil {
+		return "", err
+	}
+	tt, err := s.chatToolsAll(ctx, x)
+	return tt.Context, err
+}
+
+// SetHandoverFilesTimeoutForTest changes how long the files of a job may take
+// to send, and returns a function that puts the old value back.
+func SetHandoverFilesTimeoutForTest(d time.Duration) func() {
+	old := handoverFilesTimeout.Swap(int64(d))
+	return func() { handoverFilesTimeout.Store(old) }
+}

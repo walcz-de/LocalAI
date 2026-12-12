@@ -58,10 +58,23 @@ func (c *Connectors) newChat(ctx context.Context, b connectors.Binding, m contra
 		tell("new.busy")
 		return
 	}
+	oldChat, _, _ := c.o.Store.ChatOf(ctx, b.ID, key)
 	if err := c.o.Store.ClearChat(ctx, b.ID, key); err != nil {
 		c.log.Warn("studio: could not start a new connector chat", "binding", b.ID, "error", err)
 		tell("unavailable")
 		return
+	}
+	// The chat is gone from the map, so its reply state is not needed again.
+	c.smu.Lock()
+	idle := !st.active && st.joining == 0
+	if cur := c.senders[b.ID+"\x00"+"\x01"+key]; cur == st && idle {
+		delete(c.senders, b.ID+"\x00"+"\x01"+key)
+	}
+	c.smu.Unlock()
+	if idle && oldChat != "" {
+		// No turn runs and no message is on its way to the old chat, so the
+		// grants kept for its waiting messages are no longer needed.
+		c.svc.access.forget(oldChat)
 	}
 	c.audit(b, m.SenderID, "chat.new", "reset")
 	tell("new.done")

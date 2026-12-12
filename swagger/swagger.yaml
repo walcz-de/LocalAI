@@ -281,6 +281,12 @@ definitions:
         items:
           type: string
         type: array
+      keepChanged:
+        description: |-
+          KeepChanged says that the person saved without looking at this agent:
+          the stored tools that changed stay stored, and so off, and the stored
+          act grants stay, so the read keeps asking for it (reconfirm).
+        type: boolean
       roles:
         description: |-
           Roles are roles the add-on declares (agentRoles) that this agent has.
@@ -812,6 +818,26 @@ definitions:
       state:
         type: string
       version:
+        type: string
+    type: object
+  addons.MovePreview:
+    properties:
+      fromDigest:
+        type: string
+      fromOrigin:
+        description: FromOrigin, FromVersion and FromDigest are of that package.
+        type: string
+      fromVersion:
+        type: string
+      previousReceipt:
+        description: |-
+          PreviousReceipt binds the confirmation to the installed package, or to
+          the package that wrote the retained data.
+        type: string
+      toSourceId:
+        description: ToSourceID and ToSourceName are the library that gets the data.
+        type: string
+      toSourceName:
         type: string
     type: object
   addons.OperationStatus:
@@ -3052,6 +3078,12 @@ definitions:
         items:
           type: string
         type: array
+      unset:
+        description: |-
+          Unset: the mode is a file that names no kind and no model, where the
+          backend decides. Picking it writes neither. A client offers it only
+          for a model that no Auto mode covers.
+        type: boolean
     type: object
   enginesettings.DraftStreams:
     properties:
@@ -3085,14 +3117,16 @@ definitions:
         description: ModelKey is the flag key of the draft model file.
         type: string
       modes:
-        description: Modes are the choices, the first one being Off (no kind, no model).
+        description: |-
+          Modes are the choices, the first one being Off (no model, and no kind
+          but OffType).
         items:
           $ref: '#/definitions/enginesettings.DraftMode'
         type: array
       off_type:
         description: |-
-          OffType is the kind Off writes when the model would draft without
-          one (a mode with Auto). Empty: Off always writes no kind.
+          OffType is the kind Off writes, for an engine that can draft when no
+          kind is named (a mode with Auto or Unset). Empty: Off writes no kind.
         type: string
       streams:
         allOf:
@@ -4606,6 +4640,13 @@ definitions:
       expectedDigest:
         description: ExpectedDigest and CandidateDigest pin an upgrade; both or neither.
         type: string
+      move:
+        allOf:
+        - $ref: '#/definitions/gateway.HostGrantsMove'
+        description: |-
+          Move makes this the move of the data of an unsigned file upload to the
+          library release sourceId names. Action is upgrade for an installed
+          add-on and install for retained data.
       operationId:
         type: string
       sourceId:
@@ -4613,10 +4654,28 @@ definitions:
       version:
         type: string
     type: object
+  gateway.HostGrantsMove:
+    properties:
+      confirm:
+        description: |-
+          Confirm says the person was told that the new publisher gets all the
+          data of the add-on.
+        type: boolean
+      previousReceipt:
+        description: |-
+          PreviousReceipt is move.previousReceipt of the preview: it names the
+          package the person saw as the one that wrote the data.
+        type: string
+    type: object
   gateway.HostGrantsPreviewRequest:
     properties:
       addonId:
         type: string
+      move:
+        description: |-
+          Move previews the move of the data of an add-on installed from an
+          unsigned file upload to this library release.
+        type: boolean
       sourceId:
         type: string
       version:
@@ -4671,6 +4730,10 @@ definitions:
         type: boolean
       lockedReason:
         type: string
+      move:
+        allOf:
+        - $ref: '#/definitions/addons.MovePreview'
+        description: Move is present on the preview of a move.
       nonce:
         type: string
       nonceExpiresAt:
@@ -10207,6 +10270,14 @@ definitions:
     type: object
   schema.ChatsAddonResources:
     properties:
+      agent_default:
+        description: |-
+          AgentDefault is "all" when an agent with no list of this add-on may use
+          every resource; empty when no list means no resource.
+        enum:
+        - all
+        example: all
+        type: string
       language:
         example: it
         type: string
@@ -13419,10 +13490,19 @@ definitions:
     properties:
       expires_at:
         type: string
+      me:
+        description: Me says that the owner marked the account as their own.
+        type: boolean
       paired_at:
         type: string
       sender_id:
         type: string
+    type: object
+  schema.ChatsConnectorPairedRequest:
+    properties:
+      me:
+        description: Me marks the account as the owner's own. Absent means false.
+        type: boolean
     type: object
   schema.ChatsConnectorPairing:
     properties:
@@ -20328,6 +20408,11 @@ definitions:
         items:
           type: string
         type: array
+      loaded:
+        description: |-
+          Loaded is true when the model is resident now: a request for it does not
+          wait for a load. In distributed mode it means loaded on a healthy node.
+        type: boolean
       object:
         type: string
       output_modalities:
@@ -23812,12 +23897,14 @@ paths:
         off, and a grant the agent gains later is not held, until the person saves
         again (the read says reconfirm). The save carries what the person saw (agentToolHashes
         from the hash of each tool in toolChoices, and agentActs from toolActs); when
-        the agent changed since, it is refused with 409 choice_changed. The add-on
-        gets nothing it does not ask for. The write needs the person''s own browser
-        session (same-origin fetch with X-LocalAI-Confirm equal to the add-on ID):
-        an API key, a bearer token, an MCP session or a tool call is refused with
-        403 not_human_surface, so no model or add-on can delegate for a person. The
-        ID of the delegation stays the same across changes.'
+        the agent changed since, it is refused with 409 choice_changed. An agent of
+        delegatedAgents that the person did not look at is sent with keepChanged:
+        its changed tools and the grants it held stay as stored, so the read still
+        says reconfirm for it. The add-on gets nothing it does not ask for. The write
+        needs the person''s own browser session (same-origin fetch with X-LocalAI-Confirm
+        equal to the add-on ID): an API key, a bearer token, an MCP session or a tool
+        call is refused with 403 not_human_surface, so no model or add-on can delegate
+        for a person. The ID of the delegation stays the same across changes.'
       parameters:
       - description: Add-on ID
         in: path
@@ -25686,10 +25773,17 @@ paths:
         local file, or one from a library that requires no signature) that asks for
         a privileged operation or a credential host also needs approve.acknowledgeUnsigned,
         or the answer is 403 unsigned_not_acknowledged. For action upgrade, expectedDigest
-        and candidateDigest pin the upgrade as in the plain upgrade. The plain dispatch
-        install carries no approval. Repeating the operationId with the same request
-        returns the recorded operation. After outcome_unknown keep the operationId
-        and poll the operation status.'
+        and candidateDigest pin the upgrade as in the plain upgrade. With move, the
+        call moves the data of an add-on installed from an unsigned file upload to
+        the signed library release of the move preview (action upgrade, or install
+        for retained data): X-LocalAI-Confirm is then addonId@digest@previousReceipt,
+        move.confirm must be true (400 confirmation_mismatch), the nonce must come
+        from a move preview, and a previous package that changed since is 409 approval_stale.
+        A verified backup is taken first, the add-on is upgraded in place, and a package
+        that does not start leaves what ran before running. The plain dispatch install
+        carries no approval. Repeating the operationId with the same request returns
+        the recorded operation. After outcome_unknown keep the operationId and poll
+        the operation status.'
       parameters:
       - description: Install with approval
         in: body
@@ -25734,20 +25828,26 @@ paths:
     post:
       consumes:
       - application/json
-      description: Administrators only (an administrator's session or API key). The
-        owner resolves and stages the release, reads the verified manifest of the
-        staged package, computes the answer against the policy and discards the stage.
-        Returns the digest of the staged package, the requested operations with plain
-        text and risk, and for each one held (already allowed), grantable, blocked
-        (a deny rule, which wins over every grant) or unsupported; canInstall false
-        with blockedRequired when a required operation is blocked; the declared operations
-        this deployment cannot run in unavailable, with the reason (not offered for
-        approval; a required one makes canInstall false); whether the blanket approval
-        would grant on install; the revision of the grants document; and a single-use
-        nonce (five minutes, bound to the caller's credential, the add-on, the digest
-        and the revision) that the install must present. Operations granted before
-        an earlier uninstall carry hinted true so the dialog may tick them; a hint
-        grants nothing. Changes no state.
+      description: 'Administrators only (an administrator''s session or API key).
+        The owner resolves and stages the release, reads the verified manifest of
+        the staged package, computes the answer against the policy and discards the
+        stage. Returns the digest of the staged package, the requested operations
+        with plain text and risk, and for each one held (already allowed), grantable,
+        blocked (a deny rule, which wins over every grant) or unsupported; canInstall
+        false with blockedRequired when a required operation is blocked; the declared
+        operations this deployment cannot run in unavailable, with the reason (not
+        offered for approval; a required one makes canInstall false); whether the
+        blanket approval would grant on install; the revision of the grants document;
+        and a single-use nonce (five minutes, bound to the caller''s credential, the
+        add-on, the digest and the revision) that the install must present. Operations
+        granted before an earlier uninstall carry hinted true so the dialog may tick
+        them; a hint grants nothing. With move true the preview is of moving the data
+        of an add-on installed from an unsigned file upload to this signed library
+        release: the answer also carries move, with the origin, version and digest
+        the data comes from, the library it goes to and previousReceipt, which the
+        install must send back; 409 move_source_not_upload, move_target_unverified,
+        move_other_addon, move_version_older, move_other_publisher or incompatible_data_format
+        say why the data cannot move. Changes no state.'
       parameters:
       - description: Release to preview
         in: body
@@ -32063,6 +32163,43 @@ paths:
           schema:
             $ref: '#/definitions/schema.ChatsConnector'
       summary: End the pairing of a sender of a connector binding.
+      tags:
+      - chats
+    put:
+      description: Only the owner of the binding can set it. It is off by default,
+        ends with the pairing, and stays when the same sender pairs again. A body
+        without me switches it off. 404 for a sender that is not paired.
+      parameters:
+      - description: the binding's id
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: the sender's id
+        in: path
+        name: sender
+        required: true
+        type: string
+      - description: the mark
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/schema.ChatsConnectorPairedRequest'
+      responses:
+        "200":
+          description: The binding
+          schema:
+            $ref: '#/definitions/schema.ChatsConnector'
+        "400":
+          description: The request is not valid
+          schema:
+            $ref: '#/definitions/schema.ErrorResponse'
+        "404":
+          description: No such binding or paired sender
+          schema:
+            $ref: '#/definitions/schema.ErrorResponse'
+      summary: Mark a paired sender of a connector binding as your own account.
       tags:
       - chats
   /api/chats/connectors/{id}/pairing:
