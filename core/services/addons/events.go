@@ -79,6 +79,9 @@ type AutomationSource struct {
 	// only the add-on's page calls, and host-only preparation actions, are
 	// left out.
 	Tools []contract.ToolDefinition
+	// Credentialed is true when the add-on declares a credential: its tools
+	// run with a connection of the person.
+	Credentialed bool
 }
 
 // AutomationSources lists the installed, enabled add-ons that declare events
@@ -91,7 +94,7 @@ func (m *Manager) AutomationSources(ctx context.Context) ([]AutomationSource, er
 	var out []AutomationSource
 	for id, mf := range enabled {
 		c := mf.Capabilities
-		src := AutomationSource{AddonID: id, Title: titleOf(id, c), Events: slices.Clone(c.Events)}
+		src := AutomationSource{AddonID: id, Title: titleOf(id, c), Events: slices.Clone(c.Events), Credentialed: len(c.Credentials) > 0}
 		for _, d := range c.ToolDefinitions {
 			if !d.UIOnly && d.Preparation == nil {
 				src.Tools = append(src.Tools, d)

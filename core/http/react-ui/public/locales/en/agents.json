@@ -1782,7 +1782,11 @@
       "yes": "Yes",
       "no": "No",
       "badJson": "Check the brackets and the quotes of this value.",
-      "badNumber": "Write a number."
+      "badNumber": "Write a number.",
+      "connection": "Connection",
+      "connectionOnly": "Your only connection",
+      "connectionGone": "{{id}} (no longer available)",
+      "connectionHint": "The connection the tool runs with. Choose one when you have more than one."
     },
     "paths": {
       "label": "Path {{n}}",
@@ -1874,6 +1878,8 @@
       "paths_no_condition": "has a path with no condition.",
       "paths_bad_condition": "has a condition that is not valid.",
       "send_no_connection": "has no channel to send to.",
+      "addon_no_connection": "needs a connection: choose the one it uses.",
+      "addon_unknown_connection": "uses a connection that is no longer available.",
       "inbox_no_title": "needs a title.",
       "local_one_type": "Choose one change.",
       "local_pick_type": "Choose one event for the start.",

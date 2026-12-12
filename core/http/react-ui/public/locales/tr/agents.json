@@ -1752,7 +1752,11 @@
       "yes": "Evet",
       "no": "Hayır",
       "badJson": "Bu değerin parantezlerini ve tırnaklarını kontrol edin.",
-      "badNumber": "Bir sayı yazın."
+      "badNumber": "Bir sayı yazın.",
+      "connection": "Bağlantı",
+      "connectionOnly": "Tek bağlantınız",
+      "connectionGone": "{{id}} (artık kullanılamıyor)",
+      "connectionHint": "Aracın birlikte çalıştığı bağlantı. Birden fazla bağlantınız varsa birini seçin."
     },
     "paths": {
       "label": "Yol {{n}}",
@@ -1844,6 +1848,8 @@
       "paths_no_condition": "koşulsuz bir yolu var.",
       "paths_bad_condition": "geçersiz bir koşulu var.",
       "send_no_connection": "gönderilecek kanalı yok.",
+      "addon_no_connection": "bir bağlantıya ihtiyaç duyuyor: kullanacağını seçin.",
+      "addon_unknown_connection": "artık kullanılamayan bir bağlantı kullanıyor.",
       "inbox_no_title": "başlık gerekiyor.",
       "local_one_type": "Bir değişiklik seçin.",
       "local_pick_type": "Başlangıç için bir olay seçin.",

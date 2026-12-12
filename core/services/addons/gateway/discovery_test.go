@@ -25,6 +25,8 @@ var _ = Describe("automation discovery", func() {
 		schema := json.RawMessage(`{"type":"object","additionalProperties":false}`)
 		caps.Tools = []string{"summary", "status"}
 		caps.ToolDefinitions = []contract.ToolDefinition{{Name: "summary", Description: "Read a summary", Kind: "read", InputSchema: schema}, {Name: "status", Description: "Read status", Kind: "read", UIOnly: true, InputSchema: schema}}
+		caps.Connector = &contract.ConnectorCapability{Kinds: []contract.ConnectorKind{{ID: "sample", Title: "Sample", Delivery: contract.DeliveryPull, AgentOptional: true}}}
+		caps.Credentials = []contract.CredentialSlot{{ID: "token", Title: "Token", Kind: contract.CredentialKindToken}}
 		raw, err := json.Marshal(manifest)
 		Expect(err).NotTo(HaveOccurred())
 		m := ownerManagerPackage(actor, true, string(raw), nil, 1)
@@ -48,6 +50,7 @@ var _ = Describe("automation discovery", func() {
 			Expect(got[0].AddonID).To(Equal("sample"))
 			Expect(got[0].Events).To(Equal(caps.Events))
 			Expect(got[0].Tools).To(Equal(caps.ToolDefinitions[:1]))
+			Expect(got[0].Credentialed).To(BeTrue(), "the add-on declares a credential")
 		}
 		_, err = m.Submit(ctx, actor, addons.LifecycleCommand{AddonID: "sample", OperationID: "off", Action: "disable"})
 		Expect(err).NotTo(HaveOccurred())

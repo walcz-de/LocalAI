@@ -1751,8 +1751,10 @@ func sharedHold(hold func(context.Context, func(context.Context) error) error) f
 //     chat call it must also be in the set that chat enables now, so a bug
 //     above cannot widen it;
 //  2. the one connection a chat enables, for a chat call that names none;
-//  3. for a call that comes from no chat, such as the add-on's own page, the
-//     person's only connection.
+//  3. for a call that comes from no chat, such as the add-on's own page or
+//     the add-on step of a workflow, the person's only connection. A named
+//     binding (1) is used as it is here: the credential store opens it only
+//     when it is the person's own or shared with them.
 //
 // Anything else is a select_connection refusal.
 func (c credentialSource) connectionFor(ctx context.Context, user, addonID string) (string, error) {

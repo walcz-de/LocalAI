@@ -404,6 +404,8 @@ var _ = Describe("watched events that need a connection", func() {
 		revoked   atomic.Bool
 		described func(user, lang string, setup map[string]string) (contract.EventsResponse, error)
 	)
+	// credentialed says whether the tools of the add-on run with a connection.
+	var credentialed atomic.Bool
 	requests := func() []contract.EventsRequest {
 		mu.Lock()
 		defer mu.Unlock()
@@ -421,6 +423,7 @@ var _ = Describe("watched events that need a connection", func() {
 	BeforeEach(func() {
 		asked = nil
 		revoked.Store(false)
+		credentialed.Store(true)
 		bot := newScriptedBot()
 		addon := studiobot.Telegram(&transport.API{BaseURL: bot.srv.URL, Client: bot.srv.Client()})
 		addon.Kind.AgentOptional = true
@@ -435,7 +438,8 @@ var _ = Describe("watched events that need a connection", func() {
 				return map[string]bool{"telegram": !revoked.Load()}, nil
 			},
 			Catalog: func(context.Context) ([]studio.CatalogSource, error) {
-				return []studio.CatalogSource{{ID: "telegram", Events: []contract.EventDeclaration{decl}}}, nil
+				return []studio.CatalogSource{{ID: "telegram", Events: []contract.EventDeclaration{decl}, Credentialed: credentialed.Load(),
+					Tools: []contract.ToolDefinition{{Name: "search", Kind: contract.ToolKindRead}}}}, nil
 			}})
 		Expect(err).NotTo(HaveOccurred())
 		DeferCleanup(host.Close)
@@ -471,6 +475,50 @@ var _ = Describe("watched events that need a connection", func() {
 		_, err = described(alice, "en", map[string]string{"account": binding})
 		Expect(err).NotTo(HaveOccurred())
 		Expect(requests()).To(HaveLen(2))
+	})
+
+	It("offers the person's connections to the add-on steps, and checks the one a step names", func() {
+		cat, err := r.host.AutomationCatalog(ctx, alice)
+		Expect(err).NotTo(HaveOccurred())
+		Expect(cat.Sources[0].Connections).To(ConsistOf(HaveField("ID", binding)))
+		cat, err = r.host.AutomationCatalog(ctx, bob)
+		Expect(err).NotTo(HaveOccurred())
+		Expect(cat.Sources[0].Connections).To(BeEmpty(), "another person's connection is not offered")
+
+		st, err := wfstore.NewJSON("")
+		Expect(err).NotTo(HaveOccurred())
+		w, err := studio.NewWorkflows(r.svc, studio.WorkflowOptions{Store: st, Tick: time.Hour})
+		Expect(err).NotTo(HaveOccurred())
+		r.svc.SetTriggers(r.host)
+		r.svc.SetWorkflows(w)
+		DeferCleanup(w.Close)
+		codes := func(user string, c map[string]any) []string {
+			_, ps, err := w.CheckWorkflow(ctx, user, workflows.Workflow{Name: "Search", Steps: oneStep("addon", c)})
+			Expect(err).NotTo(HaveOccurred())
+			var out []string
+			for _, p := range ps {
+				out = append(out, p.Code)
+			}
+			return out
+		}
+		step := map[string]any{"addon": "telegram", "tool": "search"}
+		named := map[string]any{"addon": "telegram", "tool": "search", "connection": binding}
+		Expect(codes(alice, step)).To(BeEmpty(), "the only connection needs no name")
+		Expect(codes(alice, named)).To(BeEmpty())
+		Expect(codes(bob, named)).To(Equal([]string{"addon.unknown_connection"}), "another person's connection")
+		_, err = r.conns.CreateConnector(ctx, alice, studio.ConnectorInput{Kind: "telegram", Name: "Other", Token: botToken + "2", Resources: []string{"acme/box"}})
+		Expect(err).NotTo(HaveOccurred())
+		Expect(codes(alice, step)).To(Equal([]string{"addon.no_connection"}), "the host picks none among several")
+		Expect(codes(alice, named)).To(BeEmpty())
+
+		// The tools of an add-on that declares no credential run without a
+		// connection, however many the person has for its events.
+		credentialed.Store(false)
+		Expect(codes(alice, step)).To(BeEmpty())
+		cat, err = r.host.AutomationCatalog(ctx, alice)
+		Expect(err).NotTo(HaveOccurred())
+		Expect(cat.Sources[0].Connections).To(BeEmpty())
+		Expect(cat.Sources[0].Events[0].Setup[0].Choices).To(HaveLen(2), "the start of an event still lists them")
 	})
 
 	It("offers the person's connections in the catalog and polls with the credential", func() {

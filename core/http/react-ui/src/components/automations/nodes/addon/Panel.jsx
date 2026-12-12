@@ -2,7 +2,7 @@
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Tag } from '../../../ui'
-import { actionOf, changes } from './model'
+import { actionOf, changes, withConnection, withTool } from './model'
 
 const text = (v) => (v === undefined ? '' : typeof v === 'string' ? v : JSON.stringify(v))
 
@@ -66,6 +66,9 @@ export default function AddonPanel({ step, update, ctx }) {
   }
   const action = actionOf(step, ctx)
   const value = action ? `${action.addon}\u0000${action.name}` : ''
+  // The person's connections of the add-on, and the one the step names.
+  const connections = action?.connections || []
+  const connection = step.config?.connection || ''
   return (
     <div className="aj-form">
       {actions.length === 0 ? <p className="dk-hint">{t('automations.addon.none')}</p> : (
@@ -74,7 +77,7 @@ export default function AddonPanel({ step, update, ctx }) {
           <span className="dk-select-wrap">
             <select id={`au-tool-${step.id}`} className="dk-select" value={value} data-testid="au-tool-pick" onChange={(e) => {
               const [addon, tool] = e.target.value.split('\u0000')
-              update({ config: { addon, tool, args: {} } })
+              update({ config: withTool(step.config, addon, tool) })
             }}>
               {!action && <option value="">{t('automations.addon.pick')}</option>}
               {groups.map((g) => (
@@ -86,6 +89,19 @@ export default function AddonPanel({ step, update, ctx }) {
           </span>
           {action?.description && <p className="dk-hint">{action.description}</p>}
           {action && <p className="dk-hint">{t(changes(action) ? 'automations.addon.changes' : 'automations.addon.reads')}</p>}
+        </div>
+      )}
+      {action && (connections.length > 0 || connection) && (
+        <div className="dk-field">
+          <label className="dk-label" htmlFor={`au-conn-${step.id}`}>{t('automations.addon.connection')}</label>
+          <span className="dk-select-wrap">
+            <select id={`au-conn-${step.id}`} className="dk-select" value={connection} data-testid="au-addon-connection" onChange={(e) => update({ config: withConnection(step.config, e.target.value) })}>
+              <option value="">{t('automations.addon.connectionOnly')}</option>
+              {connection && !connections.some((c) => c.id === connection) && <option value={connection}>{t('automations.addon.connectionGone', { id: connection })}</option>}
+              {connections.map((c) => <option key={c.id} value={c.id}>{c.label || c.id}</option>)}
+            </select>
+          </span>
+          <p className="dk-hint">{t('automations.addon.connectionHint')}</p>
         </div>
       )}
       {action && (action.inputs || []).length > 0 && (

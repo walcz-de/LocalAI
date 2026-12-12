@@ -43801,6 +43801,13 @@ const docTemplate = `{
                 "approval": {
                     "type": "string"
                 },
+                "connections": {
+                    "description": "Connections are the person's connections of the add-on, their own\nfirst: the ids an add-on step can name as its connection.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/schema.ChatsCatalogChoice"
+                    }
+                },
                 "description": {
                     "type": "string"
                 },

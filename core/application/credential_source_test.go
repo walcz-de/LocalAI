@@ -3,10 +3,14 @@ package application
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 
+	"github.com/mudler/LocalAI/core/http/auth"
+	"github.com/mudler/LocalAI/core/services/addons/apps"
 	"github.com/mudler/LocalAI/core/services/addons/gateway"
 	"github.com/mudler/LocalAI/core/services/addons/hostops"
+	addontools "github.com/mudler/LocalAI/core/services/addons/tools"
 	"github.com/mudler/LocalAI/core/services/studio"
 	"github.com/mudler/LocalAI/core/services/studio/agents"
 	"github.com/mudler/LocalAI/core/services/studio/connectors"
@@ -136,6 +140,54 @@ var _ = Describe("the credential source of the add-on gateway", func() {
 		_, err := src.Credential(ctx, actor, "tracker", "acme/widgets")
 		Expect(refusal(err)).To(Equal(gateway.CodeSelectConnection))
 	})
+
+	// The add-on step of a workflow runs outside any chat. The owner of the
+	// add-on asks the credential source with the context of the step's call.
+	Describe("for the add-on step of a workflow", func() {
+		obj := json.RawMessage(`{"type":"object","properties":{},"additionalProperties":false}`)
+		step := func(owner, connection string) (gateway.CredentialGrant, error) {
+			var grant gateway.CredentialGrant
+			var refused error
+			o := stepOwner{calls: new(int), acted: &contract.Request{}, app: apps.App{ID: "tracker", Generation: 1, Enabled: true, State: "running",
+				Tools: []string{"get"}, ToolDefinitions: []contract.ToolDefinition{{Name: "get", Kind: contract.ToolKindRead, Description: "Read.", InputSchema: obj}}},
+				seen: func(ctx context.Context, actor contract.Actor) {
+					grant, refused = src.Credential(ctx, actor, "tracker", "acme/widgets")
+				}}
+			b := &studioAddons{adapter: addontools.NewChatToolAdapter(o), mode: auth.AddonModeNamedUser}
+			_, err := callWorkflowAddon(ctx, b, nil, owner, "tracker", "get", connection, json.RawMessage(`{}`), "wf:r:s:0")
+			Expect(err).NotTo(HaveOccurred())
+			Expect(*o.calls).To(Equal(1))
+			return grant, refused
+		}
+
+		It("refuses a step that names no connection when the owner has several", func() {
+			_, err := step(user, "")
+			Expect(refusal(err)).To(Equal(gateway.CodeSelectConnection))
+		})
+		It("runs with the connection the step names, and no other", func() {
+			for _, want := range []string{home, work} {
+				grant, err := step(user, want)
+				Expect(err).NotTo(HaveOccurred())
+				Expect(grant.BindingID).To(Equal(want))
+			}
+			grant, err := step(user, home)
+			Expect(err).NotTo(HaveOccurred())
+			Expect(grant.Credential).To(Equal("token-home"))
+		})
+		It("refuses a connection of another person, and one that does not exist", func() {
+			_, err := step("mallory", work)
+			Expect(refusal(err)).To(Equal(gateway.CodeNoCredential))
+			_, err = step(user, "no-such-binding")
+			Expect(refusal(err)).To(Equal(gateway.CodeNoCredential))
+		})
+		It("still uses the owner's only connection for a step that names none", func() {
+			Expect(app.studioConnectors.DeleteConnector(ctx, user, work)).To(Succeed())
+			grant, err := step(user, "")
+			Expect(err).NotTo(HaveOccurred())
+			Expect(grant.BindingID).To(Equal(home))
+		})
+	})
+
 	It("refuses a chat of another person", func() {
 		id := newChat(session.ChatRecord{Title: "mine", Connections: connsets.Sets{"tracker": {work}}})
 		bad := hostops.WithBinding(ctx, hostops.Binding{Principal: "mallory", ChatID: id})

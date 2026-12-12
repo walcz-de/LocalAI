@@ -21,19 +21,24 @@ import (
 // callAddonForWorkflow runs a tool of an add-on as the owner of a workflow,
 // outside any chat, and gives the result of the tool. A result that is not
 // JSON comes back as a JSON text.
-func (a *Application) callAddonForWorkflow(ctx context.Context, owner, addonID, tool string, args json.RawMessage, key string) (json.RawMessage, error) {
+func (a *Application) callAddonForWorkflow(ctx context.Context, owner, addonID, tool, connection string, args json.RawMessage, key string) (json.RawMessage, error) {
 	b, ok := a.StudioAddonTools().(*studioAddons)
 	if !ok {
 		return nil, fmt.Errorf("%w: add-ons are not available", node.ErrUnavailable)
 	}
-	return callWorkflowAddon(ctx, b, a.AuthDB(), owner, addonID, tool, args, key)
+	return callWorkflowAddon(ctx, b, a.AuthDB(), owner, addonID, tool, connection, args, key)
 }
 
 // callWorkflowAddon is the call of a workflow step. A refused call and a held
 // change fail the step: nothing was done. An error wraps node.ErrUnavailable
 // when nothing was sent and a retry is safe, and node.ErrUnclear when the
 // add-on may have acted.
-func callWorkflowAddon(ctx context.Context, b *studioAddons, db *gorm.DB, owner, addonID, tool string, args json.RawMessage, key string) (json.RawMessage, error) {
+//
+// connection is the connection the step names. The owner of the add-on opens
+// its credential only for a connection that is the workflow owner's own or
+// shared with them, the check of every call that names one; without it the
+// call uses the owner's only connection.
+func callWorkflowAddon(ctx context.Context, b *studioAddons, db *gorm.DB, owner, addonID, tool, connection string, args json.RawMessage, key string) (json.RawMessage, error) {
 	actor, err := b.actor(owner)
 	if err != nil {
 		return nil, err
@@ -45,6 +50,9 @@ func callWorkflowAddon(ctx context.Context, b *studioAddons, db *gorm.DB, owner,
 		// The key of the step is the same on every attempt: an add-on whose
 		// tool is idempotent acts once for it.
 		ctx = contract.WithIdempotencyKey(ctx, key)
+	}
+	if connection != "" {
+		ctx = addontools.WithConnection(ctx, connection)
 	}
 	name := studio.ProviderToolName(addonID, tool)
 	action, err := b.adapter.IsAction(ctx, actor, name)

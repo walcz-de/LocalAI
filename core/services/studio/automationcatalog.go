@@ -24,6 +24,12 @@ type CatalogSource struct {
 	Title  contract.Localized
 	Events []contract.EventDeclaration
 	Tools  []contract.ToolDefinition
+	// Credentialed is true when the add-on declares a credential: its tools
+	// run with a connection of the person.
+	Credentialed bool
+	// Connections are the person's connections of a credentialed add-on, in
+	// the catalog of one person: what an add-on step may name.
+	Connections []Connection
 }
 
 // AutomationCatalog is what the wizard, the editor and the pickers of
@@ -94,16 +100,25 @@ func permittedSources[T any](ctx context.Context, user string, access func(conte
 	return out, nil
 }
 
-// withConnections lists the person's connections of the add-on as the values
-// of each setup item that takes one.
+// withConnections lists the person's connections of the add-on: for the
+// tools of an add-on that runs them with a credential, and as the values of
+// each setup item that takes one.
 func (h *Triggers) withConnections(ctx context.Context, user string, s CatalogSource) CatalogSource {
 	c := h.svc.connectors
-	if c == nil || !slices.ContainsFunc(s.Events, func(d contract.EventDeclaration) bool { return connectionSetup(d) != "" }) {
+	setup := slices.ContainsFunc(s.Events, func(d contract.EventDeclaration) bool { return connectionSetup(d) != "" })
+	tools := s.Credentialed && len(s.Tools) > 0
+	if c == nil || (!setup && !tools) {
 		return s
 	}
 	list, err := c.Connections(ctx, user, s.ID)
 	if err != nil {
 		h.log.Warn("studio: connections unavailable", "addon", s.ID, "error", err)
+		return s
+	}
+	if tools {
+		s.Connections = list
+	}
+	if !setup {
 		return s
 	}
 	var choices []contract.EventChoice

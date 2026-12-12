@@ -265,9 +265,11 @@ const CodeSelectConnection = gateway.CodeSelectConnection
 const SelectConnectionNote = "No connection is enabled for this add-on in this chat, so nothing was sent. Tell the person to enable one for it in the Tools menu of this chat. Do not repeat the call, do not pick one yourself and do not report an outage."
 
 // WithConnection returns a context that names the binding a credentialed call
-// of a chat must use. The chats service sets it after it checked the name the
-// model gave against the connections the person enabled for the chat. The
-// owner refuses a binding that is not in that set.
+// must use. The chats service sets it after it checked the name the model
+// gave against the connections the person enabled for the chat; the owner
+// refuses a binding that is not in that set. A workflow sets it for an add-on
+// step that names a connection; the owner refuses a binding that is not the
+// workflow owner's own or shared with them.
 func WithConnection(ctx context.Context, bindingID string) context.Context {
 	return gateway.WithConnection(ctx, bindingID)
 }

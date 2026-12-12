@@ -290,13 +290,26 @@ type AddonTool struct {
 	Output []fields.Field
 }
 
+// AddonConnection is a connection of the owner that a call of an add-on can
+// run with. Shared marks one that another person shared with the owner.
+type AddonConnection struct {
+	ID, Name string
+	Shared   bool
+}
+
 // Addons calls the tools of the add-ons, outside any chat.
 type Addons interface {
 	// Tool finds a tool of an installed add-on.
 	Tool(owner, addon, name string) (AddonTool, bool)
-	// Call runs the tool as the owner and returns its result as JSON. key is
-	// the idempotency key of the step.
-	Call(ctx context.Context, owner, addon, name string, args json.RawMessage, key string) (json.RawMessage, error)
+	// Connections lists the connections of the owner that the tools of an
+	// add-on run with, their own first: none for an add-on whose tools need
+	// no connection. It gives false when the host cannot read them now.
+	Connections(owner, addon string) ([]AddonConnection, bool)
+	// Call runs the tool as the owner and returns its result as JSON.
+	// connection is the id of the connection the call must use, or empty: the
+	// host then uses the owner's only connection and picks none among
+	// several. key is the idempotency key of the step.
+	Call(ctx context.Context, owner, addon, name, connection string, args json.RawMessage, key string) (json.RawMessage, error)
 }
 
 // Messages writes to the owner's messaging connections: the talk-back of

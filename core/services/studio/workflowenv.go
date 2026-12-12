@@ -290,11 +290,38 @@ func (a workflowAddons) Tool(owner, addonID, name string) (node.AddonTool, bool)
 	return node.AddonTool{}, false
 }
 
-func (a workflowAddons) Call(ctx context.Context, owner, addonID, name string, args json.RawMessage, key string) (json.RawMessage, error) {
+// Connections lists what Connectors.Connections lists for the owner: their
+// own connections of the add-on, then the ones shared with them. An add-on
+// that declares no credential has none: its tools run without a connection.
+func (a workflowAddons) Connections(owner, addonID string) ([]node.AddonConnection, bool) {
+	h, c := a.w.svc.triggers, a.w.svc.connectors
+	if h == nil || h.o.Catalog == nil || c == nil {
+		return nil, false
+	}
+	ctx := context.Background()
+	srcs, err := h.catalogFor(ctx, owner)
+	if err != nil {
+		return nil, false
+	}
+	if !slices.ContainsFunc(srcs, func(s CatalogSource) bool { return s.ID == addonID && s.Credentialed }) {
+		return nil, true
+	}
+	list, err := c.Connections(ctx, owner, addonID)
+	if err != nil {
+		return nil, false
+	}
+	out := make([]node.AddonConnection, 0, len(list))
+	for _, x := range list {
+		out = append(out, node.AddonConnection{ID: x.ID, Name: x.Name, Shared: x.Shared})
+	}
+	return out, true
+}
+
+func (a workflowAddons) Call(ctx context.Context, owner, addonID, name, connection string, args json.RawMessage, key string) (json.RawMessage, error) {
 	if a.w.o.CallAddon == nil {
 		return nil, fmt.Errorf("%w: add-ons are not available", node.ErrUnavailable)
 	}
-	return a.w.o.CallAddon(ctx, owner, addonID, name, args, key)
+	return a.w.o.CallAddon(ctx, owner, addonID, name, connection, args, key)
 }
 
 // schemaInputs reads the top-level properties of a tool's input schema as

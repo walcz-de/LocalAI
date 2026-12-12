@@ -1519,7 +1519,11 @@
       "yes": "Ya",
       "no": "Tidak",
       "badJson": "Periksa tanda kurung dan tanda kutip nilai ini.",
-      "badNumber": "Tulis angka."
+      "badNumber": "Tulis angka.",
+      "connection": "Koneksi",
+      "connectionOnly": "Satu-satunya koneksi Anda",
+      "connectionGone": "{{id}} (tidak lagi tersedia)",
+      "connectionHint": "Koneksi yang dipakai alat ini saat dijalankan. Pilih satu jika Anda punya lebih dari satu."
     },
     "paths": {
       "label": "Jalur {{n}}",
@@ -1611,6 +1615,8 @@
       "paths_no_condition": "memiliki jalur tanpa syarat.",
       "paths_bad_condition": "memiliki syarat yang tidak valid.",
       "send_no_connection": "tidak memiliki kanal tujuan.",
+      "addon_no_connection": "memerlukan koneksi: pilih yang dipakainya.",
+      "addon_unknown_connection": "memakai koneksi yang tidak lagi tersedia.",
       "inbox_no_title": "memerlukan judul.",
       "local_one_type": "Pilih satu perubahan.",
       "local_pick_type": "Pilih satu peristiwa untuk awal.",

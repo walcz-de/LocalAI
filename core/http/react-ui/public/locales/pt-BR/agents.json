@@ -1519,7 +1519,11 @@
       "yes": "Sim",
       "no": "Não",
       "badJson": "Confira os colchetes e as aspas deste valor.",
-      "badNumber": "Escreva um número."
+      "badNumber": "Escreva um número.",
+      "connection": "Conexão",
+      "connectionOnly": "Sua única conexão",
+      "connectionGone": "{{id}} (não está mais disponível)",
+      "connectionHint": "A conexão com a qual a ferramenta é executada. Escolha uma se você tiver mais de uma."
     },
     "paths": {
       "label": "Caminho {{n}}",
@@ -1611,6 +1615,8 @@
       "paths_no_condition": "tem um caminho sem condição.",
       "paths_bad_condition": "tem uma condição inválida.",
       "send_no_connection": "não tem canal para enviar.",
+      "addon_no_connection": "precisa de uma conexão: escolha a que ela usa.",
+      "addon_unknown_connection": "usa uma conexão que não está mais disponível.",
       "inbox_no_title": "precisa de um título.",
       "local_one_type": "Escolha uma mudança.",
       "local_pick_type": "Escolha um evento para o início.",

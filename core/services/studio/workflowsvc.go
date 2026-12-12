@@ -59,8 +59,9 @@ type WorkflowOptions struct {
 	// A cluster passes the leadership of the trigger host.
 	Lead func(ctx context.Context) bool
 	// CallAddon runs one tool of an add-on as the owner, outside any chat,
-	// and returns its result as JSON. Nil: add-on steps cannot run.
-	CallAddon func(ctx context.Context, owner, addonID, tool string, args json.RawMessage, key string) (json.RawMessage, error)
+	// and returns its result as JSON. connection is the id of the connection
+	// the step names, or empty. Nil: add-on steps cannot run.
+	CallAddon func(ctx context.Context, owner, addonID, tool, connection string, args json.RawMessage, key string) (json.RawMessage, error)
 	// ApprovalsOff reports the server switch that turns the approvals off,
 	// also of the steps that asked for one. Nil: never off.
 	ApprovalsOff func() bool
