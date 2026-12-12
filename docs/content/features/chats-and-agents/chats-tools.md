@@ -324,7 +324,7 @@ Search, Tavily or Google with a key and to read PDF files. See
 
 ## Collections
 
-When you may use collections, a chat has two more tools: `list_collections` and `search_collection` (`collection`, `query`, `limit`). They search your own collections, the ones of the Knowledge page, and nobody else's: a name that is not yours is answered "collection not found". An answer holds at most 20 passages and about 16 KiB. A sub-agent gets these tools only when its parent names them.
+When you may use collections, a chat has two more tools: `list_collections` and `search_collection` (`collection`, `query`, `limit`). They search your own collections, the ones of the Knowledge page, and nobody else's: a name that is not yours is answered "collection not found". Without `collection`, `search_collection` searches all the collections the chat may see (your own, the ones shared with you, and no more than the agent or the chat is limited to) and returns the best passages of all of them, each with the name of its `collection`: see [Search all collections]({{% relref "/features/files-and-documents/collections#search-all-collections" %}}). An answer holds at most 20 passages and about 16 KiB. A sub-agent gets these tools only when its parent names them.
 
 ## Add-on tools
 

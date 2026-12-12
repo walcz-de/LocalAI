@@ -223,11 +223,36 @@ func (b *backendInProcess) rerank(ctx context.Context, model, query string, resu
 	for i, r := range results {
 		docs[i] = r.Content
 	}
-	payload, err := json.Marshal(map[string]any{"model": model, "query": query, "documents": docs, "top_n": maxResults})
+	scores, err := Rerank(ctx, b.cfg, model, query, docs, maxResults)
 	if err != nil {
 		return nil, err
 	}
-	base := strings.TrimRight(b.cfg.LLMAPIURL, "/")
+	out := make([]SearchResult, 0, len(scores))
+	for _, sc := range scores {
+		item := results[sc.Index]
+		item.Similarity = sc.Score
+		out = append(out, item)
+	}
+	return out, nil
+}
+
+// RerankScore is one document of a rerank answer: its index in the request
+// and the relevance the model gave it.
+type RerankScore struct {
+	Index int
+	Score float32
+}
+
+// Rerank asks model to score documents against query over the rerank API of
+// cfg. It returns the best topN (all of them when topN is 0), best first. A
+// host that merges the candidates of several collections calls it once for
+// all of them, which the search of one collection cannot do.
+func Rerank(ctx context.Context, cfg *Config, model, query string, documents []string, topN int) ([]RerankScore, error) {
+	payload, err := json.Marshal(map[string]any{"model": model, "query": query, "documents": documents, "top_n": topN})
+	if err != nil {
+		return nil, err
+	}
+	base := strings.TrimRight(cfg.LLMAPIURL, "/")
 	if !strings.HasSuffix(base, "/v1") {
 		base += "/v1"
 	}
@@ -236,12 +261,12 @@ func (b *backendInProcess) rerank(ctx context.Context, model, query string, resu
 		return nil, err
 	}
 	req.Header.Set("Content-Type", "application/json")
-	if b.cfg.LLMAPIKey != "" {
-		req.Header.Set("Authorization", "Bearer "+b.cfg.LLMAPIKey)
+	if cfg.LLMAPIKey != "" {
+		req.Header.Set("Authorization", "Bearer "+cfg.LLMAPIKey)
 	}
 	client := &http.Client{Timeout: 60 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
-	if b.cfg.HTTPClient != nil {
-		client.Transport = b.cfg.HTTPClient.Transport
+	if cfg.HTTPClient != nil {
+		client.Transport = cfg.HTTPClient.Transport
 	}
 	response, err := client.Do(req)
 	if err != nil {
@@ -264,20 +289,17 @@ func (b *backendInProcess) rerank(ctx context.Context, model, query string, resu
 		return nil, fmt.Errorf("rerank returned no results")
 	}
 	seen := map[int]bool{}
-	out := make([]SearchResult, 0, len(body.Results))
+	out := make([]RerankScore, 0, len(body.Results))
 	for _, result := range body.Results {
-		if result.Index == nil || *result.Index < 0 || *result.Index >= len(results) || seen[*result.Index] || result.Score == nil || math.IsNaN(float64(*result.Score)) || math.IsInf(float64(*result.Score), 0) {
+		if result.Index == nil || *result.Index < 0 || *result.Index >= len(documents) || seen[*result.Index] || result.Score == nil || math.IsNaN(float64(*result.Score)) || math.IsInf(float64(*result.Score), 0) {
 			return nil, fmt.Errorf("invalid rerank result")
 		}
-		index := *result.Index
-		seen[index] = true
-		item := results[index]
-		item.Similarity = *result.Score
-		out = append(out, item)
+		seen[*result.Index] = true
+		out = append(out, RerankScore{Index: *result.Index, Score: *result.Score})
 	}
-	sort.SliceStable(out, func(i, j int) bool { return out[i].Similarity > out[j].Similarity })
-	if maxResults > 0 && len(out) > maxResults {
-		out = out[:maxResults]
+	sort.SliceStable(out, func(i, j int) bool { return out[i].Score > out[j].Score })
+	if topN > 0 && len(out) > topN {
+		out = out[:topN]
 	}
 	return out, nil
 }

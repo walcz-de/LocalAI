@@ -172,6 +172,31 @@ relevance score. The model must be installed and serve the rerank API. The
 setting applies to the next search, without a restart. Empty turns reranking
 off. A search fails when the rerank call fails.
 
+### Search all collections
+
+In a chat, `search_collection` without a `collection` searches every
+collection the chat may see and returns the best passages of all of them. Each
+passage names its `collection`. The model does not have to know which
+collection holds the answer. A collection that fails is left out; the search
+fails when all of them do. The API route `/api/collections/{name}/search`
+still searches one collection.
+
+How the passages of several collections become one answer depends on the
+reranker:
+
+- **With a reranker model**, each collection gives its candidates in the order
+  of the vector engine, and one rerank call orders all of them. The call gets
+  at most 80 passages, as many as the largest search of one collection sends.
+  The collections share that bound: each gives up to four times the passages
+  asked for, fewer when there are many collections, and at least one.
+- **Without one**, the passages are taken in turn: the best of each
+  collection, then the second of each, in the order of `list_collections`.
+  The scores of two collections are not compared, because they need not mean
+  the same: the `postgres` engine scores a passage by its rank inside its own
+  collection.
+
+A chat with exactly one collection searches it as a named search does.
+
 ## PostgreSQL vector engine
 
 The default engine keeps the vectors in files on the local disk. To keep them in

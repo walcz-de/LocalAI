@@ -65,6 +65,21 @@ var _ = Describe("a chat restricted to some collections", func() {
 		Expect(res[0].Out).To(MatchJSON(`{"collections":["a","c"]}`))
 	})
 
+	It("searches only the restricted collections when no collection is named", func() {
+		fc := threeCollections()
+		svc, h := collectionChat(fc, func(workspace.Actor, string) []studiotest.ToolStep {
+			return []studiotest.ToolStep{{Tool: "search_collection", Args: `{"query":"x"}`}, {Say: "done"}}
+		})
+		id := chatWith(svc, studio.CreateInput{Collections: []string{"a", "c"}})
+		sent(svc, alice, id, "go")
+		idle(svc, alice, id)
+		res := h.ResultsFor("search_collection")
+		Expect(res).To(HaveLen(1))
+		Expect(res[0].Err).To(BeNil())
+		Expect(fc.asked).To(Equal([]string{alice + "|all:a,c|x"}), "the excluded collection b must not be searched")
+		Expect(res[0].Out).To(MatchJSON(`{"results":[{"collection":"a","content":"found it"},{"collection":"c","content":"found it"}]}`))
+	})
+
 	It("refuses an excluded collection exactly like an unknown one", func() {
 		svc, h := collectionChat(threeCollections(), func(workspace.Actor, string) []studiotest.ToolStep {
 			return []studiotest.ToolStep{

@@ -9,9 +9,12 @@ import (
 	"strings"
 
 	"github.com/mudler/LocalAI/core/http/auth"
+	"github.com/mudler/LocalAI/core/privacy"
 	"github.com/mudler/LocalAI/core/services/addons/policy"
+	"github.com/mudler/LocalAI/core/services/collections"
 	lagi "github.com/mudler/LocalAI/core/services/collections/backend"
 	"github.com/mudler/LocalAI/core/services/studio"
+	"github.com/mudler/xlog"
 )
 
 // studioCollections lets the chats search the collections of the collections service.
@@ -85,6 +88,72 @@ func (c studioCollections) Search(ctx context.Context, user, collection, query s
 	out := make([]studio.CollectionHit, 0, len(res))
 	for _, r := range res {
 		out = append(out, studio.CollectionHit{Content: r.Content, Similarity: r.Similarity, Metadata: r.Metadata})
+	}
+	return out, nil
+}
+
+// SearchAll searches the named collections of the user and answers with the
+// best passages of all of them, each with the name of its collection. Every
+// collection is searched with the access check of Search. One that fails is
+// left out, so a broken collection does not hide the others; the search fails
+// when every collection did.
+func (c studioCollections) SearchAll(ctx context.Context, user string, names []string, query string, limit int) ([]studio.CollectionHit, error) {
+	svc := c.a.CollectionsService()
+	if svc == nil || !c.Allowed(ctx, user) {
+		return nil, studio.ErrNoCollection
+	}
+	if len(names) == 1 {
+		// One collection is the search of that collection.
+		hits, err := c.Search(ctx, user, names[0], query, limit)
+		for i := range hits {
+			hits[i].Collection = names[0]
+		}
+		return hits, err
+	}
+	owner := c.owner(ctx, user)
+	per := svc.CandidatesPerCollection(limit, len(names))
+	var (
+		candidates [][]collections.Passage
+		firstErr   error
+	)
+	for _, name := range names {
+		var res []lagi.SearchResult
+		err := c.a.WithCollection(ctx, owner, name, policy.ActionRead, func(ctx context.Context, owner, coll string) error {
+			var err error
+			res, err = svc.CandidatesForUser(ctx, owner, coll, query, per)
+			return err
+		})
+		if cerr := ctx.Err(); cerr != nil {
+			return nil, cerr
+		}
+		if err != nil {
+			if firstErr == nil {
+				firstErr = err
+			}
+			if privacy.Allows(ctx, privacy.StoreTrace) {
+				xlog.Warn("search over all collections: a collection was left out", "collection", name, "error", err)
+			}
+			continue
+		}
+		list := make([]collections.Passage, 0, len(res))
+		for _, r := range res {
+			list = append(list, collections.Passage{Collection: name, SearchResult: r})
+		}
+		candidates = append(candidates, list)
+	}
+	if candidates == nil && firstErr != nil {
+		if strings.Contains(firstErr.Error(), "not found") || errors.Is(firstErr, ErrCollectionRole) {
+			return nil, studio.ErrNoCollection
+		}
+		return nil, firstErr
+	}
+	merged, err := svc.Merge(ctx, query, candidates, limit)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]studio.CollectionHit, 0, len(merged))
+	for _, p := range merged {
+		out = append(out, studio.CollectionHit{Collection: p.Collection, Content: p.Content, Similarity: p.Similarity, Metadata: p.Metadata})
 	}
 	return out, nil
 }

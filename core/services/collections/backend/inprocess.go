@@ -221,7 +221,20 @@ func (b *backendInProcess) Search(ctx context.Context, collection, query string,
 	if err != nil {
 		return nil, err
 	}
+	if ctx.Value(withoutRerankKey{}) != nil {
+		settings.RerankerModel = ""
+	}
 	return b.search(ctx, collection, query, maxResults, settings)
+}
+
+type withoutRerankKey struct{}
+
+// WithoutRerank makes a Search on ctx return the passages in the order of the
+// vector engine, also when the collection has a reranker. It is for a caller
+// that collects candidates from several collections and reranks them itself
+// with Rerank.
+func WithoutRerank(ctx context.Context) context.Context {
+	return context.WithValue(ctx, withoutRerankKey{}, true)
 }
 
 func (b *backendInProcess) search(ctx context.Context, collection, query string, maxResults int, settings CollectionModelSettings) ([]SearchResult, error) {

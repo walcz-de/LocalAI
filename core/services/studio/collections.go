@@ -12,8 +12,10 @@ import (
 	"github.com/mudler/LocalAI/core/services/studio/workspace"
 )
 
-// CollectionHit is one passage a collection search found.
+// CollectionHit is one passage a collection search found. Collection names
+// the collection it is from, in a search over several.
 type CollectionHit struct {
+	Collection string
 	Content    string
 	Similarity float32
 	Metadata   map[string]string
@@ -30,6 +32,9 @@ type Collections interface {
 	Allowed(ctx context.Context, user string) bool
 	List(ctx context.Context, user string) ([]string, error)
 	Search(ctx context.Context, user, collection, query string, limit int) ([]CollectionHit, error)
+	// SearchAll searches the named collections of the user and returns the
+	// best passages of all of them, each with its collection.
+	SearchAll(ctx context.Context, user string, collections []string, query string, limit int) ([]CollectionHit, error)
 }
 
 // The bounds of a search answer, so one search cannot fill the context.
@@ -99,12 +104,12 @@ func (s *Service) collectionTools(ctx context.Context, a workspace.Actor, sc *sc
 		},
 		{
 			Name:        "search_collection",
-			Description: "Search one of your collections and get the passages that match best.",
+			Description: "Search your collections and get the passages that match best. Without a collection it searches all of them, and each passage names its collection.",
 			Schema: json.RawMessage(`{"type":"object","properties":{` +
-				`"collection":{"type":"string","description":"The collection's name, from list_collections."},` +
+				`"collection":{"type":"string","description":"One collection's name, from list_collections. Omit to search all."},` +
 				`"query":{"type":"string","description":"What to look for."},` +
 				`"limit":{"type":"integer","description":"How many passages, 1 to 20. Default 5."}},` +
-				`"required":["collection","query"]}`),
+				`"required":["query"]}`),
 			Run: func(ctx context.Context, raw json.RawMessage) (string, error) {
 				var args struct {
 					Collection string `json:"collection"`
@@ -114,14 +119,30 @@ func (s *Service) collectionTools(ctx context.Context, a workspace.Actor, sc *sc
 				if err := json.Unmarshal(raw, &args); err != nil {
 					return "", fmt.Errorf("bad arguments: %w", err)
 				}
-				if strings.TrimSpace(args.Collection) == "" || strings.TrimSpace(args.Query) == "" {
-					return "", errors.New("collection and query are required")
+				if strings.TrimSpace(args.Query) == "" {
+					return "", errors.New("query is required")
 				}
 				limit := args.Limit
 				if limit <= 0 {
 					limit = collectionDefaultHits
 				}
 				limit = min(limit, collectionMaxHits)
+				if strings.TrimSpace(args.Collection) == "" {
+					// No collection named: all the chat may see, and no other.
+					names, err := c.List(ctx, a.Principal)
+					if err != nil {
+						return "", fmt.Errorf("could not list collections: %w", err)
+					}
+					names = slices.DeleteFunc(slices.Clone(names), func(n string) bool { return !visible(n) })
+					var hits []CollectionHit
+					if len(names) > 0 {
+						hits, err = c.SearchAll(ctx, a.Principal, names, args.Query, limit)
+					}
+					if err != nil && !errors.Is(err, ErrNoCollection) {
+						return "", fmt.Errorf("the search failed: %w", err)
+					}
+					return collectionAnswer(hits, limit), nil
+				}
 				if !visible(args.Collection) {
 					return "", errors.New("collection not found")
 				}
@@ -142,6 +163,7 @@ func (s *Service) collectionTools(ctx context.Context, a workspace.Actor, sc *sc
 // collectionAnswer renders hits as JSON within the bounds above.
 func collectionAnswer(hits []CollectionHit, limit int) string {
 	type hit struct {
+		Collection string            `json:"collection,omitempty"`
 		Content    string            `json:"content"`
 		Similarity float32           `json:"similarity,omitempty"`
 		Metadata   map[string]string `json:"metadata,omitempty"`
@@ -160,7 +182,7 @@ func collectionAnswer(hits []CollectionHit, limit int) string {
 			break
 		}
 		size += len(content)
-		out = append(out, hit{Content: content, Similarity: h.Similarity, Metadata: h.Metadata})
+		out = append(out, hit{Collection: h.Collection, Content: content, Similarity: h.Similarity, Metadata: h.Metadata})
 	}
 	b, _ := json.Marshal(map[string]any{"results": out})
 	return string(b)
