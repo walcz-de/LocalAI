@@ -17,7 +17,7 @@ import (
 const attachFileName = "attach_file"
 
 const attachFileDescription = "Give the person a file that already exists in your files: it is sent to them with your answer. " +
-	"Files you make or change in a turn are attached without this call; use it for a file from an earlier turn or from a folder you were given. " +
+	"Files you make or change in a turn are attached without this call; use it for a file from an earlier turn, from a folder you were given, or one that a tool returned. " +
 	"path is the exact path that your file tools or bash showed, such as /workspace/home/Docs/plan.pdf. " +
 	"Only this call sends a file: never write a file name or a paperclip line as if it were sent. " +
 	"A file that cannot be attached comes back with the reason: tell the person plainly."
@@ -28,10 +28,11 @@ const attachFileSchema = `{"type":"object","properties":{"path":{"type":"string"
 // binding sends files. Any other chat has no such tool: a person in Studio
 // sees the files of the chat there. The tool only marks the file; sendFiles
 // reads and sends it after the answer, through the send_file op that any
-// connector add-on serves.
+// connector add-on serves. The mark is in the memory of this process, so a
+// process that writes no answers (ConnectorOptions.TurnsOnly) has no such tool.
 func (s *Service) attachTools(ctx context.Context, x session.Access, rec session.ChatRecord) []session.Tool {
 	c := s.connectors
-	if c == nil || rec.Origin != session.OriginConnector || rec.Kind == session.KindSubAgent || !s.d.Files.Available() {
+	if c == nil || c.o.TurnsOnly || rec.Origin != session.OriginConnector || rec.Kind == session.KindSubAgent || !s.d.Files.Available() {
 		return nil
 	}
 	b, err := c.o.Store.GetBinding(ctx, rec.OriginID)
@@ -113,31 +114,57 @@ func (c *Connectors) attachFile(ctx context.Context, x session.Access, b connect
 	if err != nil {
 		return "", err
 	}
+	// The place of the running turn: the answer of another destination must not
+	// take this file.
+	chat, thread, _ := c.PlaceOf(ctx, b.ID, x.Actor().ChatID)
+	mark := attachMark{path: abs, chat: chat, thread: thread}
 	key := key(x.Actor().Principal, x.Actor().ChatID)
 	c.amu.Lock()
 	defer c.amu.Unlock()
 	marked := c.attached[key]
-	if slices.Contains(marked, abs) {
+	if slices.Contains(marked, mark) {
 		return name + " is attached already.", nil
 	}
-	if len(marked) >= maxFilesPerTurn {
-		return "", fmt.Errorf("at most %d files go with one answer, and %d are marked already; tell the person which one is left out", maxFilesPerTurn, len(marked))
+	here := 0
+	for _, other := range marked {
+		if other.chat == mark.chat && other.thread == mark.thread {
+			here++
+		}
+	}
+	if here >= maxFilesPerTurn {
+		return "", fmt.Errorf("at most %d files go with one answer, and %d are marked already; tell the person which one is left out", maxFilesPerTurn, here)
 	}
 	if c.attached == nil {
-		c.attached = map[string][]string{}
+		c.attached = map[string][]attachMark{}
 	}
-	c.attached[key] = append(marked, abs)
+	c.attached[key] = append(marked, mark)
 	return name + " is attached: it is sent to the person after your answer. Do not give them a path.", nil
 }
 
-// takeAttached returns the files that the chat's turn marked, in the order of
-// the calls, and forgets them.
-func (c *Connectors) takeAttached(principal, chatID string) []string {
+// attachMark is a file that attach_file marked, and where the turn that marked
+// it answers.
+type attachMark struct{ path, chat, thread string }
+
+// takeAttached returns the files that the turns of a chat marked for the place
+// chat and thread, in the order of the calls, and forgets them.
+func (c *Connectors) takeAttached(principal, chatID, chat, thread string) []string {
 	c.amu.Lock()
 	defer c.amu.Unlock()
 	k := key(principal, chatID)
-	out := c.attached[k]
-	delete(c.attached, k)
+	var out []string
+	var rest []attachMark
+	for _, m := range c.attached[k] {
+		if m.chat == "" || (m.chat == chat && m.thread == thread) {
+			out = append(out, m.path)
+		} else {
+			rest = append(rest, m)
+		}
+	}
+	if len(rest) == 0 {
+		delete(c.attached, k)
+	} else {
+		c.attached[k] = rest
+	}
 	return out
 }
 

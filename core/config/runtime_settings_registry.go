@@ -779,6 +779,18 @@ var runtimeSettingsFields = []fieldSpec{
 			o.ChatsIndexMaxTextBytes = *s.ChatsIndexMaxTextBytes
 			return true
 		}),
+	withApply(field("blob_cache_size_mib",
+		func(s *RuntimeSettings) **int { return &s.BlobCacheSizeMiB },
+		func(o *ApplicationConfig) int { return o.BlobCacheSizeMiB },
+		func(o *ApplicationConfig, v int) { o.BlobCacheSizeMiB = v }),
+		func(o *ApplicationConfig, s *RuntimeSettings) bool {
+			if v := *s.BlobCacheSizeMiB; v < -1 {
+				xlog.Warn("invalid blob_cache_size_mib in runtime settings", "value", v)
+				return false
+			}
+			o.BlobCacheSizeMiB = *s.BlobCacheSizeMiB
+			return true
+		}),
 	withApply(field("chats_extract_max_bytes",
 		func(s *RuntimeSettings) **int64 { return &s.ChatsExtractMaxBytes },
 		func(o *ApplicationConfig) int64 { return o.EffectiveChatsExtractMaxBytes() },
@@ -1166,6 +1178,32 @@ var runtimeSettingsFields = []fieldSpec{
 		func(o *ApplicationConfig, v int) {
 			o.chatsLimitsMu.Lock()
 			o.ChatsAddonToolCallsAtOnce = v
+			o.chatsLimitsMu.Unlock()
+		}),
+
+	// The files of connector tools: read at each call, so no restart.
+	loopIntField("chats_mcp_result_max_files", MaxChatsMCPResultMaxFiles,
+		func(s *RuntimeSettings) **int { return &s.ChatsMCPResultMaxFiles },
+		(*ApplicationConfig).EffectiveChatsMCPResultMaxFiles,
+		func(o *ApplicationConfig, v int) {
+			o.chatsLimitsMu.Lock()
+			o.ChatsMCPResultMaxFiles = v
+			o.chatsLimitsMu.Unlock()
+		}),
+	loopIntField("chats_mcp_result_max_mb", MaxChatsMCPResultMaxMB,
+		func(s *RuntimeSettings) **int { return &s.ChatsMCPResultMaxMB },
+		(*ApplicationConfig).EffectiveChatsMCPResultMaxMB,
+		func(o *ApplicationConfig, v int) {
+			o.chatsLimitsMu.Lock()
+			o.ChatsMCPResultMaxMB = v
+			o.chatsLimitsMu.Unlock()
+		}),
+	loopIntField("chats_mcp_result_total_mb", MaxChatsMCPResultTotalMB,
+		func(s *RuntimeSettings) **int { return &s.ChatsMCPResultTotalMB },
+		(*ApplicationConfig).EffectiveChatsMCPResultTotalMB,
+		func(o *ApplicationConfig, v int) {
+			o.chatsLimitsMu.Lock()
+			o.ChatsMCPResultTotalMB = v
 			o.chatsLimitsMu.Unlock()
 		}),
 

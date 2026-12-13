@@ -545,6 +545,9 @@ func validateEgressSettings(s config.RuntimeSettings, body []byte, privateOn boo
 	if s.ChatsIndexMaxTextBytes != nil && (*s.ChatsIndexMaxTextBytes < config.MinChatsIndexMaxTextBytes || *s.ChatsIndexMaxTextBytes > config.MaxChatsIndexMaxTextBytes) {
 		return fmt.Sprintf("Invalid chats_index_max_text_bytes: use %d to %d", config.MinChatsIndexMaxTextBytes, config.MaxChatsIndexMaxTextBytes)
 	}
+	if s.BlobCacheSizeMiB != nil && *s.BlobCacheSizeMiB < -1 {
+		return "Invalid blob_cache_size_mib: use -1 (off), 0 (automatic) or a size in MiB"
+	}
 	if s.PluginsHookTimeoutSeconds != nil && (*s.PluginsHookTimeoutSeconds < 1 || *s.PluginsHookTimeoutSeconds > config.MaxPluginHookTimeoutSeconds) {
 		return fmt.Sprintf("Invalid plugins_hook_timeout_seconds: use 1 to %d", config.MaxPluginHookTimeoutSeconds)
 	}
@@ -600,6 +603,9 @@ func validateEgressSettings(s config.RuntimeSettings, body []byte, privateOn boo
 		{"chats_agent_runs_at_once", s.ChatsAgentRunsAtOnce, config.MaxChatsAgentRunsAtOnce},
 		{"chats_addon_tool_calls_per_hour", s.ChatsAddonToolCallsPerHour, config.MaxChatsAddonToolCallsPerHour},
 		{"chats_addon_tool_calls_at_once", s.ChatsAddonToolCallsAtOnce, config.MaxChatsAddonToolCallsAtOnce},
+		{"chats_mcp_result_max_files", s.ChatsMCPResultMaxFiles, config.MaxChatsMCPResultMaxFiles},
+		{"chats_mcp_result_max_mb", s.ChatsMCPResultMaxMB, config.MaxChatsMCPResultMaxMB},
+		{"chats_mcp_result_total_mb", s.ChatsMCPResultTotalMB, config.MaxChatsMCPResultTotalMB},
 		{"chats_loop_max_runs", s.ChatsLoopMaxRuns, config.MaxChatsLoopMaxRuns},
 		{"chats_loop_max_per_chat", s.ChatsLoopMaxPerChat, config.MaxChatsLoopMaxPerChat},
 		{"chats_loop_max_per_user", s.ChatsLoopMaxPerUser, config.MaxChatsLoopMaxPerUser},

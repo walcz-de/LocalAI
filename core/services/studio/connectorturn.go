@@ -24,6 +24,7 @@ func (s *Service) connectorBlock(ctx context.Context, rec session.ChatRecord, ca
 	}
 	platform := "a messaging app"
 	sends, known := false, false
+	turnsOnly := s.connectors != nil && s.connectors.o.TurnsOnly
 	var limits FileLimits
 	if c := s.connectors; c != nil {
 		if b, err := c.o.Store.GetBinding(ctx, rec.OriginID); err == nil {
@@ -45,8 +46,10 @@ func (s *Service) connectorBlock(ctx context.Context, rec session.ChatRecord, ca
 		sb.WriteString(" Never tell them a file path.")
 	case !sends:
 		sb.WriteString(" Files are NOT sent to them: paste short content in the answer, or say you cannot attach a file. Never tell them a file path.")
+	case turnsOnly:
+		sb.WriteString(" Files you make or change in a turn are attached to your answer automatically. A file that this turn did not change cannot be sent from here. Never tell them a file path.")
 	default:
-		fmt.Fprintf(&sb, " Files you make or change in a turn are attached to your answer automatically. To give them a file that already exists, call %s with its path."+
+		fmt.Fprintf(&sb, " Files you make or change in a turn are attached to your answer automatically. To give them an existing file, or one a tool saved for you, call %s with its path."+
 			" Use the exact path your file tools or bash showed, for a file in a folder you were given too."+
 			" Say the file is attached only after the call worked; never write a file name or a paperclip line yourself, never say you cannot send files, and never tell them a path."+
 			" Up to %d files per turn, %s each; documents, data, images, audio, video and zip only, no scripts or HTML. If one cannot be attached, say so.",

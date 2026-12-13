@@ -121,6 +121,10 @@ type Options struct {
 	// together. Past it the call fails with a PrepareError instead of waiting
 	// on. Zero: DefaultPrepareBudget.
 	PrepareBudget time.Duration
+	// PrepareLimit, when set, is asked at every call for the budget in effect,
+	// so that a changed setting applies without a restart. Zero or less:
+	// PrepareBudget.
+	PrepareLimit func() time.Duration
 	// LockBudget bounds the wait for the previous call of the same chat to
 	// end. Zero: DefaultLockBudget.
 	LockBudget time.Duration
@@ -143,6 +147,10 @@ type Options struct {
 	// RefreshBackoff is the time between a refresh that ran out of budget and the
 	// next one. Zero: DefaultRefreshWait.
 	RefreshBackoff time.Duration
+	// CreateBudget bounds the making of a sandbox. The call that starts one
+	// waits for it within PrepareBudget; the creation goes on without it.
+	// Zero: DefaultCreateBudget.
+	CreateBudget time.Duration
 }
 
 // Request is one tool call of one user in one conversation.
@@ -176,6 +184,9 @@ type Manager struct {
 
 	mu      sync.Mutex
 	entries map[string]*entry
+	// creating are the creations that run, or whose sandbox no call has
+	// taken yet. It holds those of entries that are gone, too.
+	creating map[*creation]struct{}
 }
 
 type entry struct {
@@ -192,6 +203,9 @@ type entry struct {
 	trk      *tracker
 	gone     bool
 	hasBuilt bool
+	// pending is the sandbox that is being made. While it is set, sb and snap
+	// are nil. Guarded by the entry lock.
+	pending *creation
 	// suspendFails counts the failed suspends since the last call, and
 	// suspendAfter is the earliest time the sweep tries again. Both are
 	// guarded by mu.
@@ -221,6 +235,10 @@ type entry struct {
 	// sandbox was made again, or it is not up to date. Guarded by the entry
 	// lock.
 	top, tail string
+	// late tells of paths that a suspend or a refresh could not save as
+	// written. No call reads their result, so the next one that returns output
+	// says it. Guarded by the entry lock.
+	late string
 }
 
 // New returns a manager. It removes what an earlier run left in StateDir.
@@ -251,7 +269,7 @@ func New(o Options) (*Manager, error) {
 	for _, d := range []struct {
 		v *time.Duration
 		d time.Duration
-	}{{&o.PrepareBudget, DefaultPrepareBudget}, {&o.LockBudget, DefaultLockBudget}, {&o.CheckBudget, DefaultCheckBudget}, {&o.RefreshBudget, DefaultRefreshBudget}, {&o.FullRefreshBudget, DefaultFullRefreshBudget}, {&o.RefreshBackoff, DefaultRefreshWait}, {&o.CheckBackoff, DefaultCheckWait}} {
+	}{{&o.PrepareBudget, DefaultPrepareBudget}, {&o.LockBudget, DefaultLockBudget}, {&o.CheckBudget, DefaultCheckBudget}, {&o.RefreshBudget, DefaultRefreshBudget}, {&o.FullRefreshBudget, DefaultFullRefreshBudget}, {&o.RefreshBackoff, DefaultRefreshWait}, {&o.CheckBackoff, DefaultCheckWait}, {&o.CreateBudget, DefaultCreateBudget}} {
 		if *d.v <= 0 {
 			*d.v = d.d
 		}
@@ -267,7 +285,7 @@ func New(o Options) (*Manager, error) {
 			return nil, err
 		}
 	}
-	return &Manager{o: o, entries: map[string]*entry{}}, nil
+	return &Manager{o: o, entries: map[string]*entry{}, creating: map[*creation]struct{}{}}, nil
 }
 
 // clearDir removes the content of dir and keeps dir. It refuses a path that is
@@ -327,7 +345,7 @@ func (m *Manager) Running() int {
 	n := 0
 	for _, e := range list {
 		if e.mu.TryLock() {
-			if e.sb != nil {
+			if e.sb != nil || e.preparing() {
 				n++
 			}
 			e.mu.Unlock()
@@ -362,7 +380,7 @@ func (m *Manager) find(user, conv string, ro bool) (*entry, error) {
 			if !c.mu.TryLock() {
 				continue
 			}
-			if c.sb != nil || len(c.jobs) > 0 {
+			if c.sb != nil || c.preparing() || len(c.jobs) > 0 {
 				c.mu.Unlock()
 				continue
 			}
@@ -384,14 +402,25 @@ func (m *Manager) find(user, conv string, ro bool) (*entry, error) {
 	if len(own) >= m.o.PerUser {
 		sort.Slice(own, func(i, j int) bool { return own[i].lastUse.Before(own[j].lastUse) })
 		evicted := false
-		for _, c := range own {
-			if len(c.jobs) > 0 {
-				continue // a job runs in it: the sandbox is not ours to take
-			}
-			if c.mu.TryLock() { // an idle one; a busy one is not touched
+		// A sandbox that is being made goes last: its work would be lost.
+		for _, preparingToo := range []bool{false, true} {
+			for _, c := range own {
+				if len(c.jobs) > 0 {
+					continue // a job runs in it: the sandbox is not ours to take
+				}
+				if !c.mu.TryLock() { // a busy one is not touched
+					continue
+				}
+				if !preparingToo && c.preparing() {
+					c.mu.Unlock()
+					continue
+				}
 				victims = append(victims, c)
 				delete(m.entries, ekey(c.user, c.conv, c.ro))
 				evicted = true
+				break
+			}
+			if evicted {
 				break
 			}
 		}
@@ -430,6 +459,10 @@ func (m *Manager) forget(e *entry) {
 func (m *Manager) destroy(ctx context.Context, e *entry) {
 	dctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
 	defer cancel()
+	if e.pending != nil {
+		m.dropCreation(dctx, e.pending)
+		e.pending = nil
+	}
 	if e.sb != nil {
 		if err := e.sb.Destroy(dctx); err != nil {
 			xlog.Warn("sandbox: destroy failed", "error", err)
@@ -534,6 +567,10 @@ func (m *Manager) ready(ctx context.Context, e *entry, pp *prep) error {
 			e.trk = nil
 		}
 	}
+	if p := e.pending; p != nil && (!sameActor(p.actor, a) || !slices.Equal(p.mounts, v.Mounts) || (ch != nil && p.choice.ID != ch.ID)) {
+		// What is being made is for another access or profile.
+		m.destroy(ctx, e)
+	}
 	if e.trk == nil {
 		e.trk = &tracker{Store: m.o.Store}
 	}
@@ -543,72 +580,7 @@ func (m *Manager) ready(ctx context.Context, e *entry, pp *prep) error {
 	}
 	switch {
 	case e.sb != nil:
-		var stale bool
-		var checkErr error
-		if m.o.Now().Before(e.noCheckUntil) {
-			// The check failed not long ago: do not make every call wait for it.
-			e.tail = UncheckedNote
-			return nil
-		}
-		pp.enter(stageChecking)
-		_ = m.stage(ctx, "check for changed files", stageChecking, nil, func() error {
-			cctx, cancel := context.WithTimeout(ctx, m.o.CheckBudget)
-			defer cancel()
-			stale, checkErr = e.trk.stale(cctx, a, v)
-			return nil
-		})
-		if checkErr != nil && ctx.Err() == nil {
-			// The check took too long or failed. What the command saves is
-			// safe (the commit-back reports a conflict), but it runs on files
-			// that may be older, and the model is told.
-			xlog.Warn("sandbox: could not check whether the files changed, running the call without knowing", "user", e.user, "conversation", e.conv, "error", checkErr)
-			e.tail = UncheckedNote
-			e.noCheckUntil = m.o.Now().Add(m.o.CheckBackoff)
-			return nil
-		}
-		if !stale {
-			return nil
-		}
-		switch {
-		case m.hasJobs(e):
-			// A refresh removes the work folder under the jobs.
-			e.tail = StaleNote
-		case m.o.Now().Before(e.noRefreshUntil):
-			// A refresh ran out of time not long ago: do not make every call
-			// wait for the same budget again.
-			e.tail = OutOfDateNote
-		default:
-			pp.enter(stageSyncing)
-			var rerr error
-			var spent bool // the refresh ran into the end of its own budget
-			rerr = m.stage(ctx, "refresh", stageSyncing, []any{"user", e.user, "conversation", e.conv}, func() error {
-				// The refresh may read the whole view, which takes longer than
-				// a sync of the changed paths: the backend bounds the sync by
-				// RefreshBudget, and the whole refresh ends at FullRefreshBudget.
-				rctx, cancel := context.WithTimeout(ctx, m.o.FullRefreshBudget)
-				defer cancel()
-				err := e.sb.Refresh(sandbox.WithSyncBudget(rctx, m.o.RefreshBudget))
-				spent = rctx.Err() != nil // read before cancel runs
-				return err
-			})
-			switch {
-			case rerr == nil:
-			case ctx.Err() == nil && (spent || errors.Is(rerr, sandbox.ErrSyncBudget)) && !errors.Is(rerr, sandbox.ErrGone):
-				// The refresh ran out of a budget of its own (its whole budget,
-				// or the one of the sync of the changed paths), while the call is
-				// still alive. A deadline error that a host call returned for
-				// itself is not this: it is a failure, with its cause. A refresh that ends early leaves the sandbox as
-				// it was (a sync that was past its read has finished by itself),
-				// so the command runs on what it has, and the user is told.
-				e.noRefreshUntil = m.o.Now().Add(m.o.RefreshBackoff)
-				e.tail = OutOfDateNote
-				xlog.Warn("sandbox: a refresh ran out of time, running the call on the older files", "user", e.user, "conversation", e.conv,
-					"sync_budget", m.o.RefreshBudget, "full_budget", m.o.FullRefreshBudget, "retry_after", e.noRefreshUntil, "error", rerr)
-			default:
-				return pp.fail(ctx, fmt.Errorf("could not bring the sandbox up to date with your files: %w", rerr))
-			}
-		}
-		return nil
+		return m.freshen(ctx, e, pp, a, v)
 	case e.snap != nil:
 		var sb sandbox.Sandbox
 		pp.enter(stageWaking)
@@ -618,7 +590,8 @@ func (m *Manager) ready(ctx context.Context, e *entry, pp *prep) error {
 		})
 		if err == nil {
 			e.sb, e.snap = sb, nil
-			return nil
+			// The user's files may have changed while it slept.
+			return m.freshen(ctx, e, pp, a, v)
 		}
 		if ctx.Err() != nil {
 			return pp.fail(ctx, err)
@@ -632,26 +605,105 @@ func (m *Manager) ready(ctx context.Context, e *entry, pp *prep) error {
 	if ch != nil {
 		spec.Image, spec.CPUs, spec.Memory, spec.Disk = ch.Image, ch.CPUs, ch.Memory, ch.Disk
 	}
-	var sb sandbox.Sandbox
-	pp.enter(stageStarting)
-	err = m.stage(ctx, "create", stageStarting, []any{"user", e.user, "conversation", e.conv}, func() (err error) {
-		sb, err = b.Create(ctx, spec)
-		return err
-	})
-	if err != nil {
-		if ch != nil && ch.FailText != "" {
-			return hidden(ctx, ch, err)
-		}
-		if errors.Is(err, ErrNoSandbox) {
-			return err
-		}
-		return pp.fail(ctx, err)
+	return m.create(ctx, e, pp, b, spec, ch)
+}
+
+// keepConflicts runs fn, a suspend or a refresh of the entry's sandbox, and
+// keeps in e.late what the commit inside it could not save as written. Those
+// methods do not return it, so it is read where the commit reaches the store.
+// The entry's lock is held, so no checkpoint of a call or a job runs meanwhile.
+func (m *Manager) keepConflicts(e *entry, fn func()) {
+	e.trk.takeConflicts() // drop those a call has reported already
+	fn()
+	if c := e.trk.takeConflicts(); len(c) > 0 {
+		e.late += lateConflictNote(c, e.mounts)
 	}
-	e.sb, e.hasBuilt, e.mounts, e.actor = sb, true, v.Mounts, a
-	if ch != nil {
-		m.mu.Lock() // the pages read these while a call holds the entry
-		e.profile, e.image = ch.ID, ch.Image
-		m.mu.Unlock()
+}
+
+// freshen brings the running sandbox of the entry up to date with the user's
+// files when somebody else changed them. When it cannot tell, or cannot do it
+// in time, the command runs on the files the sandbox has and e.tail says so.
+// The entry's lock is held.
+func (m *Manager) freshen(ctx context.Context, e *entry, pp *prep, a workspace.Actor, v workspace.View) error {
+	var stale bool
+	var checkErr error
+	if m.o.Now().Before(e.noCheckUntil) {
+		// The check failed not long ago: do not make every call wait for it.
+		e.tail = UncheckedNote
+		return nil
+	}
+	pp.enter(stageChecking)
+	_ = m.stage(ctx, "check for changed files", stageChecking, nil, func() error {
+		cctx, cancel := context.WithTimeout(ctx, m.o.CheckBudget)
+		defer cancel()
+		stale, checkErr = e.trk.stale(cctx, a, v)
+		return nil
+	})
+	if checkErr != nil && ctx.Err() == nil {
+		// The check took too long or failed. What the command saves is
+		// safe (the commit-back reports a conflict), but it runs on files
+		// that may be older, and the model is told.
+		xlog.Warn("sandbox: could not check whether the files changed, running the call without knowing", "user", e.user, "conversation", e.conv, "error", checkErr)
+		e.tail = UncheckedNote
+		e.noCheckUntil = m.o.Now().Add(m.o.CheckBackoff)
+		return nil
+	}
+	if !stale {
+		return nil
+	}
+	switch {
+	case m.hasJobs(e):
+		// A refresh removes the work folder under the jobs.
+		e.tail = StaleNote
+	case m.o.Now().Before(e.noRefreshUntil):
+		// A refresh ran out of time not long ago: do not make every call
+		// wait for the same budget again.
+		e.tail = OutOfDateNote
+	default:
+		// The refresh ends before the whole wait does, so that the command
+		// still runs on the old files. A wake, or the wait for a sandbox that
+		// an earlier call started, may have spent that time already.
+		left := time.Until(pp.start.Add(pp.budget - pp.budget/8))
+		if left <= 0 {
+			e.tail = OutOfDateNote
+			return nil
+		}
+		pp.enter(stageSyncing)
+		var rerr error
+		var spent bool // the refresh ran into the end of its own budget
+		rerr = m.stage(ctx, "refresh", stageSyncing, []any{"user", e.user, "conversation", e.conv}, func() error {
+			// The refresh may read the whole view, which takes longer than
+			// a sync of the changed paths: the backend bounds the sync by
+			// RefreshBudget, and the whole refresh ends at FullRefreshBudget.
+			rctx, cancel := context.WithTimeout(ctx, min(m.o.FullRefreshBudget, left))
+			defer cancel()
+			var err error
+			m.keepConflicts(e, func() {
+				err = e.sb.Refresh(sandbox.WithSyncBudget(rctx, m.o.RefreshBudget))
+			})
+			spent = rctx.Err() != nil // read before cancel runs
+			return err
+		})
+		switch {
+		case rerr == nil:
+		case ctx.Err() == nil && (spent || errors.Is(rerr, sandbox.ErrSyncBudget)) && !errors.Is(rerr, sandbox.ErrGone):
+			// The refresh ran out of a budget of its own (its whole budget,
+			// or the one of the sync of the changed paths), while the call is
+			// still alive. A deadline error that a host call returned for
+			// itself is not this: it is a failure, with its cause. A refresh that ends early leaves the sandbox as
+			// it was (a sync that was past its read has finished by itself),
+			// so the command runs on what it has, and the user is told.
+			// A refresh that had little time says nothing about the next one,
+			// which may have its whole budget, so it sets no backoff.
+			if left >= min(m.o.RefreshBudget, pp.budget/8) {
+				e.noRefreshUntil = m.o.Now().Add(m.o.RefreshBackoff)
+			}
+			e.tail = OutOfDateNote
+			xlog.Warn("sandbox: a refresh ran out of time, running the call on the older files", "user", e.user, "conversation", e.conv,
+				"sync_budget", m.o.RefreshBudget, "full_budget", m.o.FullRefreshBudget, "retry_after", e.noRefreshUntil, "error", rerr)
+		default:
+			return pp.fail(ctx, fmt.Errorf("could not bring the sandbox up to date with your files: %w", rerr))
+		}
 	}
 	return nil
 }
@@ -677,12 +729,22 @@ func (m *Manager) lock(ctx context.Context, e *entry, r Request) error {
 	return &PrepareError{Stage: stageWaiting, Elapsed: time.Since(waited), Limit: m.o.LockBudget}
 }
 
-// prepared makes the entry ready for the command of r, within PrepareBudget.
+// prepareBudget is the budget of the wait of the call that starts now.
+func (m *Manager) prepareBudget() time.Duration {
+	if m.o.PrepareLimit != nil {
+		if d := m.o.PrepareLimit(); d > 0 {
+			return d
+		}
+	}
+	return m.o.PrepareBudget
+}
+
+// prepared makes the entry ready for the command of r, within the prepare budget.
 // It returns the context the command and its checkpoint run in, which the
 // caller must cancel (cancel is nil only when the context was not made). The
 // entry's lock is held.
 func (m *Manager) prepared(ctx context.Context, e *entry, r Request) (context.Context, context.CancelFunc, error) {
-	ctx, pp, stopBudget, cancel := startPrep(ctx, m.o.PrepareBudget)
+	ctx, pp, stopBudget, cancel := startPrep(ctx, m.prepareBudget())
 	ctx = context.WithValue(ctx, requestKey{}, r)
 	if m.o.Prepare != nil {
 		ctx = m.o.Prepare(ctx, r)
@@ -697,7 +759,7 @@ func (m *Manager) prepared(ctx context.Context, e *entry, r Request) (context.Co
 		if errors.Is(context.Cause(ctx), errPrepareBudget) {
 			err = pp.fail(ctx, err)
 		}
-		if e.sb == nil && e.snap == nil {
+		if e.sb == nil && e.snap == nil && e.pending == nil {
 			m.forget(e)
 		}
 		return ctx, cancel, err
@@ -782,6 +844,10 @@ func (m *Manager) Run(ctx context.Context, r Request) (string, error) {
 	if e.top != "" {
 		out = e.top + "\n" + out
 	}
+	if e.late != "" {
+		// It happened before this command, so it goes first.
+		out, e.late = e.late+"\n"+out, ""
+	}
 	if e.notice != "" {
 		out = e.notice + "\n" + out
 	}
@@ -851,6 +917,20 @@ func (m *Manager) Sweep(ctx context.Context) {
 		m.mu.Lock()
 		idle := now.Sub(e.lastUse)
 		m.mu.Unlock()
+		if p := e.pending; p != nil && now.Sub(e.created) < m.o.MaxAge {
+			switch {
+			case !p.finished():
+				e.mu.Unlock()
+				continue
+			case !p.failed():
+				// No call came back for it: it is a sandbox like any other.
+				m.adopt(e, p)
+			case idle >= m.o.IdleAfter:
+				e.gone = true
+				m.destroy(ctx, e)
+				m.forget(e)
+			}
+		}
 		switch {
 		case now.Sub(e.created) >= m.o.MaxAge:
 			e.gone = true
@@ -858,7 +938,9 @@ func (m *Manager) Sweep(ctx context.Context) {
 			m.forget(e)
 		case e.sb != nil && idle >= m.o.IdleAfter && !now.Before(e.suspendAfter):
 			sctx, cancel := context.WithTimeout(ctx, time.Minute)
-			ref, err := e.sb.Suspend(sctx)
+			var ref sandbox.SnapshotRef
+			var err error
+			m.keepConflicts(e, func() { ref, err = e.sb.Suspend(sctx) })
 			cancel()
 			switch {
 			case err == nil:
@@ -913,8 +995,18 @@ func (m *Manager) Close(ctx context.Context) error {
 		list = append(list, e)
 	}
 	m.entries = map[string]*entry{}
+	creating := make([]*creation, 0, len(m.creating))
+	for p := range m.creating {
+		creating = append(creating, p)
+	}
 	m.mu.Unlock()
 	var wg sync.WaitGroup
+	// The creations end first, without the entry locks: a call that holds one
+	// may be waiting for its creation. The wait for them has no deadline here,
+	// as the select below has it.
+	for _, p := range creating {
+		wg.Go(func() { m.dropCreation(context.WithoutCancel(ctx), p) })
+	}
 	for _, e := range list {
 		wg.Go(func() {
 			// The jobs end before the entry lock is taken: a call that holds
@@ -945,6 +1037,17 @@ type tracker struct {
 	mu   sync.Mutex
 	base int64
 	own  map[int64]bool
+	// conflicts are those of the commits since the last takeConflicts.
+	conflicts []workspace.Conflict
+}
+
+// takeConflicts returns the conflicts of the commits since it was last called.
+func (t *tracker) takeConflicts() []workspace.Conflict {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	c := t.conflicts
+	t.conflicts = nil
+	return c
 }
 
 func (t *tracker) Materialize(ctx context.Context, v workspace.View, dir string) (int64, error) {
@@ -959,6 +1062,11 @@ func (t *tracker) Materialize(ctx context.Context, v workspace.View, dir string)
 
 func (t *tracker) CommitUpper(ctx context.Context, v workspace.View, a workspace.Actor, base int64, up workspace.UpperSource, o workspace.UpperOptions) (workspace.ChangeSet, []workspace.Conflict, error) {
 	cs, conflicts, err := t.Store.CommitUpper(ctx, v, a, base, up, o)
+	if err == nil || errors.Is(err, workspace.ErrCommitted) {
+		t.mu.Lock()
+		t.conflicts = append(t.conflicts, conflicts...)
+		t.mu.Unlock()
+	}
 	if err == nil && cs.Rev != 0 {
 		t.mu.Lock()
 		if t.own == nil {
@@ -1109,7 +1217,8 @@ func (m *Manager) Info(user, conv string) (profile, image string, ok bool) {
 	return e.profile, e.image, true
 }
 
-// ImagesInUse returns the images that the sandboxes use, running or asleep.
+// ImagesInUse returns the images that the sandboxes use: running, asleep or
+// being made.
 func (m *Manager) ImagesInUse() map[string]bool {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -1117,6 +1226,11 @@ func (m *Manager) ImagesInUse() map[string]bool {
 	for _, e := range m.entries {
 		if e.image != "" {
 			out[e.image] = true
+		}
+	}
+	for p := range m.creating {
+		if p.choice.Image != "" {
+			out[p.choice.Image] = true
 		}
 	}
 	return out

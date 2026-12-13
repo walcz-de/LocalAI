@@ -2939,14 +2939,14 @@ definitions:
     type: object
   enginesettings.Capability:
     enum:
-    - drafting
     - command-line
     - tensor-placement
+    - drafting
     type: string
     x-enum-varnames:
-    - CapabilityDrafting
     - CapabilityCommandLine
     - CapabilityTensorPlacement
+    - CapabilityDrafting
   enginesettings.Choice:
     properties:
       doc:
@@ -4707,8 +4707,8 @@ definitions:
         type: boolean
       credentialHosts:
         description: |-
-          CredentialHosts are the registry hosts an approval of credentials.set
-          covers.
+          CredentialHosts are the hosts an approval of credentials.set or
+          p2p.relays.credential.set covers.
         items:
           type: string
         type: array
@@ -7778,7 +7778,7 @@ definitions:
       state:
         description: |-
           State is in_sync, out_of_sync, open, unclaimed, not_admin, denied,
-          unreachable or checking.
+          unauthorised, no_tokens, unreachable or checking.
         type: string
     type: object
   p2p.RelayCheck:
@@ -10881,6 +10881,16 @@ definitions:
           them). Empty: the administrator's default. A profile the Sandbox does
           not have, or that you may not use, runs the default or base.
         type: string
+      send_to:
+        description: |-
+          SendTo lists the only destinations the agent may send messages to (Can
+          send to). Empty: no list, and the usual permissions decide. With a
+          list, a destination is checked again at every send, and listing it is
+          what lets this agent send there: the permission of the agent of the
+          connection is not asked. A list with no usable entry sends nowhere.
+        items:
+          $ref: '#/definitions/schema.ChatsSendTarget'
+        type: array
       server_runs_at_once:
         description: |-
           ServerRunsAtOnce is the most agent runs the server allows at once. Read
@@ -11226,6 +11236,8 @@ definitions:
           agent asks for a network or a tool group that your chat starts without;
           you may turn it on in the chat). Kind network is the agent's network
           preset, kind tool-group an opt-in group of built-in tools it turns on.
+          Kind destinations, with no label, says that the agent sends only to
+          destinations of its owner, so your chats with it send nothing.
         enum:
         - ok
         - missing
@@ -11625,6 +11637,16 @@ definitions:
           A profile ID, or empty for the default; a value that is not a profile ID
           is 400.
         type: string
+      send_to:
+        description: |-
+          SendTo is the list of destinations (see ChatsAgent). A write without it
+          keeps the stored list; an empty list clears it. A new entry must be an
+          approved channel of one of your own connections that can receive
+          messages (400). An export file never carries the IDs: it says only that
+          there is a list, and the imported agent sends nowhere until you choose.
+        items:
+          $ref: '#/definitions/schema.ChatsSendTarget'
+        type: array
       skills:
         items:
           type: string
@@ -14874,6 +14896,42 @@ definitions:
       replaced:
         $ref: '#/definitions/schema.ChatsGoal'
     type: object
+  schema.ChatsHandover:
+    properties:
+      code:
+        type: string
+      requests:
+        description: Requests are what waits for the person now.
+        items:
+          $ref: '#/definitions/schema.ChatsHandoverRequest'
+        type: array
+      state:
+        description: |-
+          State is running, waiting_answer, waiting_approval, done, failed,
+          stopped or expired.
+        type: string
+    type: object
+  schema.ChatsHandoverRequest:
+    properties:
+      code:
+        type: string
+      connection:
+        description: Connection is the name of the connection a change runs on, if
+          known.
+        type: string
+      expires:
+        type: string
+      kind:
+        description: |-
+          Kind is question, approval or web. web is a change that no messaging
+          chat can decide; this API can.
+        type: string
+      status:
+        description: Status is open, or answering while a decision runs.
+        type: string
+      text:
+        type: string
+    type: object
   schema.ChatsHarness:
     properties:
       admin:
@@ -16693,6 +16751,13 @@ definitions:
           a free place (see ChatsConversationDetail.Waiting). It starts by itself.
         type: boolean
     type: object
+  schema.ChatsSendTarget:
+    properties:
+      channel:
+        type: string
+      connection:
+        type: string
+    type: object
   schema.ChatsSender:
     properties:
       id:
@@ -17061,6 +17126,12 @@ definitions:
     properties:
       created:
         type: string
+      handover:
+        allOf:
+        - $ref: '#/definitions/schema.ChatsHandover'
+        description: |-
+          Handover is the job of a saved agent that the server runs in this run,
+          when it is one.
       id:
         type: string
       last_turn:
@@ -17079,6 +17150,20 @@ definitions:
       title:
         type: string
       updated:
+        type: string
+    type: object
+  schema.ChatsSubAgentAnswer:
+    properties:
+      request:
+        type: string
+      text:
+        type: string
+    type: object
+  schema.ChatsSubAgentApproval:
+    properties:
+      approve:
+        type: boolean
+      request:
         type: string
     type: object
   schema.ChatsSubAgentList:
@@ -19457,7 +19542,7 @@ definitions:
       max_streams_set_by:
         description: |-
           MaxStreamsSetBy is "model" (spec_max_streams), "auto" (automatic mode
-          chose it for the drafter: 1 for MTP, 0 for the others) or "default".
+          chose it for the drafter: 0 for every drafter) or "default".
         type: string
       mode:
         description: |-
@@ -27898,6 +27983,34 @@ paths:
       summary: Set a new password with a reset token
       tags:
       - auth
+  /api/auth/user-limit:
+    get:
+      description: Returns max, the most accounts the server allows (0 means no limit),
+        and used, the accounts that take a place. Agent workers take none.
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            additionalProperties:
+              type: integer
+            type: object
+        "403":
+          description: Forbidden
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "500":
+          description: Internal Server Error
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+      summary: Show the account limit (admin)
+      tags:
+      - auth
   /api/backend-logs:
     get:
       description: Returns a sorted list of model IDs that have captured backend process
@@ -28339,6 +28452,111 @@ paths:
           schema:
             $ref: '#/definitions/schema.ChatsSubAgentList'
       summary: List the sub-agents of a chat.
+      tags:
+      - chats
+  /api/chats/{id}/agents/{agent_id}/answer:
+    post:
+      description: A saved agent that the server runs for a chat can ask the person
+        a question (the handover of its sub-agent run, kind question). This answers
+        it; the agent gets the answer as its next message.
+      parameters:
+      - description: conversation id of the parent
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: sub-agent run id
+        in: path
+        name: agent_id
+        required: true
+        type: string
+      - description: the code of the request and the answer
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/schema.ChatsSubAgentAnswer'
+      responses:
+        "200":
+          description: answered
+          schema:
+            additionalProperties:
+              type: boolean
+            type: object
+        "400":
+          description: The request is not valid
+          schema:
+            $ref: '#/definitions/schema.ErrorResponse'
+        "404":
+          description: No such job in this conversation, or it is another user's
+          schema:
+            $ref: '#/definitions/schema.ErrorResponse'
+        "409":
+          description: The request is closed
+          schema:
+            $ref: '#/definitions/schema.ErrorResponse'
+      summary: Answer a question of a sub-agent.
+      tags:
+      - chats
+  /api/chats/{id}/agents/{agent_id}/approve:
+    post:
+      description: Decides one held add-on write of a saved agent that the server
+        runs for a chat (a request of kind approval or web). approve true runs it
+        once, false cancels it; the agent gets the outcome as its next message. You
+        decide as the owner, as on the Add-ons page. Accepted only from your own browser
+        session (same-origin fetch, X-LocalAI-Confirm equal to the request code, no
+        API key, no tool, agent or MCP marker), so no model can approve. No MCP tool
+        maps to this route.
+      parameters:
+      - description: conversation id of the parent
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: sub-agent run id
+        in: path
+        name: agent_id
+        required: true
+        type: string
+      - description: the code of the request and the decision
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/schema.ChatsSubAgentApproval'
+      responses:
+        "200":
+          description: decided
+          schema:
+            additionalProperties:
+              type: boolean
+            type: object
+        "400":
+          description: The request is not valid
+          schema:
+            $ref: '#/definitions/schema.ErrorResponse'
+        "403":
+          description: Not your own browser session
+          schema:
+            $ref: '#/definitions/schema.ErrorResponse'
+        "404":
+          description: No such job in this conversation, or it is another user's
+          schema:
+            $ref: '#/definitions/schema.ErrorResponse'
+        "409":
+          description: The request is closed, or the change differs from the one that
+            was asked
+          schema:
+            $ref: '#/definitions/schema.ErrorResponse'
+        "502":
+          description: The change was not applied, or its outcome is not known
+          schema:
+            $ref: '#/definitions/schema.ErrorResponse'
+        "503":
+          description: The change could not be checked; the request is still open
+          schema:
+            $ref: '#/definitions/schema.ErrorResponse'
+      summary: Approve or deny a change of a sub-agent.
       tags:
       - chats
   /api/chats/{id}/agents/{agent_id}/messages:
@@ -31351,7 +31569,7 @@ paths:
       consumes:
       - application/json
       - multipart/form-data
-      description: 'Send the export file (version 1 to 5) as the JSON body, or as
+      description: 'Send the export file (version 1 to 6) as the JSON body, or as
         the file field of a multipart form. A bare agent definition (the body of POST
         /api/chats/agents) is accepted too, but not one that carries project_id or
         projectRef (400). A version 5 file is a project agent: send project_id (one
@@ -40401,7 +40619,8 @@ paths:
     get:
       description: Lists the relays this server knows, with their mode (gated, open,
         unclaimed) and state (in_sync, out_of_sync, open, unclaimed, not_admin, denied,
-        unreachable, checking). Needs P2P mode share. Admin only.
+        unauthorised, no_tokens, unreachable, checking). Needs P2P mode share. Admin
+        only.
       produces:
       - application/json
       responses:

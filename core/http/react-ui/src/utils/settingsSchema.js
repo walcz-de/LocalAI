@@ -334,6 +334,9 @@ export const FIELDS = [
   { key: 'chats_index_max_text_bytes', group: 'tools', was: 'chats', kind: 'int', label: 'Text kept per document',
     desc: 'The most text kept for one document, from 65536 to 16777216 bytes. Text past it is not searched; reading the document in a chat still reads past it.',
     default: 2097152, fallback: 2097152, emptyIsDefault: true, min: 65536, max: 16777216, unit: 'bytes', apply: 'live' },
+  { key: 'blob_cache_size_mib', group: 'tools', was: 'chats', kind: 'int', label: 'Local file cache (MiB)',
+    desc: 'Most local disk of this server for copies of file contents, so an add-on that copies your files again does not read them from the network disk. Used only when the files are on a network disk, not with S3. 0 is automatic: the smaller of 10 GiB and a tenth of the free disk. -1 is off.',
+    placeholder: '0', default: 0, fallback: 0, emptyIsDefault: true, min: -1, apply: 'live' },
   { key: 'chats_extract_max_bytes', group: 'tools', was: 'chats', kind: 'int', label: 'Extract: most bytes per archive',
     desc: 'The most data one archive may expand to when a user chooses Extract here on the Files page, counted on the bytes that are really read. From 1048576 to 68719476736 bytes. An archive over the limit is refused and nothing is written.',
     default: 1073741824, fallback: 1073741824, emptyIsDefault: true, min: 1048576, max: 68719476736, unit: 'bytes', apply: 'live' },
@@ -424,6 +427,17 @@ export const FIELDS = [
   { key: 'chats_addon_tool_calls_at_once', group: 'tools', was: 'chats', kind: 'int', label: 'Add-on tool calls at once',
     desc: 'How many of those calls may be going at the same time (1 to 32). A further call is refused until one ends.',
     placeholder: '4', default: 4, min: 1, max: 32, apply: 'live' },
+  // The files of connector tools (core/config/runtime_settings_registry.go;
+  // read at each call, so live).
+  { key: 'chats_mcp_result_max_files', group: 'tools', was: 'chats', kind: 'int', label: 'Files kept from a connector tool',
+    desc: 'How many files one result of a connector tool keeps (1 to 100). The result names the files that are not kept.',
+    placeholder: '10', default: 10, min: 1, max: 100, apply: 'live' },
+  { key: 'chats_mcp_result_max_mb', group: 'tools', was: 'chats', kind: 'int', label: 'Size of the files of a connector tool',
+    desc: 'The most MiB that the kept files of one result may hold together (1 to 1024). The server holds a result in memory while it saves the files.',
+    placeholder: '64', default: 64, min: 1, max: 1024, unit: 'MiB', apply: 'live' },
+  { key: 'chats_mcp_result_total_mb', group: 'tools', was: 'chats', kind: 'int', label: 'Connector tool files in one chat',
+    desc: 'The most MiB that the files of connector tools may hold together in one chat (1 to 102400). Past it, a file is not saved and the result says so.',
+    placeholder: '1024', default: 1024, min: 1, max: 102400, unit: 'MiB', apply: 'live' },
   // The approvals of the automations (core/config/runtime_settings_registry.go;
   // read before each step of a run, so live).
   { key: 'automations_skip_approvals', group: 'tools', was: 'chats', kind: 'bool', label: 'Automations run without approval',

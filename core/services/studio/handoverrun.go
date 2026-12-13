@@ -94,6 +94,36 @@ func (h *Handovers) step(ctx context.Context, j handover.Job) error {
 	if why != "" {
 		return h.StopWorker(ctx, j.Owner, j.WorkerChat, why)
 	}
+	// A request that nobody answered in time ends the job, whatever it does.
+	if h.overdue(j) {
+		if err := h.finish(ctx, j.ID, handover.StateExpired, "", ""); err != nil {
+			return err
+		}
+		if j.State == handover.StateRunning {
+			if err := h.svc.Stop(ctx, j.Owner, j.WorkerChat); err != nil && !errors.Is(err, session.ErrNotFound) {
+				return err
+			}
+		}
+		return nil
+	}
+	if j.State == handover.StateWaitingAnswer || j.State == handover.StateWaitingApproval {
+		// Everything a waiting job needs is in the store: no turn runs, and an
+		// answer that another process wrote is read here.
+		// A job that holds no write has nothing to ask the add-on, and is not
+		// read again: it is looked at every few seconds, maybe for a day.
+		if slices.ContainsFunc(j.Requests, pendingHold) {
+			if j, err = h.closeHolds(ctx, j); err != nil {
+				return err
+			}
+		}
+		if _, err := h.settle(ctx, j); err != nil {
+			return err
+		}
+		if !hasPending(j.Requests) && !hasAnswers(j.Requests) {
+			return h.change(ctx, j, func(cur *handover.Job) { cur.State = handover.StateRunning })
+		}
+		return nil
+	}
 	if j.State != handover.StateRunning {
 		return nil
 	}
@@ -129,6 +159,14 @@ func (h *Handovers) step(ctx context.Context, j handover.Job) error {
 	}
 	switch info.Last {
 	case store.TurnDone, store.TurnPaused:
+		// A worker that asked the person waits for them instead of ending.
+		j, err := h.closeHolds(ctx, j)
+		if err != nil {
+			return err
+		}
+		if moved, err := h.settle(ctx, j); err != nil || moved {
+			return err
+		}
 		return h.finish(ctx, j.ID, handover.StateDone, "", h.svc.finalText(ctx, j.WorkerChat))
 	case store.TurnStopped:
 		return h.finish(ctx, j.ID, handover.StateStopped, handoverStoppedByUser, "")
@@ -165,13 +203,26 @@ func (h *Handovers) change(ctx context.Context, j handover.Job, edit func(*hando
 	if errors.Is(err, errHandoverMoved) {
 		return nil
 	}
+	if err == nil {
+		h.changed(j)
+	}
 	return err
 }
 
 // finish ends a job and notes what the conversation is owed. A job that is over
 // keeps how it ended.
 func (h *Handovers) finish(ctx context.Context, id string, state handover.State, reason, result string) error {
-	sends := state == handover.StateDone && h.sendsFiles(ctx, id)
+	before, err := h.o.Store.Get(ctx, id)
+	if err != nil {
+		return err
+	}
+	web := webJob(before)
+	sends := state == handover.StateDone && !web && h.sendsFiles(ctx, before)
+	// A web chat hears of a result that nothing else brings it: a wait on the
+	// worker wakes it with the result, and one that failed or was stopped only
+	// raises the event. The wait is looked for before the job is over, while it
+	// cannot have fired yet.
+	reports := !web || state == handover.StateDone && !h.svc.agentWaitArmed(ctx, before.Owner, before.ParentChat, before.WorkerChat)
 	j, err := h.o.Store.Update(ctx, id, func(cur *handover.Job) error {
 		if cur.State.Final() {
 			return errHandoverMoved
@@ -179,16 +230,19 @@ func (h *Handovers) finish(ctx context.Context, id string, state handover.State,
 		now := h.o.Clock().UTC()
 		cur.State, cur.Reason, cur.Result, cur.Input = state, reason, result, ""
 		cur.Updated, cur.Ended = now, now
-		// A notice that deliver does not send (a question that a later phase
-		// puts to the person) is moot once the job is over: nobody can answer
+		// A question or a held write that was not sent yet, or a notice that
+		// deliver does not send, is moot once the job is over: nobody can answer
 		// it, and it must not hold the end notice or keep the job from being
-		// forgotten.
+		// forgotten. A question that a pass claimed already may still go out
+		// once, in the narrow window between its claim and this change.
 		for i := range cur.Notices {
-			if cur.Notices[i].Sent.IsZero() && !handoverSends(cur.Notices[i].Kind) {
+			if cur.Notices[i].Sent.IsZero() && (!handoverSends(cur.Notices[i].Kind) || handoverAsks(cur.Notices[i].Kind)) {
 				cur.Notices[i].Sent = now
 			}
 		}
-		cur.Notices = append(cur.Notices, handover.Notice{ID: newID(), Kind: string(state)})
+		if reports {
+			cur.Notices = append(cur.Notices, handover.Notice{ID: newID(), Kind: string(state)})
+		}
 		// The files go after the result, and only a job that did its work
 		// has any to give.
 		if sends && len(cur.Files) > 0 {
@@ -202,20 +256,27 @@ func (h *Handovers) finish(ctx context.Context, id string, state handover.State,
 	if err != nil {
 		return err
 	}
+	h.withdrawHolds(ctx, j)
 	h.svc.access.clear(j.WorkerChat)
 	h.started(j.ID)
-	h.svc.bus.Publish(key(j.Owner, j.ParentChat), session.Event{Kind: session.KindSubAgentDone, IDs: []string{j.WorkerChat}, Text: j.AgentName})
+	h.forgetWarning(j.ID)
+	name := j.AgentName
+	if web {
+		name = subAgentTitle(j.AgentName, j.Task)
+		// A wait on the worker reads the job, so it is due now and not at the
+		// end of the worker's turn.
+		if h.svc.loops != nil {
+			h.svc.loops.JobEnded(ctx, j.Owner, j.ParentChat, j.WorkerChat)
+		}
+	}
+	h.svc.bus.Publish(key(j.Owner, j.ParentChat), session.Event{Kind: session.KindSubAgentDone, IDs: []string{j.WorkerChat}, Text: name})
 	h.Notify()
 	return nil
 }
 
 // sendsFiles reports whether the binding of a job sends files to its
 // conversation. A binding that cannot be read sends none.
-func (h *Handovers) sendsFiles(ctx context.Context, id string) bool {
-	j, err := h.o.Store.Get(ctx, id)
-	if err != nil {
-		return false
-	}
+func (h *Handovers) sendsFiles(ctx context.Context, j handover.Job) bool {
 	b, err := h.o.Bindings.GetBinding(ctx, j.Route.Binding)
 	return err == nil && b.SendsFiles()
 }
@@ -223,8 +284,11 @@ func (h *Handovers) sendsFiles(ctx context.Context, id string) bool {
 // stopReason says why a job may not go on, or "". A store that cannot answer is
 // an error, not a reason: an outage stops no job.
 func (h *Handovers) stopReason(ctx context.Context, j handover.Job) (string, error) {
-	if _, why, err := h.bindingOf(ctx, j); err != nil || why != "" {
-		return why, err
+	// A web job has no connection to lose.
+	if !webJob(j) {
+		if _, why, err := h.bindingOf(ctx, j); err != nil || why != "" {
+			return why, err
+		}
 	}
 	if h.svc.d.Agents != nil {
 		for _, id := range []string{j.BotAgentID, j.AgentID} {
@@ -275,11 +339,11 @@ func (h *Handovers) bindingOf(ctx context.Context, j handover.Job) (connectors.B
 // workerGrant is what the worker of a job may do now: what the sender who
 // started it holds on the connection today, and no more than the starting turn
 // held. It reads nothing of the parent chat, whose grant is that of whoever
-// wrote last. It is false on a process without connectors and whenever the
-// rights cannot be told.
+// wrote last. It is false on a process without connectors, for a web job and
+// whenever the rights cannot be told.
 func (h *Handovers) workerGrant(ctx context.Context, j handover.Job) (turnGrant, bool) {
 	c := h.svc.connectors
-	if c == nil {
+	if c == nil || webJob(j) {
 		return turnGrant{}, false
 	}
 	b, why, err := h.bindingOf(ctx, j)
@@ -461,7 +525,7 @@ func (s *Service) claimHandoverTurn(ctx context.Context, p, conv, text string) (
 		given, err = s.saidAfter(ctx, conv, j.InputAfter)
 	}
 	if err != nil || given || j.State != handover.StateRunning || j.Input != text {
-		if rerr := s.d.Store.ReleaseTurn(ctx, p, conv, runID, last); rerr != nil {
+		if rerr := s.giveBackTurn(ctx, p, conv, runID, last); rerr != nil {
 			s.log.Warn("studio: could not give back the claim of a handover turn", "chat", conv, "error", rerr)
 		}
 		return "", err

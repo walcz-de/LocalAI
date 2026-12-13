@@ -960,6 +960,15 @@ func (s *jsonStore) AddPending(ctx context.Context, principal, id, text string) 
 }
 
 func (s *jsonStore) AddPendingFrom(_ context.Context, principal, id, text string, sender *session.Sender) (Pending, error) {
+	return s.addPending(principal, id, Pending{Text: text, Sender: sender})
+}
+
+func (s *jsonStore) AddPendingTo(_ context.Context, principal, id, text string, to *session.Destination) (Pending, error) {
+	return s.addPending(principal, id, Pending{Text: text, To: to})
+}
+
+// addPending queues p, whose ID, place in line and time it sets.
+func (s *jsonStore) addPending(principal, id string, p Pending) (Pending, error) {
 	c, unlock, err := s.get(principal, id)
 	if err != nil {
 		return Pending{}, err
@@ -967,7 +976,7 @@ func (s *jsonStore) AddPendingFrom(_ context.Context, principal, id, text string
 	defer unlock()
 	next := c.chatState
 	next.NextPending++
-	p := Pending{ID: fmt.Sprintf("p%d", next.NextPending), Text: text, Seq: next.NextPending, At: time.Now().UTC(), Sender: sender}
+	p.ID, p.Seq, p.At = fmt.Sprintf("p%d", next.NextPending), next.NextPending, time.Now().UTC()
 	next.Pending = append(append([]Pending(nil), c.Pending...), p)
 	if err := s.save(&next); err != nil {
 		return Pending{}, err
@@ -1380,6 +1389,19 @@ func (s *jsonStore) ReapTurns(_ context.Context, idle time.Duration) ([]ReapedTu
 		if err != nil {
 			return out, err
 		}
+	}
+	return out, nil
+}
+
+func (s *jsonStore) Stranded(context.Context) ([]ReapedTurn, error) {
+	var out []ReapedTurn
+	for _, c := range s.slots() {
+		c.mu.Lock()
+		if !c.gone && c.Run == "" && c.Last == TurnInterrupted &&
+			slices.ContainsFunc(c.Pending, func(p Pending) bool { return !p.Delivered }) {
+			out = append(out, ReapedTurn{Principal: c.Rec.Principal, ChatID: c.Rec.ID})
+		}
+		c.mu.Unlock()
 	}
 	return out, nil
 }

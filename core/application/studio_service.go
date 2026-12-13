@@ -242,6 +242,13 @@ func (a *Application) initStudioService() {
 		}
 	}
 	deps.WorkFolderOn = func() bool { return !a.applicationConfig.DisableChatsWorkFolder }
+	deps.ToolFilesTotalMB = a.applicationConfig.EffectiveChatsMCPResultTotalMB
+	if db := a.authDB; a.Distributed() != nil && db != nil {
+		// Parallel saves of one chat on different frontends take one lock.
+		deps.ToolFilesLock = func(ctx context.Context, chatID string, fn func() error) error {
+			return advisorylock.WithLockCtx(ctx, db, advisorylock.KeyFromString("studio-tool-files:"+chatID), fn)
+		}
+	}
 	deps.GoalLimits = func() (int, int) {
 		return a.applicationConfig.EffectiveChatsGoalMaxTurns(), a.applicationConfig.EffectiveChatsGoalMaxSteps()
 	}
@@ -267,17 +274,20 @@ func (a *Application) initStudioService() {
 	if err := a.RegisterShareKinds(svc); err != nil {
 		xlog.Warn("Chats: saved agents cannot be shared", "error", err)
 	}
-	a.startStudioReaper(svc)
 	a.startStudioEgressPrune(svc)
 	// Before the return of a chat worker: its turns write handover jobs.
 	a.startStudioHandover(svc)
+	// Before the return of a chat worker: its turns write to connections.
+	a.startStudioConnectors(svc)
+	// After the connectors: a turn that is reaped may hold messages whose
+	// senders must be told.
+	a.startStudioReaper(svc)
 	if a.applicationConfig.Distributed.ChatWorker {
 		// The hosts that start unattended runs keep their leader locks on the
 		// frontends; this process runs the turns they send (StartChatWorker).
 		xlog.Info("Chats: this is a chat worker; triggers, connectors and agent jobs start on the frontends")
 		return
 	}
-	a.startStudioConnectors(svc)
 	if a.ownsAddonsOnly() {
 		xlog.Info("Chats: this is the add-on owner; connectors, triggers, loops and agent jobs run on the frontends")
 	} else {

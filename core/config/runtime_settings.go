@@ -217,6 +217,12 @@ type RuntimeSettings struct {
 	// Read at each call.
 	ChatsAddonToolCallsPerHour *int `json:"chats_addon_tool_calls_per_hour,omitempty"`
 	ChatsAddonToolCallsAtOnce  *int `json:"chats_addon_tool_calls_at_once,omitempty"`
+	// The files kept from one result of a connector tool: how many (1 to 100,
+	// default 10) and the MiB of all of them together (1 to 1024, default 64).
+	// Read at each call.
+	ChatsMCPResultMaxFiles *int `json:"chats_mcp_result_max_files,omitempty"`
+	ChatsMCPResultMaxMB    *int `json:"chats_mcp_result_max_mb,omitempty"`
+	ChatsMCPResultTotalMB  *int `json:"chats_mcp_result_total_mb,omitempty"`
 	// Let a chat that switches it on call the user's saved agents as
 	// sub-agents (default: true). Read at each turn.
 	ChatsSavedAgents *bool `json:"chats_saved_agents,omitempty"`
@@ -239,6 +245,10 @@ type RuntimeSettings struct {
 	// kept for one file, 65536 to 16777216 bytes (default: 2097152).
 	ChatsIndexFiles        *bool `json:"chats_index_files,omitempty"`
 	ChatsIndexMaxTextBytes *int  `json:"chats_index_max_text_bytes,omitempty"`
+
+	// Limit of the local cache of file contents on this host, in MiB: 0 is
+	// automatic, -1 off (default: 0).
+	BlobCacheSizeMiB *int `json:"blob_cache_size_mib,omitempty"`
 
 	// Limits of "Extract here" on the Files page: the most bytes (default:
 	// 1 GiB) and entries (default: 20000) one archive may expand to, and

@@ -31,7 +31,9 @@ later as a message in the conversation and as a `sub_agent_done` event.
   different frontends of a cluster.
 - Stopping a chat, or a turn that fails, stops its running sub-agents, also
   when they run on another frontend and when the parent has no turn left. A
-  [handover](#handover-from-a-messaging-app) is the exception.
+  [handover](#handover-from-a-messaging-app) is the exception. A [background
+  saved agent of a web chat](#background-saved-agents-of-a-web-chat) stops when
+  you stop its chat, but not when a turn of the chat fails.
 - A `sub_agent_started` event (with the run's id and title) and a
   `sub_agent_done` event mark the run in the parent's event stream.
 - A sub-agent of a chat whose agent works in [one
@@ -123,6 +125,68 @@ curl -s -X PUT localhost:8080/api/chats/$ID/builtins -H 'Content-Type: applicati
 to keep them. An opt-in group in `off` is ignored. The group in `GET
 /api/chats/{id}/tools` has `opt_in: true`, and `usable` and `reason` say whether
 it can serve the chat now.
+
+### Background saved agents of a web chat
+
+In a web chat, `spawn_agent` with `agent` and `wait` set to false keeps the
+sub-agent as a stored job, which the server runs and which survives a restart.
+With `wait` true nothing changes. The call answers as before, and you can use
+`wait_for`, `wait_agents` and the stop call of the run as before. An incognito
+chat never makes a job: its sub-agent runs in the memory of the server.
+
+- **Rights.** The worker has the rights and tools of any background saved agent
+  of the chat, plus `ask_person`. It has no rights of a messaging connection, and
+  nothing of the job is posted to one. A worker cannot hand work over.
+- **Limit.** The jobs count in the four background sub-agents of the chat, also
+  while they wait for you. The same task is refused while its job has not
+  started.
+- **Result.** When the worker is done, the chat gets the message
+  "[Sub-agent finished: <title>]" with the worker's last answer, and the
+  `sub_agent_done` event. When a `wait_for` of the chat watches the worker, the
+  wait wakes the chat with the result and no second message follows. A job that
+  fails, is stopped or expires raises only the event.
+- **Delivery.** The server claims the message, sends it and then marks it. A
+  server that stops between the send and the mark looks for the message in the
+  chat before it sends it again, so the result arrives once. It can arrive twice
+  only if the message was removed from the chat or from the waiting messages in
+  the meantime. When the send keeps failing for ten minutes, the result goes to
+  your Inbox instead, with a link to the chat.
+- **Questions and changes.** A question of `ask_person`, and a change that a
+  write tool of an add-on holds, add an item to your Inbox that links to the
+  chat. Answer and decide there, in the [sub-agents
+  list](#answer-and-approve-in-the-web-ui), or confirm or cancel a change on the
+  Add-ons page; the worker then gets the outcome and goes on. A question that
+  nobody answers in 24 hours ends the job as expired.
+- **Restarts.** As for a handover, the worker goes on after a restart, at most
+  three times.
+- **Stopping.** Stopping the chat or deleting it stops its jobs. The job also
+  stops when the saved agent or the agent of the chat is deleted, or when the
+  chat of the worker is deleted.
+- A `handover` event (with the id of the sub-agent and the name of the agent)
+  marks each other change of a job: it asked something, it was answered or it
+  goes on. A handover from a messaging app raises it too.
+
+### Answer and approve in the web UI
+
+The **Sub-agents** list of a chat shows what a job waits for, for the jobs of a
+web chat and of a [handover](#handover-from-a-messaging-app). A job that waits
+shows "Waiting for you", counts on the chip, and offers **Stop**.
+
+- A question has an answer box. The answer is the worker's next message.
+- A change has **Approve** and **Deny**. You decide as the owner of the chat, so
+  no paired account and no "This is me" mark is needed. This also covers a change
+  that a messaging chat cannot decide. The list shows at most eight facts of a
+  change, each cut short, so each change says that it is a summary and links to
+  the Add-ons page, which shows all of it. When the add-on names the connection
+  that the change runs on, the list shows it. Approve runs the
+  change once, as a confirmation on the Add-ons page does, and needs the same
+  rights.
+
+Approving works only from your own browser session. A server with API keys or
+accounts refuses a call with a key, so no tool and no model can approve. The
+text of a question or a change comes from the agent or the add-on, and the page
+shows it as plain text. The [API]({{% relref "/features/chats-and-agents/chats-api#answer-and-approve-a-sub-agent" %}})
+gives the same two calls.
 
 ### Handover from a messaging app
 
@@ -229,12 +293,87 @@ not sent is named in one plain message. The server keeps the paths only, not the
 file contents. A connection with **Send the files the agent makes** off sends no
 file of a job.
 
+**Questions to you.** A worker can ask you with `ask_person` when it cannot go on
+without an answer. The call returns at once; the server sends the question to
+the conversation in your language ("Researcher asks (#M4PX): ...", cut to 1000
+characters, with the same breaking of mentions and answer words as a result) and
+the worker ends its turn. The handover then waits for an answer and starts no
+turn. Each question has its own four-character code, which no other open
+question or unfinished handover of the connection has. A worker may have 5
+open questions at once. When no question is open any more, the worker gets all
+the answers in one message and goes on. A handover that waits still counts
+toward the limit of four. A question that nobody answers in 24 hours ends the
+handover as expired, with the sentence "Researcher stopped waiting (#K7QF): no
+answer in 24 hours." Everything a waiting handover needs is in the store, so a
+restart or another frontend loses nothing. A call on a handover that is over
+adds nothing, and an answer to a question that is closed is refused. You answer in the chat, with a reply to the question or a message that starts with its code
+([Answering a question of a worker]({{% relref "/features/chat-apps/actions#answering-a-question-of-a-worker" %}})). Only the
+worker of a handover has `ask_person`; a plain chat and the bot do not.
+
+**Changes that wait for you.** When a worker calls a write tool of an add-on and
+the connection asks first, the write is held. The server sends one message to
+the conversation, in your language: "Researcher wants to (#K7QF): Open an issue
+(acme/widgets)", one line `- key: value` for each fact that the add-on lists
+(at most 8 lines, each cut short, with the same breaking of mentions and answer
+words as a result), and the buttons Approve and Deny. A platform without buttons
+gets the line `Reply "approve CODE" or "deny CODE".` instead. The change has its
+own four-character code. The worker is told that the change waits and ends its
+turn; the handover then waits and starts no turn. A change that is held for another
+reason (the tool always asks, the connection does not let a chat confirm, or no
+paired account is marked as yours) is not asked in the chat: the message says
+"Researcher waits (#K7QF): Open an issue. Confirm or cancel it in the web UI, on
+the Add-ons page." When the server cuts or leaves out a fact, the message ends
+with "Full change in the web UI.". When you confirm or cancel the change there, or
+it expires, the worker gets the outcome, with the name of the change, as its next
+message and goes on. When the server cannot tell whether the change ran, it says
+the outcome is not known and tells the worker not to repeat it. That is also the
+outcome of a change that the add-on still shows as running two minutes after its
+time ran out. A change that you
+decide before the message goes out is not posted. A handover that ends
+withdraws its changes that still wait. A job has at most 5 open requests,
+questions and changes together; a change over that limit is withdrawn and the
+worker is told it was not made. You can approve or deny such a change in the
+chat; see [Changes that a worker waits for]({{% relref "/features/chat-apps/actions#changes-that-a-worker-waits-for" %}}).
+A held change usually waits only a few minutes, as long as the add-on keeps it
+(about 5 minutes by default), so an answer that comes later changes nothing.
+
+**The bot's `handover_jobs` tool.** The bot of a messaging chat can list, answer
+and stop the handovers of its conversation with one tool, `handover_jobs`, with
+`action` set to `list`, `answer` or `stop`. The chat has the tool only for a turn
+of yours in a direct chat (the same rule as for starting a saved agent), and only
+while the conversation has a handover that is not over or ended in the last 24
+hours. A sub-agent, a worker and an incognito chat never have it. The server
+checks the rule again at each call and fails closed, and it touches only the
+handovers of the same chat, thread and connection: a new chat on the same
+conversation after `/new` still sees them, another thread or connection does not.
+
+- `list` gives the code, the state and the agent name of each handover, and the
+  open questions with their codes. The text of a question is the worker's, so it
+  is flattened to one line, cut to 300 characters, broken where it would pass for
+  a notice or an answer of the server, and put between `<<<` and `>>>` as data.
+- `answer` takes `code` (the code of a question, or of a handover for its oldest
+  open question) and `text`, cut to 2000 characters. It writes the answer and
+  records your account as the one that answered; the worker gets it as for an
+  answer you write in the chat. The bot should pass on only what you said. A code
+  of an approval is refused with "Only the person can approve, with the buttons or
+  by writing approve CODE or deny CODE."; the approval stays open.
+- `stop` takes the code of a handover or of one of its questions and ends it.
+  The server writes the usual "was stopped" message; the tool sends none. On a
+  handover that is over it says so and changes nothing.
+
 State mode: single-runner (advisory lock); tools on any process only write the
 job. The frontend that leads runs the passes over the jobs and starts the
 worker's turn on a chat worker when there is one. Only one thing lives in the
-memory of that frontend: since when the start of a worker's turn fails. The
-handover fails when starts have failed for ten minutes; a new leader counts
-again. Without a chat worker the turn runs on the frontend.
+memory of that frontend: since when the start of a worker's turn or the send of
+a result to a web chat fails, and when it last warned about a job. The handover
+fails when starts have failed for ten minutes; a new leader counts again.
+Without a chat worker the turn runs on the frontend.
+
+**Upgrade all frontends together.** Do not run frontends of two releases side by
+side while jobs are open: a leader of an older release stops every job of a web
+chat, and finishes a job of a messaging chat that asks you something as done. A
+downgrade does the same to the jobs that are open, so it ends the open jobs of
+web chats. Finish or stop them first.
 
 ### Past chats
 

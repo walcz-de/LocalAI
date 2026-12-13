@@ -133,8 +133,8 @@ func (c *Connectors) addonPlace(ctx context.Context, owner string, rec session.C
 		return err
 	}
 	chat, thread, ok := c.PlaceOf(ctx, b.ID, rec.ID)
-	info, known := c.InfoOf(ctx, b.ID, rec.ID)
-	if !ok || !known || !info.Direct {
+	_, known := c.InfoOf(ctx, b.ID, rec.ID)
+	if !ok || !known || !c.directAt(ctx, b.ID, rec.ID) {
 		out.Reason = contract.ConversationShared
 		return nil
 	}
@@ -260,7 +260,7 @@ func (s *Service) PostAddonConversation(ctx context.Context, owner string, in Ad
 	}
 	release := func() {
 		ctx := context.WithoutCancel(ctx)
-		if err := s.d.Store.ReleaseTurn(ctx, p, conv, runID, last); err != nil && !errors.Is(err, store.ErrNotClaimed) {
+		if err := s.giveBackTurn(ctx, p, conv, runID, last); err != nil && !errors.Is(err, store.ErrNotClaimed) {
 			s.log.Warn("studio: could not release a chat after a message of an add-on", "chat", conv, "error", err)
 		}
 	}

@@ -5444,6 +5444,47 @@ const docTemplate = `{
                 }
             }
         },
+        "/api/auth/user-limit": {
+            "get": {
+                "description": "Returns max, the most accounts the server allows (0 means no limit), and used, the accounts that take a place. Agent workers take none.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "auth"
+                ],
+                "summary": "Show the account limit (admin)",
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "type": "integer"
+                            }
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "type": "string"
+                            }
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "type": "string"
+                            }
+                        }
+                    }
+                }
+            }
+        },
         "/api/backend-logs": {
             "get": {
                 "description": "Returns a sorted list of model IDs that have captured backend process output",
@@ -6926,7 +6967,7 @@ const docTemplate = `{
         },
         "/api/chats/agents/import": {
             "post": {
-                "description": "Send the export file (version 1 to 5) as the JSON body, or as the file field of a multipart form. A bare agent definition (the body of POST /api/chats/agents) is accepted too, but not one that carries project_id or projectRef (400). A version 5 file is a project agent: send project_id (one of your own active projects: 404 for an unknown or another person's, 400 for an archived one) or create_project true (a project is made from the name in the file) as query parameters, or as form fields of a multipart import; never inside the file, whose own project fields are ignored. The query string wins over a form field, and create_project is the value of that one parameter. Without either the answer is 409 with the error type project_required and the project's name in project_name. The agent is made a project agent of that project with its files and memory folders; the file's files entry only chooses the files mode (read or write), memory is always read, and a project id inside the file's agent is ignored. With project_id, a file of an older version is imported as a project agent too, its folders ignored with a warning. The agent is always new: a name you already use gets a number, and a model this server does not have, or you may not use, is dropped with a warning. A folder is looked up by its path in your files; when you have no such folder the agent keeps the mode without a folder (folder state unset) and does not start until you choose one, and a warning says so.",
+                "description": "Send the export file (version 1 to 6) as the JSON body, or as the file field of a multipart form. A bare agent definition (the body of POST /api/chats/agents) is accepted too, but not one that carries project_id or projectRef (400). A version 5 file is a project agent: send project_id (one of your own active projects: 404 for an unknown or another person's, 400 for an archived one) or create_project true (a project is made from the name in the file) as query parameters, or as form fields of a multipart import; never inside the file, whose own project fields are ignored. The query string wins over a form field, and create_project is the value of that one parameter. Without either the answer is 409 with the error type project_required and the project's name in project_name. The agent is made a project agent of that project with its files and memory folders; the file's files entry only chooses the files mode (read or write), memory is always read, and a project id inside the file's agent is ignored. With project_id, a file of an older version is imported as a project agent too, its folders ignored with a warning. The agent is always new: a name you already use gets a number, and a model this server does not have, or you may not use, is dropped with a warning. A folder is looked up by its path in your files; when you have no such folder the agent keeps the mode without a folder (folder state unset) and does not start until you choose one, and a warning says so.",
                 "consumes": [
                     "application/json",
                     "multipart/form-data"
@@ -15100,6 +15141,150 @@ const docTemplate = `{
                 }
             }
         },
+        "/api/chats/{id}/agents/{agent_id}/answer": {
+            "post": {
+                "description": "A saved agent that the server runs for a chat can ask the person a question (the handover of its sub-agent run, kind question). This answers it; the agent gets the answer as its next message.",
+                "tags": [
+                    "chats"
+                ],
+                "summary": "Answer a question of a sub-agent.",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "conversation id of the parent",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "sub-agent run id",
+                        "name": "agent_id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "the code of the request and the answer",
+                        "name": "request",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/schema.ChatsSubAgentAnswer"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "answered",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "type": "boolean"
+                            }
+                        }
+                    },
+                    "400": {
+                        "description": "The request is not valid",
+                        "schema": {
+                            "$ref": "#/definitions/schema.ErrorResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "No such job in this conversation, or it is another user's",
+                        "schema": {
+                            "$ref": "#/definitions/schema.ErrorResponse"
+                        }
+                    },
+                    "409": {
+                        "description": "The request is closed",
+                        "schema": {
+                            "$ref": "#/definitions/schema.ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/api/chats/{id}/agents/{agent_id}/approve": {
+            "post": {
+                "description": "Decides one held add-on write of a saved agent that the server runs for a chat (a request of kind approval or web). approve true runs it once, false cancels it; the agent gets the outcome as its next message. You decide as the owner, as on the Add-ons page. Accepted only from your own browser session (same-origin fetch, X-LocalAI-Confirm equal to the request code, no API key, no tool, agent or MCP marker), so no model can approve. No MCP tool maps to this route.",
+                "tags": [
+                    "chats"
+                ],
+                "summary": "Approve or deny a change of a sub-agent.",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "conversation id of the parent",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "sub-agent run id",
+                        "name": "agent_id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "the code of the request and the decision",
+                        "name": "request",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/schema.ChatsSubAgentApproval"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "decided",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "type": "boolean"
+                            }
+                        }
+                    },
+                    "400": {
+                        "description": "The request is not valid",
+                        "schema": {
+                            "$ref": "#/definitions/schema.ErrorResponse"
+                        }
+                    },
+                    "403": {
+                        "description": "Not your own browser session",
+                        "schema": {
+                            "$ref": "#/definitions/schema.ErrorResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "No such job in this conversation, or it is another user's",
+                        "schema": {
+                            "$ref": "#/definitions/schema.ErrorResponse"
+                        }
+                    },
+                    "409": {
+                        "description": "The request is closed, or the change differs from the one that was asked",
+                        "schema": {
+                            "$ref": "#/definitions/schema.ErrorResponse"
+                        }
+                    },
+                    "502": {
+                        "description": "The change was not applied, or its outcome is not known",
+                        "schema": {
+                            "$ref": "#/definitions/schema.ErrorResponse"
+                        }
+                    },
+                    "503": {
+                        "description": "The change could not be checked; the request is still open",
+                        "schema": {
+                            "$ref": "#/definitions/schema.ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
         "/api/chats/{id}/agents/{agent_id}/messages": {
             "get": {
                 "tags": [
@@ -22108,7 +22293,7 @@ const docTemplate = `{
         },
         "/api/p2p/relays": {
             "get": {
-                "description": "Lists the relays this server knows, with their mode (gated, open, unclaimed) and state (in_sync, out_of_sync, open, unclaimed, not_admin, denied, unreachable, checking). Needs P2P mode share. Admin only.",
+                "description": "Lists the relays this server knows, with their mode (gated, open, unclaimed) and state (in_sync, out_of_sync, open, unclaimed, not_admin, denied, unauthorised, no_tokens, unreachable, checking). Needs P2P mode share. Admin only.",
                 "produces": [
                     "application/json"
                 ],
@@ -31880,14 +32065,14 @@ const docTemplate = `{
         "enginesettings.Capability": {
             "type": "string",
             "enum": [
-                "drafting",
                 "command-line",
-                "tensor-placement"
+                "tensor-placement",
+                "drafting"
             ],
             "x-enum-varnames": [
-                "CapabilityDrafting",
                 "CapabilityCommandLine",
-                "CapabilityTensorPlacement"
+                "CapabilityTensorPlacement",
+                "CapabilityDrafting"
             ]
         },
         "enginesettings.Choice": {
@@ -34102,7 +34287,7 @@ const docTemplate = `{
                     "type": "boolean"
                 },
                 "credentialHosts": {
-                    "description": "CredentialHosts are the registry hosts an approval of credentials.set\ncovers.",
+                    "description": "CredentialHosts are the hosts an approval of credentials.set or\np2p.relays.credential.set covers.",
                     "type": "array",
                     "items": {
                         "type": "string"
@@ -38101,7 +38286,7 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "state": {
-                    "description": "State is in_sync, out_of_sync, open, unclaimed, not_admin, denied,\nunreachable or checking.",
+                    "description": "State is in_sync, out_of_sync, open, unclaimed, not_admin, denied,\nunauthorised, no_tokens, unreachable or checking.",
                     "type": "string"
                 }
             }
@@ -42137,6 +42322,13 @@ const docTemplate = `{
                     "description": "SandboxProfile is the sandbox profile of the agent's unattended runs and\nthe starting profile of its chats (GET /api/chats/sandbox-profiles lists\nthem). Empty: the administrator's default. A profile the Sandbox does\nnot have, or that you may not use, runs the default or base.",
                     "type": "string"
                 },
+                "send_to": {
+                    "description": "SendTo lists the only destinations the agent may send messages to (Can\nsend to). Empty: no list, and the usual permissions decide. With a\nlist, a destination is checked again at every send, and listing it is\nwhat lets this agent send there: the permission of the agent of the\nconnection is not asked. A list with no usable entry sends nowhere.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/schema.ChatsSendTarget"
+                    }
+                },
                 "server_runs_at_once": {
                     "description": "ServerRunsAtOnce is the most agent runs the server allows at once. Read\nonly: the editor shows it beside Runs at once. The server sets it when\nit writes an agent of its owner; a write ignores it.",
                     "type": "integer",
@@ -42542,7 +42734,7 @@ const docTemplate = `{
                     "example": "docs"
                 },
                 "state": {
-                    "description": "State is ok (you have it), missing (it is not shared with you),\nunavailable (this server or your account does not offer it) or ask (the\nagent asks for a network or a tool group that your chat starts without;\nyou may turn it on in the chat). Kind network is the agent's network\npreset, kind tool-group an opt-in group of built-in tools it turns on.",
+                    "description": "State is ok (you have it), missing (it is not shared with you),\nunavailable (this server or your account does not offer it) or ask (the\nagent asks for a network or a tool group that your chat starts without;\nyou may turn it on in the chat). Kind network is the agent's network\npreset, kind tool-group an opt-in group of built-in tools it turns on.\nKind destinations, with no label, says that the agent sends only to\ndestinations of its owner, so your chats with it send nothing.",
                     "type": "string",
                     "enum": [
                         "ok",
@@ -43036,6 +43228,13 @@ const docTemplate = `{
                 "sandbox_profile": {
                     "description": "SandboxProfile is the sandbox profile of the agent (see ChatsAgent).\nA profile ID, or empty for the default; a value that is not a profile ID\nis 400.",
                     "type": "string"
+                },
+                "send_to": {
+                    "description": "SendTo is the list of destinations (see ChatsAgent). A write without it\nkeeps the stored list; an empty list clears it. A new entry must be an\napproved channel of one of your own connections that can receive\nmessages (400). An export file never carries the IDs: it says only that\nthere is a list, and the imported agent sends nowhere until you choose.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/schema.ChatsSendTarget"
+                    }
                 },
                 "skills": {
                     "type": "array",
@@ -46999,6 +47198,51 @@ const docTemplate = `{
                 }
             }
         },
+        "schema.ChatsHandover": {
+            "type": "object",
+            "properties": {
+                "code": {
+                    "type": "string"
+                },
+                "requests": {
+                    "description": "Requests are what waits for the person now.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/schema.ChatsHandoverRequest"
+                    }
+                },
+                "state": {
+                    "description": "State is running, waiting_answer, waiting_approval, done, failed,\nstopped or expired.",
+                    "type": "string"
+                }
+            }
+        },
+        "schema.ChatsHandoverRequest": {
+            "type": "object",
+            "properties": {
+                "code": {
+                    "type": "string"
+                },
+                "connection": {
+                    "description": "Connection is the name of the connection a change runs on, if known.",
+                    "type": "string"
+                },
+                "expires": {
+                    "type": "string"
+                },
+                "kind": {
+                    "description": "Kind is question, approval or web. web is a change that no messaging\nchat can decide; this API can.",
+                    "type": "string"
+                },
+                "status": {
+                    "description": "Status is open, or answering while a decision runs.",
+                    "type": "string"
+                },
+                "text": {
+                    "type": "string"
+                }
+            }
+        },
         "schema.ChatsHarness": {
             "type": "object",
             "properties": {
@@ -49347,6 +49591,17 @@ const docTemplate = `{
                 }
             }
         },
+        "schema.ChatsSendTarget": {
+            "type": "object",
+            "properties": {
+                "channel": {
+                    "type": "string"
+                },
+                "connection": {
+                    "type": "string"
+                }
+            }
+        },
         "schema.ChatsSender": {
             "type": "object",
             "properties": {
@@ -49796,6 +50051,14 @@ const docTemplate = `{
                 "created": {
                     "type": "string"
                 },
+                "handover": {
+                    "description": "Handover is the job of a saved agent that the server runs in this run,\nwhen it is one.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/schema.ChatsHandover"
+                        }
+                    ]
+                },
                 "id": {
                     "type": "string"
                 },
@@ -49818,6 +50081,28 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "updated": {
+                    "type": "string"
+                }
+            }
+        },
+        "schema.ChatsSubAgentAnswer": {
+            "type": "object",
+            "properties": {
+                "request": {
+                    "type": "string"
+                },
+                "text": {
+                    "type": "string"
+                }
+            }
+        },
+        "schema.ChatsSubAgentApproval": {
+            "type": "object",
+            "properties": {
+                "approve": {
+                    "type": "boolean"
+                },
+                "request": {
                     "type": "string"
                 }
             }
@@ -52997,7 +53282,7 @@ const docTemplate = `{
                     "type": "integer"
                 },
                 "max_streams_set_by": {
-                    "description": "MaxStreamsSetBy is \"model\" (spec_max_streams), \"auto\" (automatic mode\nchose it for the drafter: 1 for MTP, 0 for the others) or \"default\".",
+                    "description": "MaxStreamsSetBy is \"model\" (spec_max_streams), \"auto\" (automatic mode\nchose it for the drafter: 0 for every drafter) or \"default\".",
                     "type": "string"
                 },
                 "mode": {

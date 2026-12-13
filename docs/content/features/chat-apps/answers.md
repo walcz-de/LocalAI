@@ -195,6 +195,15 @@ that part.
 | `window` | As `sender`, but a message that comes `window_minutes` (1 to 10,080) or more after the same person's previous message starts a new chat. A thread keeps its chat. |
 | `thread` | Each message starts a new chat. A reply to an answer of the bot, or to the message that started a chat, goes on in that chat; on Slack, so does a thread under either one. |
 
+An answer goes to the chat and thread of the message that asked for it, and so do its preview, its
+files and what the host writes there during that turn. A chat can be written from two places, for
+example when a reply in another thread goes on in it. A message from another place does not join the
+running turn: it waits and gets a turn of its own, also when the running turn is stopped or fails. If
+LocalAI restarts while it waits, the bot asks its sender to send it again. The report of a sub-agent
+and the runs of a loop go to the place that asked for them. A turn that no message starts, such as a
+goal, answers where the chat was answered last. A question that waits for "yes" or "no" is answered in
+the place where the bot asked it.
+
 #### Start a new chat with `/new`
 
 A person can ask for a new chat at any time. The person sends `/new` as a message to the
@@ -279,7 +288,14 @@ content. The files of one message may add up to three times the limit.
 
 On by default. After the answer, the files that the turn wrote or changed go to the
 sender: the files listed in the chat's **Files** with the turn's number, not the files
-the sender attached.
+the sender attached, and not the files that a tool of a connector returned.
+
+The files of [connector tools]({{% relref "/features/chat-apps/mcp-servers" %}}) are saved in
+the chat's files, but they are not sent with the answer, and no note names them. One goes
+only when the agent sends it with `attach_file`. This holds for the calls of sub-agents and
+of the worker of a task handed to another agent too. A move or a rename does not change
+this, also when a command renames the folder that holds the file. A file whose content the agent writes or edits itself in the turn, or a copy that it
+makes, goes like any other file of the agent.
 
 - At most 5 files a turn, each within the [file limit](#file-limits). A larger file
   stays in the chat's files, and the sender gets a sentence that names it and the limit.
