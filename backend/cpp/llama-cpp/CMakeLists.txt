@@ -207,6 +207,10 @@ if(LLAMA_GRPC_BUILD_TESTS)
     target_compile_features(ngram_gate_test PRIVATE cxx_std_17)
     add_test(NAME ngram_gate_test COMMAND ngram_gate_test)
 
+    add_executable(mtp_lookup_test mtp_lookup_test.cpp mtp_lookup.h)
+    target_compile_features(mtp_lookup_test PRIVATE cxx_std_17)
+    add_test(NAME mtp_lookup_test COMMAND mtp_lookup_test)
+
     # MoE streaming engine (patches/0082, 0083): read planning and fit policy.
     add_executable(moe_stream_io_test moe_stream_io_test.cpp moe_stream_io.h)
     target_include_directories(moe_stream_io_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
@@ -292,6 +296,15 @@ if(LLAMA_GRPC_BUILD_TESTS)
         target_link_libraries(realtime_chat_check PRIVATE ${_LLAMA_COMMON_TARGET})
         target_compile_features(realtime_chat_check PRIVATE cxx_std_17)
         add_test(NAME realtime_chat_check COMMAND realtime_chat_check "${CMAKE_SOURCE_DIR}/models/templates/LFM3.jinja")
+    endif()
+
+    # patches/0006 and 0007: the disk prompt cache against the real server_prompt_cache_disk.
+    if(TARGET server-context AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/prompt_cache_policy.h")
+        add_executable(prompt_cache_disk_check prompt_cache_disk_check.cpp)
+        target_include_directories(prompt_cache_disk_check PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+        target_link_libraries(prompt_cache_disk_check PRIVATE server-context ${_LLAMA_COMMON_TARGET} llama mtmd ${CMAKE_THREAD_LIBS_INIT})
+        target_compile_features(prompt_cache_disk_check PRIVATE cxx_std_17)
+        add_test(NAME prompt_cache_disk_check COMMAND prompt_cache_disk_check "${CMAKE_CURRENT_BINARY_DIR}")
     endif()
 
     # patches/0011: with thinking off, Gemma 4 closes the thought channel after a tool result.

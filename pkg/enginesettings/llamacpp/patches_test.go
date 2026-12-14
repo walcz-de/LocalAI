@@ -23,9 +23,10 @@ func readBackendFile(name string) string {
 	return string(b)
 }
 
-// notSwitches are LLAMA_LOCALAI variables a patch reads that do not turn the
-// patch on or off, with the reason. They have no switch in the editor.
+// notSwitches are LLAMA_LOCALAI variables that have no model option or
+// editor control. Each entry explains why the variable is omitted.
 var notSwitches = map[string]string{
+	"LLAMA_LOCALAI_CKPT_FORK":                "backend-only A/B switch for checkpoint forks in the RAM prompt cache (0101 has no model option)",
 	"LLAMA_LOCALAI_FIT_STREAM":               "the instance default of the disk streaming mode; the model option fit_stream sets the field, which wins",
 	"LLAMA_LOCALAI_DFLASH_TAP":               "which tensor of a Qwen4 layer a DFlash2 drafter reads (mix: the attention pre-mix, the default; mean: the stream mean as upstream), for A/B tests and to go back",
 	"LLAMA_LOCALAI_RAM_MIB":                  "overrides the RAM budget of disk streaming, to test a model that does not fit",
@@ -73,6 +74,9 @@ var _ = Describe("the switches of the LocalAI llama.cpp patches", func() {
 			"localai_mmq_fused_iq":         "LLAMA_LOCALAI_MMQ_FUSED_IQ",
 			"localai_fa_q4_0_rows":         "LLAMA_LOCALAI_FA_Q4_0_ROWS",
 			"localai_ngram_auto":           "LLAMA_LOCALAI_NGRAM_AUTO",
+			"localai_mtp_lookup":           "LLAMA_LOCALAI_MTP_LOOKUP",
+			"localai_mmq_group":            "LLAMA_LOCALAI_MMQ_GROUP",
+			"localai_gdn_mma":            "LLAMA_LOCALAI_GDN_MMA",
 		}))
 	})
 
@@ -131,7 +135,7 @@ var _ = Describe("the switches of the LocalAI llama.cpp patches", func() {
 				auto = append(auto, s.Option)
 			}
 		}
-		Expect(auto).To(Equal([]string{"localai_mmq_stream_k_order", "localai_fa_ncols2", "localai_moe_group_small", "localai_split_gate", "localai_small_k_inclusive", "localai_mmvq_geom", "localai_li_small_tile", "localai_hc_norm", "localai_moe_prefetch"}))
+		Expect(auto).To(Equal([]string{"localai_mmq_stream_k_order", "localai_fa_ncols2", "localai_moe_group_small", "localai_split_gate", "localai_small_k_inclusive", "localai_mmvq_geom", "localai_li_small_tile", "localai_hc_norm", "localai_moe_prefetch", "localai_mmq_group", "localai_gdn_mma"}))
 		// The editor shows a default that is on or off, or Auto.
 		for _, f := range engine.Schema().Flags {
 			if f.Group == lc.GroupPatches {
@@ -144,7 +148,7 @@ var _ = Describe("the switches of the LocalAI llama.cpp patches", func() {
 		doc := readBackendFile("PATCHES.md")
 		rows := map[string]string{}
 		for _, line := range strings.Split(doc, "\n") {
-			if strings.HasPrefix(line, "| `00") {
+			if strings.HasPrefix(line, "| `0") {
 				rows[strings.SplitN(line, "`", 3)[1]] = line
 			}
 		}

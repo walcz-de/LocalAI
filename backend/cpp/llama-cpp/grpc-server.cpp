@@ -2369,7 +2369,7 @@ static void params_parse(server_context& /*ctx_server*/, const backend::ModelOpt
                 // What an entry depends on, in clear, next to the entries. The
                 // file names carry hashes of it (directory: pin and model;
                 // compat: model file, KV types and layout, RoPE; namespace;
-                // prefix hash). A tier shared between nodes can read this to
+                // prompt hash). A tier shared between nodes can read this to
                 // check that another node's entries fit before loading them.
                 {
                     std::error_code fec;
@@ -2386,8 +2386,8 @@ static void params_parse(server_context& /*ctx_server*/, const backend::ModelOpt
                         { "flash_attn", (int) params.flash_attn_type },
                         { "swa_full", params.swa_full },
                         { "compat", server_prompt_cache_disk_compat(params) },
-                        { "prefix_block_tokens", (int) server_tokens::hash_block_size },
-                        { "file_name", "<compat>-<namespace>-<prefix hash>.cache" },
+                        { "prefix_block_tokens", (int) prompt_cache_policy::block_tokens },
+                        { "file_name", "<compat>-<namespace>-<prompt hash>.cache" },
                     };
                     const auto path = fs::u8path(dir) / "manifest.json";
                     const auto tmp  = fs::u8path(dir) / "manifest.json.tmp";
@@ -5710,22 +5710,50 @@ public:
             const auto questions = decision.parse_questions(body);
 #endif
             std::vector<raw_buffer> files;
-            const json state = decision.parse_state(body, files);
+            const json state = localai_decision_prepare_state(decision, decision.parse_state(body, files));
             if (context->IsCancelled()) {
                 return grpc::Status(grpc::StatusCode::CANCELLED, "Request cancelled by client");
             }
+            // As in upstream post_systemone: a joint model (CLEF) answers every question
+            // from one prompt, a packed model (LFM3-D1) answers each set of questions
+            // from one prompt, and the others get one prompt per question variant.
+            // A packed result holds the scores of its questions' options in order.
+            const bool is_joint = localai_decision_is_joint(decision);
+            const size_t set_size = is_joint ? 0 : localai_decision_set_size(decision, questions);
+            const bool is_packed = is_joint || set_size > 0;
             auto rd = ctx_server.get_response_reader(); // destructor cancels outstanding tasks
             std::vector<server_task> tasks;
             size_t expected_results = 0;
-            for (const auto & question : questions) {
-                for (size_t variant = 0; variant < decision.n_variants(question); ++variant) {
+            auto add_task = [&](server_task && task) {
+                apply_prompt_cache_key(task.tokens, "", true);
+                tasks.push_back(std::move(task));
+                ++expected_results;
+            };
+            if (is_joint) {
+                server_task task(SERVER_TASK_TYPE_DECISION);
+                task.id = rd.get_new_id();
+                localai_fill_joint_decision_task(decision, state, questions, files,
+                    ctx_server.impl->mctx, ctx_server.impl->init_opt, task);
+                add_task(std::move(task));
+            } else if (set_size > 0) {
+                for (size_t i = 0; i < questions.size(); i += set_size) {
+                    const std::vector<server_decision_question> set(questions.begin() + i,
+                        questions.begin() + std::min(questions.size(), i + set_size));
                     server_task task(SERVER_TASK_TYPE_DECISION);
                     task.id = rd.get_new_id();
-                    localai_fill_decision_task(decision, state, questions, question, variant, files,
+                    localai_fill_decision_set_task(decision, state, set, files,
                         ctx_server.impl->mctx, ctx_server.impl->init_opt, task);
-                    apply_prompt_cache_key(task.tokens, "", true);
-                    tasks.push_back(std::move(task));
-                    ++expected_results;
+                    add_task(std::move(task));
+                }
+            } else {
+                for (const auto & question : questions) {
+                    for (size_t variant = 0; variant < decision.n_variants(question); ++variant) {
+                        server_task task(SERVER_TASK_TYPE_DECISION);
+                        task.id = rd.get_new_id();
+                        localai_fill_decision_task(decision, state, questions, question, variant, files,
+                            ctx_server.impl->mctx, ctx_server.impl->init_opt, task);
+                        add_task(std::move(task));
+                    }
                 }
             }
             if (decision.can_share_prompt()) {
@@ -5755,18 +5783,40 @@ public:
             }
             json answers = json::object();
             int64_t n_tokens = 0;
-            size_t index = 0;
-            for (const auto & question : questions) {
-                std::vector<std::vector<float>> scores;
-                for (size_t variant = 0; variant < decision.n_variants(question); ++variant) {
-                    auto * result = dynamic_cast<server_task_result_decision *>(results.results[index++].get());
+            const bool has_media = !files.empty();
+            if (is_packed) {
+                std::vector<const std::vector<float> *> packed;
+                for (const auto & raw : results.results) {
+                    auto * result = dynamic_cast<server_task_result_decision *>(raw.get());
                     if (!result) {
                         return grpc::Status(grpc::StatusCode::INTERNAL, "Unexpected decision result type");
                     }
-                    scores.push_back(result->scores);
+                    packed.push_back(&result->scores);
                     n_tokens += result->n_tokens;
                 }
-                answers[question.id] = decision.format_answer(question, scores);
+                std::vector<size_t> n_options;
+                for (const auto & question : questions) {
+                    n_options.push_back(question.options.size());
+                }
+                const auto sliced = localai_slice_packed_scores(n_options, packed);
+                for (size_t i = 0; i < questions.size(); ++i) {
+                    answers[questions[i].id] = localai_format_decision_answer(
+                        decision, questions[i], std::vector<std::vector<float>>{sliced[i]}, has_media);
+                }
+            } else {
+                size_t index = 0;
+                for (const auto & question : questions) {
+                    std::vector<std::vector<float>> scores;
+                    for (size_t variant = 0; variant < decision.n_variants(question); ++variant) {
+                        auto * result = dynamic_cast<server_task_result_decision *>(results.results[index++].get());
+                        if (!result) {
+                            return grpc::Status(grpc::StatusCode::INTERNAL, "Unexpected decision result type");
+                        }
+                        scores.push_back(result->scores);
+                        n_tokens += result->n_tokens;
+                    }
+                    answers[question.id] = localai_format_decision_answer(decision, question, scores, has_media);
+                }
             }
             const auto output = json{
                 {"model", body.value("model", std::string())}, {"answers", answers},

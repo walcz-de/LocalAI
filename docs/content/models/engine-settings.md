@@ -513,7 +513,7 @@ settings the profile changed, with **Undo**.
 | Free the extra copy of the model in memory | `localai_drop_page_cache` | `LLAMA_LOCALAI_DROP_PAGE_CACHE` | on | Linux, GPU that shares memory with the CPU | On a GPU that shares memory with the CPU, a model that is read from its file leaves a second copy of the weights in the page cache. This drops that copy while the model loads, so the weights take their memory once and a bigger model or context fits. Speed does not change. Loading the same model again reads the file from disk. |
 | Faster choice of each next word | `localai_fast_sample` | `LLAMA_LOCALAI_FAST_SAMPLE` | on | Every backend | Sampling takes the largest logits straight from the output row instead of building and sorting a candidate list over the whole vocabulary. The sampled tokens are the same. Decode 2.7% to 3.8% faster on GB10 with Qwen3-8B at 1 and 8 streams; on Thor the change is within noise. |
 | Less preparation work between words | `localai_graph_arenas` | `LLAMA_LOCALAI_GRAPH_ARENAS` | on | Every backend | Decode and speculative verify steps keep the graph of each batch shape instead of rebuilding it whenever the number of streams or drafted tokens changes. Backport of an open llama.cpp pull request. With a draft model, decode 5% to 8% faster on GB10 with Qwen3-8B; plain and MTP decode unchanged or faster. |
-| Faster replies from small models on Jetson Thor | `localai_split_gate` | `LLAMA_LOCALAI_SPLIT_GATE` | auto | NVIDIA CUDA and AMD ROCm (not RDNA) | Decode of models with short rows (small models): the mat-vec kernel reads the gate weights in a loop of their own. Backport of an open llama.cpp pull request, with identical results. Auto runs it only on Jetson Thor, where Qwen2.5 1.5B and 3B decoded 3% to 4% faster. On runs it on every GPU that has this kernel: on GB10 it changed nothing, and its author reports 11% to 21% on an RTX 3060, which LocalAI did not measure. Off runs the upstream code. |
+| Separate gate reads for short rows | `localai_split_gate` | `LLAMA_LOCALAI_SPLIT_GATE` | auto | NVIDIA CUDA and AMD ROCm (not RDNA) | The fused matrix-vector kernel reads gate weights in a separate loop for short rows. Auto enables this on Jetson Thor and for dense Q4_K rows of 1536 values or dense Q3_K or IQ4_XS rows of 2048 values on NVIDIA Ampere or newer. On enables it wherever the kernel supports short rows. Off uses the upstream loop. |
 | Faster replies from more small models on Jetson Thor | `localai_small_k_inclusive` | `LLAMA_LOCALAI_SMALL_K_INCLUSIVE` | auto | NVIDIA CUDA and AMD ROCm (not RDNA) | Decode of models whose rows are exactly at the short-row limit (2048 values for Q4_K, for example): they also take the short-row mat-vec kernel. From an earlier revision of an open llama.cpp pull request, with identical results. Auto runs it only on Jetson Thor, where Qwen2.5-3B Q4_K_M decoded 18% faster and OLMoE 7% faster, or 22% and 18% together with the gate weight loop. On runs it on every GPU that has this kernel: on GB10 it was 1% to 3% slower. Off runs the upstream code. |
 | Faster decoding of mixture-of-experts models on Jetson Thor | `localai_mmvq_geom` | `LLAMA_LOCALAI_MMVQ_GEOM` | auto | NVIDIA CUDA | Launch geometry of the mat-vec kernel for single-token decode matmuls of mixture-of-experts models with Q5_K, Q6_K and Q8_0 weights: a block of 1 or 2 warps on 4 rows instead of 4 warps on one row, for one token of an expert matmul and for 1 to 3 columns of the other matmuls. Auto runs it only on Jetson Thor, where decode of a 35B-A3B model with 3B active parameters was 5% to 8% faster, a window of 2 or 3 tokens 7% to 9% faster in llama-bench, and decode with MTP up to 1% faster. It has not been measured on GB10. On runs it on every NVIDIA GPU. Off (0) runs the upstream geometry. The sum of a row is added in another order, so plain decode can differ from the upstream result in the last bits; MTP output was identical. |
 | Faster decoding of several requests on DGX Spark and Jetson Thor | `localai_li_small_tile` | `LLAMA_LOCALAI_LI_SMALL_TILE` | auto | NVIDIA CUDA and AMD ROCm | Decode of several sequences and speculative verify of models with a 4-head block selection indexer (Qwen4): for 2 to 7 tokens the indexer reads the keys once for several tokens instead of once per token. From an open llama.cpp pull request. Auto runs it only on DGX Spark (GB10) and Jetson Thor. On Thor, a 35B-A3B model with 3B active parameters decoding 4 or 6 sequences was 3% to 5% faster at a 32K context and 11% faster with 4 sequences at 100K; one stream with MTP gained up to 2%. On GB10, 6 sequences were 5% faster at 32K and 34% faster at 100K, and 4 sequences 18% faster at 100K. On runs it on every GPU. Off runs the upstream code. Prompt processing does not change. |
@@ -528,6 +528,9 @@ settings the profile changed, with **Undo**.
 | Quicker prompt reading for more mixture-of-experts models on NVIDIA | `localai_mmq_fused_iq` | `LLAMA_LOCALAI_MMQ_FUSED_IQ` | on | NVIDIA CUDA, Turing and newer | Prompt processing of mixture-of-experts models with IQ2_XXS, IQ2_XS, IQ2_S, IQ3_XXS or IQ3_S experts: the gate and up matmuls and the GLU of a layer run as one kernel, which upstream llama.cpp does for Q4_K, Q5_K, Q6_K, Q8_0, IQ4_XS and NVFP4 only. The activations are quantized and the experts sorted once instead of twice, and the GLU kernel is gone. On GB10, Qwen3.8 Flash-Next IQ3_XXS read prompts of 3.9K and 5.8K tokens 2.5% to 2.8% faster at a ubatch of 2048 and 4.0% to 4.8% faster at 4096; decode and prompts of a model streamed from disk did not change. Each value is summed in one block, as in the upstream fused kernel, so the last digits can differ from the unfused path (the same size as changing the ubatch). Off runs the upstream path. |
 | Faster long-context decoding with a q4_0 cache on NVIDIA | `localai_fa_q4_0_rows` | `LLAMA_LOCALAI_FA_Q4_0_ROWS` | on | NVIDIA CUDA | Decode of models that read only some cells of a long context (the sparse attention layers of Qwen4) with a q4_0 K/V cache: only the cells they need are converted to f16 and the sparse MMA kernel runs, where the dense kernel read every cell. Backport of an open llama.cpp pull request. On GB10, Qwen3.8 Flash-Next IQ3_XXS decoded 10% faster at a 32K context and 21% faster at 64K; short contexts did not change. It is a different kernel from the dense one, so a long greedy answer can diverge after a few dozen words. Off runs the upstream path. |
 | Draft from the text when there is no draft model | `localai_ngram_auto` | `LLAMA_LOCALAI_NGRAM_AUTO` | on | Every backend, for models with no draft model and no MTP | With no draft model and no MTP, the server drafts from the text itself: it copies what followed the last time the current words appeared, and the model checks every drafted token, so the output is the same. It times what drafting costs and stops it where it does not pay, so models that run partly from disk lose nothing. On GB10 with Qwen3-8B at 1 stream, answers that repeat their input (code edits, quotes) ran 2.7x to 5.4x faster; other text ran within 1% of the speed without it. A mixture-of-experts model drafts only while one request generates (`spec_max_streams` changes that); one that streams its experts from disk gets this drafter only with a single slot. A model with `spec_type:none` never gets this drafter, also with this switch on. Off keeps upstream behaviour: no drafting without a draft model. |
+| Reuse repeated text with MTP | `localai_mtp_lookup` | `LLAMA_LOCALAI_MTP_LOOKUP` | on | Every backend with native MTP | With one slot and automatic MTP, try copying a continuation after 64 generated tokens match the prompt. The model verifies every proposal. Resume MTP if copying saves no time. A fixed draft length or confidence threshold disables lookup. |
+| Use smaller tiles for expert tails | `localai_mmq_group` | `LLAMA_LOCALAI_MMQ_GROUP` | auto | NVIDIA CUDA | Process the last rows of a prompt with smaller tiles for eligible experts. Auto selects supported shapes on integrated NVIDIA GPUs with compute capability 11.0 or later. On also tries other compatible NVIDIA GPUs and shapes. |
+| Tensor cores for gated delta nets | `localai_gdn_mma` | `LLAMA_LOCALAI_GDN_MMA` | auto | NVIDIA CUDA | Auto also permits the tensor core kernel on Jetson AGX Orin and Thor. Off disables this kernel even where upstream uses it. Results can differ even with greedy decoding. |
 
 The backend reads each patch's variable once per process, so it sets the
 variable from the option before it loads the model. A change applies the next
@@ -536,11 +539,12 @@ LocalAI wins over the option.
 
 The default of **Quicker reading of long prompts** and
 **Quicker prompt reading for some model designs** is **Auto**:
-LocalAI runs them only on a GB10 (DGX Spark), where it measured them faster. Published llama.cpp runs on discrete NVIDIA cards show
-some cases slower with them, and LocalAI has not measured a discrete card.
-**On** runs the patch on every NVIDIA GPU; **Off** runs the upstream code
-everywhere. If you try **On** on a discrete card, compare prompt processing
-speed with **Off**.
+LocalAI enables both changes on GB10 (DGX Spark). On an RTX 5090,
+changing tile order affected Qwen4 output. Changing attention padding
+gave inconsistent prompt speeds and changed some greedy replies on
+Qwen2.5 1.5B Q4_K_M. **On** enables the selected change on every NVIDIA
+GPU. **Off** uses the upstream kernel. Compare prompt throughput and
+generated text on your model before enabling either switch.
 
 The default of **Faster mixture-of-experts models under load** is **Auto**, not on. The patch is
 faster only for MXFP4 and Q5_0 experts on a GB10 (DGX Spark), so those are the cases
@@ -549,14 +553,19 @@ slower for Q2_K and IQ4_XS, so **On** is for testing: it runs the patch for
 every supported type on every NVIDIA GPU. **Off** runs the upstream code
 everywhere.
 
-The default of **Faster replies from small models on Jetson Thor** and
-**Faster replies from more small models on Jetson Thor** is **Auto**:
-LocalAI runs them only on a Jetson Thor (compute capability 11.0 with memory
-shared with the CPU), where it measured them faster. On a GB10 (DGX Spark) the
-first changed nothing and the second was 1% to 3% slower, so they stay off
-there. The llama.cpp pull request they come from reports gains on discrete
-NVIDIA cards, which LocalAI has not measured. **On** runs the patch on every
-GPU of the hardware column; **Off** runs the upstream code everywhere.
+**Separate gate reads for short rows** defaults to **Auto**. It runs on
+Jetson Thor. On NVIDIA Ampere or newer, it runs for dense Q4_K rows with
+1536 values and for dense Q3_K or IQ4_XS rows with 2048 values. The device
+report shows whether the GPU qualifies. The kernel also checks the weight
+shape. On an RTX 5090, Qwen2.5 1.5B Q4_K_M decoded about 1% faster.
+Qwen2.5 3B Q3_K_M and IQ4_XS decoded about 2% to 3% faster.
+The same models on GB10 showed no clear gain.
+
+**Faster replies from more small models on Jetson Thor** changes the
+short-row cutoff. **Auto** enables it only on Jetson Thor because it
+slowed decode by 1% to 3% on GB10 in several tests. For either switch,
+**On** requests the change wherever the kernel supports short rows.
+**Off** restores upstream behavior.
 
 **Faster decoding of mixture-of-experts models on Jetson Thor** is **Auto** as well: it runs only on a Jetson Thor. It changes the
 launch geometry of the mat-vec kernel for single-token decode matmuls of
@@ -595,6 +604,9 @@ options:
   - localai_mmq_fused_iq:false
   - localai_fa_q4_0_rows:false
   - localai_ngram_auto:false
+  - localai_mtp_lookup:false
+  - localai_mmq_group:false
+  - localai_gdn_mma:false
 ```
 
 A model with none of these options is on the **Recommended** profile.
