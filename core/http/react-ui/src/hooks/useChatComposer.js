@@ -1,12 +1,16 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useState, useSyncExternalStore } from 'react'
 import { chatAgentsApi } from '../utils/api'
 import { useProjectAttached } from './useProjectAttached'
 import { CAP_CHAT } from '../utils/capabilities'
+import { draftAgent } from '../utils/defaults'
+import { readAgentStart, subscribeAgentStart } from '../utils/lastModel'
 import { useChatDrafts } from './useChatDrafts'
 import { useChatSwitches } from './useChatSwitches'
 import { useChatPlugins } from './useChatPlugins'
 import { useAuth } from '../context/AuthContext'
 import { useModels } from './useModels'
+
+const NO_AGENTS = []
 
 // The state of the chat composer, shared by the chat page and Home: the draft
 // (text and files, useChatDrafts), the model and the saved agent of a new
@@ -20,7 +24,8 @@ import { useModels } from './useModels'
 //                (Home)
 //   activeChat   the open chat's record ({ model, agent_id }), or null
 //   filesOn      files work on this server: attaching and the skills need it
-//   initialModel, initialAgent   the model and the agent a new chat starts on
+//   initialModel, initialAgent   the model and the agent a new chat starts on;
+//                with neither, it starts on the default agent (defaults.json)
 // projectId (setProjectId) is the project the new chat starts in; '' is none.
 // pulledDraft (setPulledDraft) are the refs of shared projects it pulls in.
 // pluginsOn: the files of the chats work, so the shared plugin packages can be
@@ -34,12 +39,16 @@ export function useChatComposer({ chatId = null, draftKey = '', userId, activeCh
   const drafts = useChatDrafts(draftId || null, userId)
   const { setFiles } = drafts
   const [draftModel, setDraftModel] = useState(initialModel)
-  const [agentId, setAgentId] = useState(initialAgent)
+  // The agent the person picked, '' for none, null while there was no pick.
+  const [chosenAgent, setAgentId] = useState(initialAgent || (initialModel ? '' : null))
+  const startAgent = useSyncExternalStore(subscribeAgentStart, readAgentStart)
   // The project a new chat starts in: the draft's own, forgotten with it.
   const [projectId, setProjectId] = useState('')
   // The shared projects the new chat pulls in (refs), pulled once it exists.
   const [pulledDraft, setPulledDraft] = useState([])
-  const [agents, setAgents] = useState([])
+  const [agentList, setAgents] = useState(null)
+  const agents = agentList || NO_AGENTS
+  const agentId = draftAgent(chosenAgent, canAgents ? startAgent : '', agentList)
   const { models, loading: modelsLoading } = useModels(CAP_CHAT)
 
   // Agents are best effort: a server without them leaves the picker out.

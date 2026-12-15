@@ -1,5 +1,5 @@
 /* eslint-disable no-unused-vars -- components used only inside JSX look unused to this config, which has no eslint-plugin-react */
-import { useCallback, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Trans, useTranslation } from 'react-i18next'
 import Icon from '../Icon'
 import LoadingSpinner from '../LoadingSpinner'
@@ -7,7 +7,9 @@ import { Button, Segmented, StatusChip } from '../ui'
 import { FileFooter, ProblemDetails } from './WellKnownCard'
 import { useWellKnown } from '../../hooks/useWellKnown'
 import { useModels } from '../../hooks/useModels'
-import { ASK, DEFAULT_KINDS, defaultChoice, modelsFor, rowState, valueFor } from '../../utils/defaults'
+import { useAuth } from '../../context/AuthContext'
+import { chatAgentsApi } from '../../utils/api'
+import { ASK, DEFAULT_KINDS, defaultAgent, defaultChoice, modelsFor, rowState, startableAgents, valueFor } from '../../utils/defaults'
 import { parseSource, sourceText, wellKnownProblem, WELL_KNOWN_FILES } from '../../utils/wellKnown'
 import './wellKnown.css'
 import './defaults.css'
@@ -86,6 +88,37 @@ function DefaultRow({ kind, choice, installed, busy, onPick, onMode }) {
   )
 }
 
+// The agent row: the saved agent a new chat starts with. An agent that is in
+// the file but gone shows as not available: a chat starts without it.
+function AgentRow({ agents, value, busy, onPick }) {
+  const { t } = useTranslation('workspace')
+  const found = agents.find(a => a.id === value)
+  const missing = !!value && !found
+  return (
+    <li className="df-row" data-testid="df-row-agent" data-state={missing ? 'missing' : value ? 'agent' : 'none'}>
+      <span className="df-row__icon" aria-hidden="true"><Icon name="robot" /></span>
+      <span className="df-row__label" id="df-agent-label">{t('defaults.agent.label')}</span>
+      <div className="df-row__meta">
+        <span className="df-row__use" id="df-agent-hint">{t('defaults.agent.use')}</span>
+        {missing && <span className="df-row__warn" data-testid="df-missing-agent">{t('defaults.agent.missing')}</span>}
+      </div>
+      <div className="df-pick">
+        <span className="dk-select-wrap">
+          <select
+            className="dk-select df-pick__select" value={value} disabled={busy}
+            aria-labelledby="df-agent-label" aria-describedby="df-agent-hint" data-testid="df-select-agent"
+            onChange={e => onPick(e.target.value)}
+          >
+            <option value="">{t('defaults.agent.none')}</option>
+            {value && !found && <option value={value}>{value}</option>}
+            {agents.map(a => <option key={a.id} value={a.id}>{a.name}</option>)}
+          </select>
+        </span>
+      </div>
+    </li>
+  )
+}
+
 // The side card: what the assistant does with the file, with the file itself.
 function ReadsCard({ data, image }) {
   const { t } = useTranslation('workspace')
@@ -115,6 +148,16 @@ export default function DefaultsTab() {
   const wk = useWellKnown('defaults')
   const ui = useWellKnown('ui')
   const { models, loading: modelsLoading, error: modelsError } = useModels()
+  const { hasFeature } = useAuth()
+  const agentsOn = !hasFeature || hasFeature('agents')
+  // null until the list is read; the row waits for it.
+  const [agents, setAgents] = useState(null)
+  useEffect(() => {
+    if (!agentsOn) return undefined
+    let live = true
+    chatAgentsApi.list().then(r => { if (live) setAgents(startableAgents(r.agents)) }).catch(() => {})
+    return () => { live = false }
+  }, [agentsOn])
   const [busy, setBusy] = useState(false)
   const [problem, setProblem] = useState(null)
   const [savedAt, setSavedAt] = useState(null)
@@ -210,6 +253,9 @@ export default function DefaultsTab() {
         <div className="df__body">
           <div className="df__main">
             <ul className="df-rows">
+              {agentsOn && agents && (agents.length > 0 || defaultAgent(data)) && (
+                <AgentRow agents={agents} value={defaultAgent(data)} busy={busy} onPick={id => save({ agent: id || null })} />
+              )}
               {kinds.map(({ kind, installed }) => (
                 <DefaultRow
                   key={kind.key} kind={kind} installed={installed} busy={busy}

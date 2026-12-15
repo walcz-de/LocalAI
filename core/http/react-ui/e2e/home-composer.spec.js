@@ -235,6 +235,35 @@ test.describe('Home composer', () => {
     expect(seen.created[0]).not.toHaveProperty('switches')
   })
 
+  test('a new chat starts with the default agent of defaults.json, and No agent wins over it', async ({ page }) => {
+    const agents = [{ id: 'a1', name: 'Daily' }, { id: 'a2', name: 'Coder' }]
+    const seen = await server(page, { agents })
+    await page.route('**/api/chats/wellknown/defaults', route => route.fulfill({ json: { name: 'defaults', exists: true, valid: true, version: 1, data: { agent: 'a1' } } }))
+    await ready(page)
+    const chip = page.getByTestId('chat-agent-button')
+    await expect(chip).toContainText('Daily')
+    await page.getByTestId('home-input').fill('hello')
+    await page.keyboard.press('Enter')
+    await expect.poll(() => seen.created.length).toBe(1)
+    expect(seen.created[0].agent_id).toBe('a1')
+
+    await ready(page)
+    await chip.click()
+    await page.getByTestId('chat-agent-menu').getByRole('option').first().click()
+    await expect(chip).not.toContainText('Daily')
+    await page.getByTestId('home-input').fill('again')
+    await page.keyboard.press('Enter')
+    await expect.poll(() => seen.created.length).toBe(2)
+    expect(seen.created[1].agent_id || '').toBe('')
+  })
+
+  test('the Chats page starts a new chat with the default agent too', async ({ page }) => {
+    await server(page, { agents: [{ id: 'a1', name: 'Daily' }] })
+    await page.route('**/api/chats/wellknown/defaults', route => route.fulfill({ json: { name: 'defaults', exists: true, valid: true, version: 1, data: { agent: 'a1' } } }))
+    await page.goto('/app/chats')
+    await expect(page.getByTestId('chat-agent-button')).toContainText('Daily')
+  })
+
   test('the agent picker is the composer picker: filter, arrows, Enter and Escape', async ({ page }) => {
     // Nine agents: enough for the filter box. Each row has its description
     // under the name and its model at the end.

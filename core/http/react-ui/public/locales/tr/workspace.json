@@ -1111,6 +1111,12 @@
   },
   "defaults": {
     "lede": "Her iş türü için bir model. Tek bir istek için başka bir model seçebilirsin.",
+    "agent": {
+      "label": "Ajan",
+      "use": "Kullanım: yeni sohbetler. Mesaj kutusunda başka bir ajan seçebilir veya ajansız başlayabilirsiniz.",
+      "none": "Ajan yok",
+      "missing": "Bu ajan kullanılamıyor. Yeni sohbetler ajansız başlar."
+    },
     "kinds": {
       "chat": {
         "label": "Sohbet",

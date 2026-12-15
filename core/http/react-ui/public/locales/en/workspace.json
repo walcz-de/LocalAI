@@ -1111,6 +1111,12 @@
   },
   "defaults": {
     "lede": "One model per kind of work. You can pick another for a single request.",
+    "agent": {
+      "label": "Agent",
+      "use": "Use for: new chats. You can pick another agent or none in the message box.",
+      "none": "No agent",
+      "missing": "This agent is not available. New chats start without an agent."
+    },
     "kinds": {
       "chat": {
         "label": "Chat",

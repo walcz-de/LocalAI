@@ -1090,6 +1090,12 @@
   },
   "defaults": {
     "lede": "Un modello per ogni tipo di lavoro. Per una singola richiesta puoi sceglierne un altro.",
+    "agent": {
+      "label": "Agente",
+      "use": "Si usa per: nuove chat. Puoi scegliere un altro agente o nessuno nella casella del messaggio.",
+      "none": "Nessun agente",
+      "missing": "Questo agente non è disponibile. Le nuove chat iniziano senza agente."
+    },
     "kinds": {
       "chat": {
         "label": "Chat",

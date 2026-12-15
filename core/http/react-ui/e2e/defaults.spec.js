@@ -167,7 +167,7 @@ test('defaults: the server refuses a value that is not a model name, ask or null
   expect(ok.status()).toBe(200)
   expect((await ok.json()).data).toEqual({ image: 'ask', tts: 'kokoro-82m' })
   const schema = await request.get('/api/chats/wellknown/defaults/schema').then(r => r.json())
-  expect(Object.keys(schema.properties).sort()).toEqual(['chat', 'embeddings', 'image', 'rerank', 'stt', 'tts', 'video', 'vision'])
+  expect(Object.keys(schema.properties).sort()).toEqual(['agent', 'chat', 'embeddings', 'image', 'rerank', 'stt', 'tts', 'video', 'vision'])
 })
 
 test('defaults: the tab is a phone layout without sideways scroll', async ({ page }) => {
@@ -239,4 +239,18 @@ test('defaults: an installed chat default is what a new chat starts with', async
   expect((await write(request, 'defaults', { chat: 'qwen3-8b-instruct' })).ok()).toBeTruthy()
   await homeWith(page, { last: 'llama-3.2-3b' })
   await expect(page.getByTestId('home-model-chip')).toContainText('qwen3-8b-instruct')
+})
+
+test('defaults: the agent of a new chat is picked by name, saved by id, and a lost one is named', async ({ page, request }) => {
+  await page.route('**/api/chats/agents', route => route.fulfill({ json: { agents: [{ id: 'a1', name: 'Daily' }, { id: 'p1', name: 'Bound', project_id: 'x' }] } }))
+  await openDefaults(page)
+  expect(await page.getByTestId('df-select-agent').locator('option').allTextContents()).toEqual(['No agent', 'Daily'])
+  await page.getByTestId('df-select-agent').selectOption('a1')
+  await expect.poll(async () => (await read(request, 'defaults')).data.agent).toBe('a1')
+  await page.getByTestId('df-select-agent').selectOption('')
+  await expect.poll(async () => (await read(request, 'defaults')).data.agent).toBeUndefined()
+
+  await write(request, 'defaults', { agent: 'gone' })
+  await page.reload()
+  await expect(page.getByTestId('df-missing-agent')).toBeVisible()
 })

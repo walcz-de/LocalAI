@@ -2,8 +2,8 @@ import { useEffect, useRef } from 'react'
 import { useTheme } from '../../contexts/ThemeContext'
 import { useAuth } from '../../context/AuthContext'
 import { useWellKnown } from '../../hooks/useWellKnown'
-import { setChatStart } from '../../utils/lastModel'
-import { defaultChoice } from '../../utils/defaults'
+import { setAgentStart, setChatStart } from '../../utils/lastModel'
+import { defaultAgent, defaultChoice } from '../../utils/defaults'
 import { lookAttributes, lookOf, accentCheck, onAccentRole } from '../../utils/look'
 import { pageMode, paletteOf } from './contrast'
 import { uiThemeToApply, uiPaletteToApply } from '../../utils/theme'
@@ -112,6 +112,7 @@ export default function AppearanceSync() {
   useEffect(() => {
     if (!doc || !defaults) return
     setChatStart(defaultChoice(defaults.data, doc.data, 'chat'))
+    setAgentStart(defaultAgent(defaults.data))
   }, [doc, defaults])
   useEffect(() => {
     const ui = appearanceDraft.current || doc?.data

@@ -270,6 +270,17 @@ chooses no other model and names the missing one. With no `chat` key it starts
 with the last model you used. A row with no installed model shows **Install one**, which
 opens the model gallery.
 
+### The agent of a new chat
+
+The key `agent` holds the ID of one of your [saved agents]({{% relref "/features/chats-and-agents/chats-agents" %}}).
+Pick it in the first row of **Account > Defaults**. Every new chat, from Home or
+from the Chats page, then starts with that agent, so you do not have to choose it
+each time. The agent picker of the message box shows it, and you can pick another
+agent or **No agent** for one chat; the default stays. A link or a page that names
+a model or an agent wins over the default. An agent that you deleted is
+left out: the chat starts without one, and the Defaults tab says so. An agent of a
+project cannot be the default, because it works only in its own project.
+
 Each row of the tab lists only the installed models that can do that kind of
 work. A pick is saved at once. The line under the tab names the file, as on
 the other tabs: **Source** shows it, and **Revert to previous version** writes

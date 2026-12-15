@@ -12,6 +12,12 @@
       "maxLength": 200,
       "x-ui": { "widget": "model" }
     },
+    "agent": {
+      "type": ["string", "null"],
+      "title": "Agent",
+      "description": "The id of the saved agent a new chat starts with. The person can pick another agent or none for a chat. An agent that is gone, or that belongs to a project, is left out. \"ask\" has no meaning here.",
+      "maxLength": 64
+    },
     "image": {
       "type": ["string", "null"],
       "title": "Image generation",

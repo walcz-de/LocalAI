@@ -1090,6 +1090,12 @@
   },
   "defaults": {
     "lede": "Un modèle par type de tâche. Vous pouvez en choisir un autre pour une seule demande.",
+    "agent": {
+      "label": "Agent",
+      "use": "Utilisé pour : les nouveaux chats. Vous pouvez choisir un autre agent ou aucun dans la zone de message.",
+      "none": "Aucun agent",
+      "missing": "Cet agent n'est pas disponible. Les nouveaux chats démarrent sans agent."
+    },
     "kinds": {
       "chat": {
         "label": "Chat",
