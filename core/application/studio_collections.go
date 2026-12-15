@@ -65,6 +65,12 @@ func (c studioCollections) List(ctx context.Context, user string) ([]string, err
 	return own, nil
 }
 
+// ScoresComparable holds when one reranker model scores the hits of every
+// collection that names none of its own (collections_reranker_model).
+func (c studioCollections) ScoresComparable(context.Context) bool {
+	return c.a.ApplicationConfig() != nil && c.a.ApplicationConfig().Collections.RerankerModel != ""
+}
+
 func (c studioCollections) Search(ctx context.Context, user, collection, query string, limit int) ([]studio.CollectionHit, error) {
 	svc := c.a.CollectionsService()
 	if svc == nil || !c.Allowed(ctx, user) {

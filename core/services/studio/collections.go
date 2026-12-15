@@ -33,6 +33,12 @@ type Collections interface {
 	Search(ctx context.Context, user, collection, query string, limit int) ([]CollectionHit, error)
 }
 
+// comparableScores is an optional part of Collections: the scores of all
+// collections come from one model, so hits of different collections compare.
+type comparableScores interface {
+	ScoresComparable(ctx context.Context) bool
+}
+
 // The bounds of a search answer, so one search cannot fill the context.
 const (
 	collectionDefaultHits = 5
@@ -156,7 +162,9 @@ const searchAllCollectionsParallel = 4
 // similarity second. Collections can use different embedding models, and
 // their raw scores are not comparable, so a score never moves a hit ahead of
 // a better-ranked hit of another collection. The best hit of every collection
-// comes before the second hit of any.
+// comes before the second hit of any. When one reranker scores all of them
+// (comparableScores), the score alone decides: by rank, a search over more
+// collections than its limit returns one passage of each, however far off.
 func searchAllCollections(ctx context.Context, c Collections, user string, visible func(string) bool, query string, limit int) (string, error) {
 	names, err := c.List(ctx, user)
 	if err != nil {
@@ -212,9 +220,13 @@ func searchAllCollections(ctx context.Context, c Collections, user string, visib
 	if len(searchable) > 0 && failed == len(searchable) {
 		return "", fmt.Errorf("the search failed: %w", lastErr)
 	}
+	byScore := false
+	if s, ok := c.(comparableScores); ok {
+		byScore = s.ScoresComparable(ctx)
+	}
 	slices.SortStableFunc(hits, func(x, y ranked) int {
 		switch {
-		case x.rank != y.rank:
+		case !byScore && x.rank != y.rank:
 			return x.rank - y.rank
 		case x.hit.Similarity > y.hit.Similarity:
 			return -1

@@ -19,9 +19,13 @@ import (
 type fakeCollections struct {
 	mine    map[string]map[string][]studio.CollectionHit
 	blocked map[string]bool
-	mu      sync.Mutex
-	asked   []string
+	// comparable: one model scores every collection.
+	comparable bool
+	mu         sync.Mutex
+	asked      []string
 }
+
+func (f *fakeCollections) ScoresComparable(context.Context) bool { return f.comparable }
 
 func (f *fakeCollections) Allowed(_ context.Context, user string) bool { return !f.blocked[user] }
 
@@ -160,6 +164,39 @@ var _ = Describe("collections", func() {
 			order = append(order, r.Content)
 		}
 		Expect(order).To(Equal([]string{"a1", "b1", "a2", "b2"}))
+	})
+
+	It("a search without a collection follows the score when one model scores them all", func() {
+		// By rank, a search over more collections than its limit would return one
+		// passage of each and drop the second good one.
+		fc := &fakeCollections{comparable: true, mine: map[string]map[string][]studio.CollectionHit{
+			alice: {
+				"a": {{Content: "a1", Similarity: 0.95}, {Content: "a2", Similarity: 0.90}},
+				"b": {{Content: "b1", Similarity: 0.30}, {Content: "b2", Similarity: 0.20}},
+			},
+		}}
+		svc, h := collectionChat(fc, func(workspace.Actor, string) []studiotest.ToolStep {
+			return []studiotest.ToolStep{
+				{Tool: "search_collection", Args: `{"query":"q"}`},
+				{Say: "done"},
+			}
+		})
+		id := create(svc, alice)
+		sent(svc, alice, id, "go")
+		idle(svc, alice, id)
+		found := h.ResultsFor("search_collection")
+		Expect(found).To(HaveLen(1))
+		var all struct {
+			Results []struct {
+				Content string `json:"content"`
+			} `json:"results"`
+		}
+		Expect(json.Unmarshal([]byte(found[0].Out), &all)).To(Succeed(), "answer %q", found[0].Out)
+		var order []string
+		for _, r := range all.Results {
+			order = append(order, r.Content)
+		}
+		Expect(order).To(Equal([]string{"a1", "a2", "b1", "b2"}))
 	})
 
 	It("a search without a collection still needs a query, and fails only when every collection fails", func() {
