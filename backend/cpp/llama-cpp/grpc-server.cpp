@@ -915,8 +915,8 @@ static void params_parse(server_context& /*ctx_server*/, const backend::ModelOpt
     // Set only when the model options carry parallel/n_parallel, so an
     // explicit 1 can be told apart from the default.
     std::optional<int> parallel_option;
-    // Initialize grpc_servers to empty (can be overridden by options)
-    std::string grpc_servers_option = "";
+    // Set only when the model options carry grpc_servers/rpc_servers.
+    std::optional<std::string> grpc_servers_option;
     // Paged serving (serving_policy.h, patches/0002-paged-serving.patch), on
     // by default. Held here and decided after the passthrough flags, because
     // it depends on kv_unified, context_shift and cont_batching, and it
@@ -1244,8 +1244,9 @@ static void params_parse(server_context& /*ctx_server*/, const backend::ModelOpt
                 prefill_budget = *n;
             }
         } else if (!strcmp(optname, "grpc_servers") || !strcmp(optname, "rpc_servers")) {
-            if (optval != NULL) {
-                grpc_servers_option = optval_str;
+            // The whole value: strtok's optval ends at the first port.
+            if (auto servers = llama_grpc::option_full_value(opt)) {
+                grpc_servers_option = std::move(servers);
             }
         } else if (!strcmp(optname, "fit_params") || !strcmp(optname, "fit")) {
             if (optval_str == "true" || optval_str == "1" || optval_str == "yes" || optval_str == "on" || optval_str == "enabled") {
@@ -2071,14 +2072,30 @@ static void params_parse(server_context& /*ctx_server*/, const backend::ModelOpt
         params.n_ctx = kv_pool_tokens;
     }
 
-    // Add RPC devices from option or environment variable (fallback)
-    if (!grpc_servers_option.empty()) {
-        add_rpc_devices(grpc_servers_option);
-    } else {
-        const char *llama_grpc_servers = std::getenv("LLAMACPP_GRPC_SERVERS");
-        if (llama_grpc_servers != NULL) {
-            add_rpc_devices(std::string(llama_grpc_servers));
+    // Add RPC devices from the option, or else the environment variable.
+    const std::string rpc_servers = llama_grpc::rpc_servers_for_model(grpc_servers_option, std::getenv("LLAMACPP_GRPC_SERVERS"));
+    if (!rpc_servers.empty()) {
+        add_rpc_devices(rpc_servers);
+    }
+
+    // Resolve the node's selection after collecting explicit device options.
+    // Leave RPC placement alone since its devices are outside the local pool.
+    const char * selection = std::getenv("LOCALAI_LLAMA_GPU_SELECTION");
+    if (selection && (!strcmp(selection, "integrated") || !strcmp(selection, "all")) &&
+        params.n_gpu_layers != 0 && request->maingpu().empty() && request->tensorsplit().empty() &&
+        grpc_servers_option.empty() && !std::getenv("LLAMACPP_GRPC_SERVERS")) {
+        if (!ggml_backend_reg_count()) {
+            ggml_backend_load_all();
         }
+        std::vector<llama_grpc::gpu_device> devices;
+        for (size_t i = 0; i < ggml_backend_dev_count(); ++i) {
+            auto * dev = ggml_backend_dev_get(i);
+            const auto type = ggml_backend_dev_type(dev);
+            if (type == GGML_BACKEND_DEVICE_TYPE_GPU || type == GGML_BACKEND_DEVICE_TYPE_IGPU) {
+                devices.push_back({ggml_backend_dev_name(dev), type == GGML_BACKEND_DEVICE_TYPE_IGPU});
+            }
+        }
+        llama_grpc::apply_hybrid_gpu_selection(extra_flags, selection, devices);
     }
 
     // Add kv_overrides
