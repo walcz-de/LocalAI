@@ -1,9 +1,9 @@
 # llama.cpp patches
 
-The llama-cpp backend builds the llama.cpp commit pinned in `Makefile`
-(`LLAMA_VERSION`). `prepare.sh` applies every `patches/*.patch` file to that
-checkout, in name order, before the build. A patch that does not apply stops
-the build, so a llama.cpp bump fails loudly on the bump pull request.
+The backend pins `LLAMA_VERSION` in `Makefile` to llama.cpp commit
+`467be7e230bcba3ba9464fd6b3e594b3c6ed1beb`. Before the build, `prepare.sh`
+applies all 60 patches through `0115-sophon.patch` in filename order.
+If a patch fails to apply, the build stops.
 
 This file is for the maintainer who bumps llama.cpp and has to keep the
 patches alive. Other files in `patches/` are not applied.
@@ -54,7 +54,7 @@ description. `patch` ignores all of it.
 | `0061-fit-auto.patch` | fit_stream, the host-memory part of the memory fit: sizes the MoE cache from the GPU memory the fit left free, and when the host weights do not fit in the available RAM, loads them from the mapped file (mmap, no repack, no pinned host buffer) with random access advice and expert-keyed read-ahead instead of running out of memory. Model option `fit_stream` (auto by default), `LLAMA_LOCALAI_FIT_STREAM`. Rules below. |
 | `0070-metal-moe-fewrow.patch` | Metal: below 32 tokens, the tokens routed to the same expert share one read of its Q8_0 weights in `MUL_MAT_ID` (speculative verify windows, several decoding sequences). New kernel and dispatch files plus small hooks; `LLAMA_LOCALAI_METAL_MOE_FEWROW=0`, or the model option `localai_metal_moe_fewrow:false`, runs the upstream code. Rules below. |
 | `0071-metal-fa-gqa-rows.patch` | Metal: single-token decode flash attention over a long KV reads and dequantizes each K/V element once for several query heads of a GQA group (Q8_0 K/V, or F16 with head size 64 and 8 or more heads per KV head). New kernel and dispatch files plus small hooks; `LLAMA_LOCALAI_METAL_FA_GQA=0`, or the model option `localai_metal_fa_gqa:false`, runs the upstream code. Rules below. |
-| `0080-moe-cache-disk-host.patch` | Backport of ggml-org/llama.cpp#33248 (open, draft), rebased on the pin: a RAM tier under the MoE expert cache. With `--moe-cache-host-mib N` (and `--moe-cache-mib`), the routed expert tensors are not loaded; the cache reads them from the GGUF files with `pread` into pinned host memory and uploads them to the device cache from there. Off (0) by default. Drop it when the pin contains #33248. See "MoE streaming backports" below. |
+| `0080-moe-cache-disk-host.patch` | Backport of ggml-org/llama.cpp#33248 (open). With `--moe-cache-host-mib N` and `--moe-cache-mib`, the cache reads host-placed routed expert weights of GPU layers from GGUF files on demand. A RAM tier serves device-cache misses. Device weights keep their placement. Off (0) by default. Drop it when the pin contains #33248. See "MoE streaming backports" below. |
 | `0081-mmap-readahead.patch` | Backport of ggml-org/llama.cpp#32515 (open), unmodified: on Linux the loader reads ahead each tensor it copies out of a lazily populated mapping, in 128 KiB `MADV_WILLNEED` steps. No switch. Drop it when the pin contains #32515. See "MoE streaming backports" below. |
 | `0082-moe-stream-prefill.patch` | MoE streaming engine, prompt path: with the host tier of the MoE cache (0080) on, ubatches above 32 tokens no longer fault the experts in from the lazy mapping on one thread. `src/localai-moe-stream.cpp` takes their uploads from the scheduler copy callback (two hooks), reads the ranges with a pool of threads (`pread`, or direct I/O when the page cache cannot hold the experts) into two pinned staging buffers and uploads from there. Same bytes, same result. `LLAMA_LOCALAI_MOE_STREAM=0`, or the model option `localai_moe_stream:false`, runs the upstream upload and turns off 0083. Rules below. |
 | `0083-moe-stream-fit-tiers.patch` | MoE streaming engine, fit: when fit_stream (0061) streams a MoE model with a GPU and a MoE cache, `common/localai-moe-stream-fit.cpp` turns on the host tier of the MoE cache instead of the plain mapping, sizes the host and device tiers from the measured memory, and raises the prompt ubatch to 4096. The decisions are in `moe_stream_policy.h`, unit tested here. Same switch as 0082. Rules below. |
@@ -72,6 +72,7 @@ description. `patch` ignores all of it.
 | `0095-dflash2-attn-mix-tap.patch` | DFlash2 drafter for Qwen4-35B-A3B: the target layers it reads are tapped at the gated attention pre-mix (`attn_mix.cur`), the tensor the drafter was trained on, instead of the plain mean of the hyper-connection streams. Same layers, same extraction path; about 15 lines in `src/models/qwen4exp.cpp`. Ideas of ggml-org/llama.cpp#33695 and #33879 (both open), without their other parts. On Thor, code drafts of 7 were accepted at a mean length of 5.0 instead of 3.5, and 92 instead of 65 tokens per second. On by default; `LLAMA_LOCALAI_DFLASH_TAP=mean` taps the stream mean as upstream (no model option). Drop it when the pin contains #33695 or #33879. Rules below. |
 | `0096-cuda-lightning-indexer-small-tile.patch` | **Changes output: greedy results can differ from upstream (keys rounded to half precision for batches of 2 to 7 tokens); seen on GB10 with MTP at 8K and 100K.** Backport of ggml-org/llama.cpp#33993 (open): for 2 to 7 tokens (a speculative verify window, several decoding sequences) the 4-head lightning indexer of the qwen4exp layers runs the tile kernel, which reads the keys once for several tokens. The prompt path does not change. On Thor, Qwen4-35B-A3B decoding 4 or 6 sequences at a 32K context was 2.6% to 4.8% faster, and 4 sequences at 100K 11% faster; with MTP, one stream, 0% to 1.6%. Runs by default on NVIDIA GB10 and Thor; `LLAMA_LOCALAI_LI_SMALL_TILE=0` or the model option `localai_li_small_tile:false` turns it off, `LLAMA_LOCALAI_LI_SMALL_TILE=1` or `localai_li_small_tile:true` turns it on for every GPU. On GB10, 6 sequences decoded 5% faster at 32K and 34% faster at 100K, 4 sequences 18% faster at 100K. Drop it when the pin contains #33993. Rules below. |
 | `0097-cuda-hc-norm-fusion.patch` | CUDA, prompts of 32 tokens or more, models with hyper-connection residual streams (qwen4exp): the RMS_NORM and MUL in front of each mix are not run. The matmul quantises its input straight from the raw stream and the DSV4_HC_PRE computes the norm again. Same arithmetic, bit-identical output. On GB10, Qwen4-35B-A3B read 4K, 16K and 100K token prompts 4% to 5% faster; on Thor, 4K and 16K prompts about 2% faster. Runs by default on NVIDIA GB10 and Thor; `LLAMA_LOCALAI_HC_NORM=0` or the model option `localai_hc_norm:false` turns it off, `LLAMA_LOCALAI_HC_NORM=1` or `localai_hc_norm:true` turns it on for every NVIDIA GPU. Rules below. |
+| `0100-prompt-cache-disk-async-read.patch` | Disk prompt cache with paged serving: the cache file is read on a reader thread, so the other slots decode while a prompt is restored. Same state, same output. On GB10 with 8 decoding streams, the longest gap between two tokens during a restore went from 0.69 s to 0.22 s at 16K tokens and from 3.5 s to 1.0 s at 128K (file not in the page cache); on Thor from 0.43 s to 0.18 s and from 1.8 s to 0.45 s. The restored request gets its first token later (up to 0.2 s on Thor, 1.2 s at 128K on GB10). A request alone reads on the server loop as before. On by default; `LLAMA_LOCALAI_DISK_ASYNC_READ=0` reads on the server loop again. Rules below. |
 | `0101-checkpoint-fork.patch` | RAM prompt cache, models that restore from context checkpoints (hybrid, recurrent, SWA): a request that leaves a cached conversation before its last checkpoint (another conversation with the same system prompt) saves or keeps that conversation instead of overwriting it. Switch: `LLAMA_LOCALAI_CKPT_FORK=0`. See "Rules for 0101" below. |
 | `0102-mtp-lookup.patch` | Automatic native MTP can propose exact copies from the prompt on one stream. Set `LLAMA_LOCALAI_MTP_LOOKUP=0` or `localai_mtp_lookup:false` to disable. See "Rules for 0102" below. |
 | `0106-mmq-group.patch` | CUDA MoE prompt processing. MMQ uses a narrower tile for the last 24 or fewer rows of an expert. Automatic on SM80 or integrated NVIDIA GPUs with compute capability 11.0 or later for the shapes below. Set `LLAMA_LOCALAI_MMQ_GROUP=0` or `localai_mmq_group:false` to disable. Set `LLAMA_LOCALAI_MMQ_GROUP=1` or `localai_mmq_group:true` to try other NVIDIA GPUs and shapes. |
@@ -82,6 +83,10 @@ description. `patch` ignores all of it.
 | `0111-auto-mtp-fit.patch` | When LocalAI detects an embedded MTP head at load time, prefer the placement from 0110 if it fits. Explicit drafting settings take priority. |
 | `0112-short-mtp.patch` | Pause automatic MTP for eight short greedy requests on the SM120 configuration below. Explicit drafting and fast sampling settings take priority. |
 | `0113-hip-ssm-conv-prefill.patch` | HIP prefill convolution on AMD gfx1151. The switch is shared with 0109. Set `LLAMA_LOCALAI_SSM_CONV_PREFILL=0` or `localai_ssm_conv_prefill:false` to disable it. |
+| `0114-direct-pack.patch` | On one NVIDIA GB10, RTX 5090 or RTX PRO 6000 Blackwell, pack routed SwiGLU activations for a Q5_K down projection. Set `LLAMA_LOCALAI_DIRECT_PACK=0` or `localai_direct_pack:false` to disable it. |
+| `0115-sophon.patch` | Load the DuplexJev audio projector, checkpoint audio and reasoning prefixes, and stream Sophon-TTS-Flash voices. |
+| `0116-cuda-hc-post-norm-fusion.patch` | CUDA, prompts of 32 tokens or more, qwen4exp: the gated residual update that ends a block, the norm of the next mix and its q8_1 quantisation run in one kernel. Same arithmetic, bit-identical output. Follows the policy of 0097 (`localai_hc_norm`); `LLAMA_LOCALAI_HC_POST=0` goes back to the kernels of 0097. Rules below. |
+| `0117-cuda-hc-gate-fusion.patch` | CUDA, prompts of 32 tokens or more, qwen4exp: the gate matmul of a hyper-connection mix is computed inside the `DSV4_HC_PRE` kernel with dp4a, so the gate never reaches memory. Same arithmetic, bit-identical output. Follows the policy of 0097 (`localai_hc_norm`); `LLAMA_LOCALAI_HC_GATE=0` runs the matmul. On GB10, Qwen4-35B-A3B read 4K and 16K prompts 8% to 9% faster with 0116 and 0117 together. Rules below. |
 
 ## Runtime switches
 
@@ -98,13 +103,14 @@ switches table of `docs/content/models/engine-settings.md`.
 
 An option is a bool: `true` writes `1` and `false` writes `0`. Most switches
 are on when unset, so `false` is the only useful value. 0010, 0012, 0016,
-0024, 0025, 0026, 0096 and 0097 are automatic when unset. For these
+0024, 0025, 0026, 0096, 0097, 0116 and 0117 are automatic when unset. For these
 switches, `true` requests the kernel and `false` disables it.
 0106 automatically selects eligible shapes on SM80 and integrated SM110 or newer GPUs.
 0107 automatically includes SM80 and integrated SM87 and SM110 GPUs. Set
 `false` to use the autoregressive kernel on all NVIDIA GPUs.
 0109 is on for eligible shapes on SM80, SM120, SM121 and integrated SM110 GPUs.
 0113 uses the same switch on AMD gfx1151 with a different shape check.
+0114 is on for eligible NVFP4 and Q5_K projections on one NVIDIA GB10, RTX 5090 or RTX PRO 6000 Blackwell.
 0014 also reads `2` from the environment, which the option never writes.
 
 After a load the backend reports what each switch does on the model's
@@ -449,29 +455,29 @@ separate small fix-up patch after them.
 
 | Patch | Pull request | Head commit | Files (lines added / removed) |
 |---|---|---|---|
-| 0080 | #33248 `llama_moe_cache: add disk-backed host cache` | `f2c2b94e6e` | `src/llama-moe-cache.cpp` 299/17, `src/llama-mmap.cpp` 128/0, `src/llama-model.cpp` 44/0, `src/llama-model.h` 11/0, `common/arg.cpp` 13/0, `src/llama-model-loader.{h,cpp}` 7/6, small lines in `common/common.{h,cpp}`, `common/speculative.cpp`, `include/llama.h`, `docs/moe-cache.md`; tests `test-arg-parser.cpp`, `test-llama-archs.cpp`, `test-llama-mmap.cpp` 93/7 |
+| 0080 | #33248 `llama_moe_cache: add disk-backed host cache` | `d16dbacf3c` | `src/llama-moe-cache.cpp` 405/26, `src/llama-mmap.{h,cpp}` 129/0, `src/llama-model.{h,cpp}` 55/2, `src/llama-model-loader.{h,cpp}` 28/8, `common/arg.cpp` 13/0, `common/common.{h,cpp}` 2/0, `common/speculative.cpp` 2/1, `include/llama.h` 2/0, `docs/moe-cache.md` 6/1, tests `test-arg-parser.cpp`, `test-llama-archs.cpp`, `test-llama-mmap.cpp` 117/12 |
 | 0081 | #32515 `llama : read ahead offloaded tensors when the mapping is not populated` | `540ab0953d` | `src/llama-mmap.cpp` 12/4, `src/llama-model-loader.cpp` 6/0 |
 
-0080 is rebased, not byte-identical to the pull request: the pin added a
-`pos_invariant` argument to `get_model` in `tests/test-llama-archs.cpp`, so
-the new argument of the pull request now follows it.
-
-The pin also looks up and fills the MoE cache within the graph for ubatches of
-up to 8 tokens (`in_graph`, `LLAMA_MOE_CACHE_IN_GRAPH`). That path reads the
-experts from host memory, so 0080 keeps it off for a group with a host cache
-(`file_backed`, `--moe-cache-host-mib`): those experts are read from the GGUF
-files and the host tier keeps its own lookup, as before the bump.
+0080 carries the upstream diff unchanged. It already passes `pos_invariant`
+to `get_model` in `tests/test-llama-archs.cpp`.
 
 What 0080 does when `moe_cache_host_size` is above 0:
 
-- Every routed expert tensor of a layer that the MoE cache serves becomes a
-  forced-lazy tensor: it is never read at load. The model keeps the GGUF
-  files open and records each expert tensor's file, offset and stride
-  (`llama_model::moe_cache_source`).
-- On a device-cache miss, inside the scheduler copy callback, a second
-  ClassLRU plans the host tier, a pool of 6 threads reads the missing experts
-  with `pread`, and the host slots are uploaded to the device slots. The
-  callback waits for the reads.
+- The loader resolves placement first. On GPU and integrated GPU layers,
+  `TENSOR_READ_LAZY_CPU` makes routed expert weights file-backed only when
+  they land in a host or CPU buffer. Both the fit pass and real load record
+  the lazy tensors. The model keeps their GGUF files, offsets and strides
+  (`llama_model::moe_cache_source`). With no such sources the host tier is off.
+- 0086 keeps the explicit buffer override check and fit accounting for
+  per-layer embeddings on the separate `TENSOR_READ_LAZY` path.
+- On a device-cache miss a second LRU checks the host tier. For a host miss
+  the upstream direct I/O reader can fill the host slot and upload the same
+  bytes to the device. Otherwise six workers read the missing ranges with
+  `pread` before upload. A step that exceeds the host slots uses the original
+  weights.
+- In-graph lookup for up to eight tokens still requires each expert to be
+  in the device's host buffer (`supports_in_graph`). File-backed experts in
+  the lazy CPU buffer use the scheduler copy callback.
 - Only ubatches of 32 tokens or fewer use the slot path. Larger ubatches
   (prompt processing) upload uncached experts from the lazy mapping.
 - The MoE cache needs a GPU backend; CPU-only builds compile the code and
@@ -530,12 +536,13 @@ the host tier and the streaming engine, so three rules hold:
   on); every other upload goes to the upstream reader as before.
 - `moe_cache_pins::pin` returns 0 when the host tier is on (0082): pinning
   would load every expert of the lazy mapping, which the tier avoids.
-- 0080 no longer adds `no_host()`: upstream has it. It keeps its own
+- 0080 moves the existing `no_host()` definition and adds
   `moe_cache_host_size()` and `moe_cache_source()`.
 
 The direct I/O rule of the upstream reader (more than 1.2 times the available
 memory) and the page-cache rule of 0087 are separate: the first applies to
 uploads the upstream reader takes, the second to the reads of the engine.
+On macOS enable uncached reads explicitly with `LLAMA_MOE_CACHE_DIRECT_IO=1`.
 
 ## Rules for 0082 and 0083 (MoE streaming engine)
 
@@ -4493,8 +4500,8 @@ Open, if someone asks again:
   `n_batch` steps. A model that sets `prefill_budget` keeps its value in both
   modes. `prefill_long` (1024) matters only while a budget is on.
 - `grpc-server.cpp` checks `LOCALAI_HAS_SERVING_POLICY` (a `prepare.sh` probe
-  for `paged_serving` in `common.h`). Forks that drop `patches/` (bonsai,
-  turboquant, olala) still build and run without paged serving. They warn
+  for `paged_serving` in `common.h`). Forks that drop `patches/` (such as bonsai)
+  still build and run without paged serving. They warn
   only when a model sets `paged_kv:true` or `prefill_budget`.
 
 ## Disk prompt cache (0006, 0007)
@@ -4524,6 +4531,97 @@ a plain `llama-server` built from the patched tree behaves as upstream with
 | D6 | `opts.ttl_s`, `opts.ns_quota` | Files unused for longer than the ttl are deleted on the next scan and never matched. A namespace over its quota loses its own oldest files first. |
 | D7 | `should_read`, `observe_prefill` | A file is read only if reading it beats computing the tokens it adds (`LOCALAI_PROMPT_CACHE_READ_MBPS` from LocalAI's probe, the prompt speed measured on this model and kept in `.speed` across restarts). Unknown speeds do not block. |
 | D8 | `flush_prompt_cache(int64_t deadline_us)`, `flushed` | The save on stop is bounded (3 s in `destroy()`), once per loaded model. `Free()` in `grpc-server.cpp` stops the server loop, saves within 3 s (`drain`, then the RAM entries newest first; a write past the deadline is abandoned) and answers Unimplemented so LocalAI still stops the process. |
+| D9 | `start_read`, `reader_loop`, `paged_disk_read` (0100) | See "Rules for 0100" below. |
+
+## Rules for 0100 (disk prompt restores off the server loop)
+
+A restore from the disk tier read the whole cache file inside
+`paged_admit`, so no slot decoded until the read ended. The files are large:
+about 27 MiB per 1000 tokens for Qwen4-35B-A3B, 3.4 GiB at 128K.
+
+- The lookup (`find`, `refresh`, the read-or-recompute gate) stays on the
+  server thread. Only the file read moves to one reader thread. It copies what
+  it needs from the entry and takes no lock while it reads; `touch`, the
+  statistics and the removal of a bad file run afterwards under the locks.
+- The slot waits as for free cells: it holds no cells and it keeps its place
+  in the admission order, so a younger request does not pass it. The restore
+  into the context (`llama_state_seq_set_data_ext`) stays on the server loop.
+- A request that goes away drops its read; a queued read is skipped.
+- The thread reads only when another slot is generating at the moment the
+  request is admitted. A restored request that is alone gets its first token
+  sooner from the blocking read: the thread read took 0.1 to 0.2 s longer on
+  GB10 for nothing, and nobody gained from it.
+- Only paged serving. Without it the launch path reads on the server loop, as
+  before.
+- `LLAMA_LOCALAI_DISK_ASYNC_READ=0` turns it off. There is no model option.
+
+Measured with Qwen4-35B-A3B Q4, 8 decoding streams, the cache file on the
+local disk, one restore per run, 3 runs, medians in milliseconds. "Gap" is the
+longest time between two tokens of a stream during the restore (median
+stream). "Cold" drops the file from the page cache first.
+
+GB10, `grpc-server` with the default paged serving, cold:
+
+| Prompt tokens | Gap, off | Gap, on | First token of the restored request, off | on |
+|---|---|---|---|---|
+| 16384 | 687 | 220 | 728 | 917 |
+| 131072 | 3545 | 1012 | 3686 | 4853 |
+
+The GB10 runs above read on the thread also when the request was alone; the
+alone case is in the Thor table below. With 8 streams the code path is the
+same as measured.
+
+Thor, `grpc-server` with the default paged serving, cold, 3 runs, medians
+[range], with the gate (a run of the rebased series on the pin of 2026-12-15
+gave the same, within 10%): "off" is `LLAMA_LOCALAI_DISK_ASYNC_READ=0`.
+
+| Prompt tokens | Streams | Gap, off | Gap, on | First token, off | First token, on | Read, off | Read, on |
+|---|---|---|---|---|---|---|---|
+| 16384 | 0 | - | - | 421 [417-443] | 405 [398-407] | 292 | 281 |
+| 16384 | 8 | 398 [394-398] | 169 [168-171] | 449 [434-453] | 504 [483-538] | 271 | 270 |
+| 131072 | 0 | - | - | 1963 [1933-2003] | 1945 [1944-1948] | 1491 | 1475 |
+| 131072 | 8 | 1858 [1837-1872] | 448 [440-454] | 1953 [1950-1976] | 2138 [2064-2139] | 1426 | 1534 |
+
+Alone, "on" took the blocking path (the log shows `read:`, not `reader_loop:`),
+so the first token is the same as with the switch off. With 8 streams the read
+on the thread was 0.1 s slower at 128K on Thor and 1.1 s slower on GB10, where
+the streams and the read compete for the same memory; that is the whole extra
+first-token time and it cannot be removed without stalling the streams again.
+Ways to shorten it, not measured: several threads reading chunks of the file,
+and a buffer that is not zero-filled before the read.
+
+Thor, `llama-server` with the same paged serving settings. "Before" is the
+build without the patch. The median gap without a restore was 55 ms, and the
+admission of a small new request alone made a gap of about 210 ms.
+
+| Prompt tokens | State MiB | Read on the loop, cold / warm | Gap before, cold / warm | Gap after, cold / warm | First token before, cold / warm | After, cold / warm |
+|---|---|---|---|---|---|---|
+| 4096 | 289 | 162 / 53 | 279 / 177 | 133 / 133 | 317 / 192 | 310 / 238 |
+| 16384 | 590 | 289 / 87 | 428 / 233 | 180 / 180 | 467 / 265 | 504 / 339 |
+| 65536 | 1793 | 752 / 217 | 1011 / 469 | 297 / 292 | 1078 / 563 | 1178 / 657 |
+| 131072 | 3396 | 1353 / 377 | 1793 / 774 | 449 / 450 | 1890 / 899 | 2084 / 1091 |
+
+The price: the restored request gets its first token later, because its read
+now shares the machine with 8 decoding streams: up to 0.2 s later on Thor, and
+on GB10 0.2 s at 16K and 1.2 s at 128K. The other streams get tokens in that
+time. What is left of the gap includes the copy of the state to the GPU, which
+stays on the server loop (16 ms at 4K and 0.23 to 0.27 s at 128K on Thor).
+
+Outputs of a restored request were the same with the switch on and off: greedy
+on GB10 and Thor at 16K and 128K through `grpc-server`; greedy and temperature
+0.8 (fixed seed) on Thor at all four sizes, also against the build without the
+patch, and for two restores in flight at once. A file that fails in the reader
+thread (a checkpoint size that does not fit, found only when the file is read)
+and truncated files were removed and the prompt was computed again. A client that left during a 128K read did
+not disturb the server.
+
+With 0101 (`LLAMA_LOCALAI_CKPT_FORK`) on the same build, on Thor with one
+stream generating: a fork of a conversation on the disk was restored on the
+thread and the next turn of the first conversation then computed 100 tokens
+(2148 with the fork rule off); counts, disk loads and outputs were the same
+with the thread and with the blocking read, with the fork rule on and off.
+
+Not measured: discrete GPUs, Metal.
 
 ## Rules for 0093 (n-gram drafting by default, with a self-off rule)
 
@@ -5247,3 +5345,352 @@ and 7.72% at microbatch 2,048. The 128-token prompt showed no consistent
 HTTP gain. Median decode changes ranged from -0.67% to +0.45%. One run
 at microbatch 512 slowed by 36% during decode with a 512-token prompt.
 The other five pairs did not reproduce that loss.
+
+## Rules for 0114 (direct activation packing on GB10 and selected discrete SM120 GPUs)
+
+The NVFP4 gate and up projections already share a CUDA kernel. On a
+matching graph, this kernel now packs its SwiGLU result in Q8_1 format
+for the Q5_K down projection. The down projection reuses the same expert
+order. Weights, the gate and up matrix products, and the down matrix
+product retain their original formats and reductions.
+
+- Require one visible physical and logical CUDA device with native FP4
+  support. Use integrated SM121 (GB10) or discrete SM120 with 170 or
+  188 streaming multiprocessors (RTX 5090 or RTX PRO 6000 Blackwell
+  Server Edition). For SM120, leave
+  `GGML_CUDA_ENABLE_UNIFIED_MEMORY` unset. Setting it to any value
+  excludes this path. The patch report indicates device eligibility.
+  Actual dispatch also requires all the checks below.
+- Require eight of 256 experts, a width of 2,048 and an expert width of
+  512. The microbatch must contain exactly 2,044 or 2,048 tokens. The
+  smaller size occurs when the server holds back a four-token tail.
+- Match the same input and expert IDs on both projections. Only the down
+  projection may consume the SwiGLU output. Require F32 activations,
+  compatible contiguous weights, native FP4 activation quantization on
+  gate and up, and a 64-column tile on both operations.
+- Keep the graph's F32 SwiGLU buffer for packed data. Check capacity,
+  alignment, overlapping inputs and shared memory before dispatch.
+  Do not zero skipped experts until the input has been consumed. The
+  down output may reuse that input. Set every skipped output row to zero.
+- Set `LLAMA_LOCALAI_DIRECT_PACK=0` or `localai_direct_pack:false` to
+  restore separate packing and routing. Enabling the switch does not
+  override the device, graph or memory checks. Forcing 0106 keeps its
+  original dispatch.
+- On a pin update, check the Q8_1 DS4 layout, tile geometry, skipped
+  IDs, scale handling and graph lifetimes. Apply the test diff below
+  after the main series. Build the test for the target device. Compare
+  the default with the disabled path. Confirm activation in a CUDA
+  trace. A passing test on a device with no dispatch tests fallback only.
+
+```sh
+patch -d llama.cpp -p1 --fuzz=0 < patches/tests/0114-direct-pack-tests.diff
+cmake --build llama.cpp/build --target test-backend-ops
+llama.cpp/build/bin/test-backend-ops test -b CUDA0 -o LOCALAI_DIRECT_PACK
+LLAMA_LOCALAI_DIRECT_PACK=0 llama.cpp/build/bin/test-backend-ops test -b CUDA0 -o LOCALAI_DIRECT_PACK
+```
+
+### GB10 measurements for 0114
+
+We compared the default with `LLAMA_LOCALAI_DIRECT_PACK=0` in the same
+llama-server binary on GB10, with CUDA 13.0 and llama.cpp `d6affb538`.
+We used [WhiskyAKM's Qwen4 35B A3B GGUF](https://huggingface.co/WhiskyAKM/Qwen4-35B-A3B-NVFP4-GGUF/blob/7bf7807b760670652d8f68e5255837e0e063e46a/qwen4-35b-a3b-iq4_nl-nvfp4.gguf)
+with NVFP4 gate and up weights and Q5_K down weights. The server used
+a 32,768-token context, F16 KV, flash attention, batch and microbatch
+2,048, and CPU placement for the per-layer token embedding. Fit and
+repacking were off.
+
+For each length we ran four pairs of server launches, reversing the
+order between pairs. Each launch served a warmup and three measured
+greedy requests with 128 output tokens and no prompt reuse. Rates and
+times are medians. Changes are medians of the 12 paired ratios.
+
+| Prompt tokens | Prefill tokens/s off → default | Prefill change | First token ms off → default | Decode change | End-to-end output rate change |
+| ---: | ---: | ---: | ---: | ---: | ---: |
+| 4,096 | 2,728 → 2,776 | +1.82% | 1,568 → 1,539 | −0.58% | +0.38% |
+| 16,384 | 2,784 → 2,840 | +1.94% | 6,103 → 5,979 | −0.14% | +1.38% |
+
+All 24 requests improved prefill. All 32 single-stream responses matched
+including warmups. In separate checks at these lengths all 256 greedy
+and 256 sampled token IDs matched (temperature 0.65, seed 1). The eight
+operator cases matched the original graph exactly for both lengths of
+microbatch, including mixed or entirely masked experts and zero inputs.
+A separate CUDA trace at 16,384 tokens recorded 312 direct launches.
+The number of routing launches fell from 624 to 312.
+
+With 512 output tokens after a 4,096-token prompt, all four measured
+pairs improved prefill (+2.09%). Decode fell by 0.34% and the output
+rate over the entire request changed by +0.06%. This optimization
+targets time to first token. It does not accelerate token generation.
+
+For 512-token inputs and 128 output tokens, six paired bursts across
+two pairs of launches gave a 1.79% drop in aggregate throughput at
+four streams and a 0.94% gain at eight. At four streams, first-token
+latency rose by 2.09% and the direction of the throughput change
+reversed between launch pairs. Separate traces of these short workloads
+showed no direct packing. With the same prompts assigned to the same slots on
+fresh servers, all 1,536 greedy and 1,536 sampled token IDs matched.
+Independent bursts could return different text, even with 0114 off.
+
+### RTX 5090 measurements for 0114
+
+We compared the previous selector with the new default on an RTX 5090
+using CUDA 13.2 and llama.cpp `467be7e230`. We used the same GGUF,
+32K context, batch sizes and sampling settings as in the GB10 test.
+We set load mode to `none` and lazy mode to `off`. We excluded server
+launches with disk reads during timed requests or process swap.
+
+All 24 single-stream prefill measurements improved across four launch
+pairs. All 32 response hashes matched, including warmups. Each change
+below is the median of 12 paired ratios with 128 output tokens.
+
+| Prompt tokens | Prefill change | First token latency change | Decode change | End-to-end output rate change |
+| ---: | ---: | ---: | ---: | ---: |
+| 4,096 | +1.79% | −2.04% | +0.36% | +0.92% |
+| 16,384 | +1.68% | −1.60% | +0.43% | +1.19% |
+
+A separate run on llama.cpp `d6affb538` improved prefill by 1.65%
+at 4,096 tokens and 1.32% at 16,384. Decode changed by −0.24% and
++0.12%, respectively.
+
+On the newer pin, a 16,384-token CUDA trace showed 312 direct launches.
+Routing launches fell from 624 to 312. There were no direct launches
+during decode. All eight operator cases passed in both switch modes.
+With 512 output tokens after a 4,096-token prompt, the median paired
+prefill change was +2.04%, decode −0.16% and end-to-end rate +0.51%
+across four measured pairs.
+
+For 512-token inputs and 128 output tokens, six paired bursts gave
++0.17% aggregate throughput at four streams and −1.01% at eight.
+With fixed request order and matching slots across one, four and
+eight streams, all 3,584 greedy and 3,584 sampled token IDs matched.
+Independent bursts could return different text.
+
+Separate CUDA traces showed no direct packing for these short bursts
+at either concurrency. With the four-token checkpoint tail, the largest
+steady microbatch had 2,032 tokens at four streams and 1,968 at eight.
+Both sizes fall below the 2,044-token minimum. We repeated the
+eight-stream test with one binary, comparing the default with
+`LLAMA_LOCALAI_DIRECT_PACK=0`. We randomized the order across six
+launch pairs, with each mode first three times. After seven warmups
+per launch, the 36 paired bursts showed median changes of +0.06% in
+aggregate throughput, +0.01% in decode and −0.15% in first-token
+latency. The earlier drop did not repeat.
+
+### RTX 5090 Q5_K down projection
+
+On discrete SM120 with 170 streaming multiprocessors only, one thread
+block handles both Q5_K blocks in a row of 512 weights. The kernel
+reuses the 64-column routing map. It uses 32-column arithmetic for tiles
+with at most 32 active columns. Both variants require 128 rows, 256
+threads and enough shared memory. Other configurations use the existing
+down projection. The same 0114 switch disables both optimizations.
+
+We compared this kernel with direct packing in LocalAI `eddf425eef` on
+the same RTX 5090 and mixed GGUF as above. Four launch pairs ran three
+measured requests per length after warmup. We replaced one pair because
+the control read from disk on both attempts. At 4K and 16K, median paired
+prefill improved by 0.75% and 1.39%. First-token latency fell by 0.51%
+and 1.44%. Decode changed by +0.09% and +0.27%. All 32 single-stream
+response hashes matched including warmups. Separate traces showed that
+the 312 down projection launches at 16K took 91.1 ms before and 77.0 ms
+after the change.
+
+With 512-token inputs, aggregate throughput changed by +1.12% at four
+streams and +1.32% at eight over six paired bursts each. These short
+controls do not establish a kernel benefit. Across one, four and eight
+streams, all 3,584 ordered greedy and 3,584 ordered sampled token IDs
+matched. Independent concurrent requests could produce different text.
+
+### RTX PRO 6000 Blackwell Server Edition measurements for 0114
+
+We tested a discrete SM120 GPU with 188 streaming multiprocessors using
+CUDA 13.2, llama.cpp `467be7e230` and the RTX 5090 settings above.
+We compared the selector from LocalAI `eddf425eef` with a build that
+also accepts 188 SMs. Both used the same Q5_K down kernel.
+
+Four launch pairs gave 12 paired measurements per prompt length.
+Prefill improved in 7 of 12 pairs at 4,096 tokens and all 12 at
+16,384 tokens. The table gives median paired changes for 128 output
+tokens. All 32 single-stream response hashes matched, including warmups.
+
+| Prompt tokens | Prefill change | First token latency change | Decode change | End-to-end output rate change |
+| ---: | ---: | ---: | ---: | ---: |
+| 4,096 | +0.85% | −1.02% | +0.09% | +0.60% |
+| 16,384 | +1.94% | −1.02% | −0.12% | +0.56% |
+
+With 512 output tokens after a 4,096-token prompt, four measured
+pairs gave +1.26% prefill, −0.17% decode and −0.10% end-to-end rate.
+All six response hashes matched, including warmups.
+
+All eight operator cases passed in both switch modes. Separate CUDA
+profiles confirmed 78 direct launches per 4,096-token prompt and 312
+per 16,384-token prompt. Neither build launched the direct kernel in
+the four- or eight-stream profiles with 512-token inputs. Across six
+paired bursts per stream count, aggregate output changed by −0.22%
+at four streams and +0.16% at eight. First-token latency changed by
++1.87% and −0.45%, respectively.
+
+With matching slots and fixed input order across one, four and eight
+streams, all 3,584 greedy and 3,584 sampled token IDs matched. With
+independent requests, 13 of 32 texts matched at four streams and 10
+of 64 at eight, including the standard warmup.
+
+The guest reported PID 1 once per CUDA process. We verified this with
+one and two test processes. The monitor required an idle GPU before
+each launch and checked that a single GPU process row corresponded
+to an open GPU device in the workload's process tree. Timed requests
+recorded no server disk reads or swap.
+
+## Rules for 0115 (Sophon Realtime v2)
+
+This patch adapts the [Sophon runtime changes](https://huggingface.co/adventists-ai/Sophon-Realtime-v2-29B-GGUF/blob/1e638bc95868c1a267dda6e6da1fc9edfb650420/patches/llama.cpp-sophon.patch)
+for preconverted GGUF files. Keep the Apache 2.0 license in
+`patches/0115-LICENSE` with the patch. The backend uses the existing
+`prepare.sh` patch loop. The patched mtmd header defines
+`MTMD_LOCALAI_SOPHON` so unpatched forks can omit the extension.
+
+- DuplexJev uses a Qwen3-ASR encoder with a stacked projector. Require both
+  RMSNorm tensors on that path. Ordinary Qwen3-ASR still requires both biases.
+- Only DuplexJev completion tasks add checkpoints around audio and before
+  the reasoning tail. Preserve the score boundary and paged prefill limits.
+- Sophon-TTS-Flash r15 identifies itself as `Talker`. Check for the
+  `chelsie` and `brand_en` codec tokens before enabling named voices.
+  Each request owns its voice. Stream the first eight frames, then ten
+  at a time. Flush any remainder when generation ends. Other Qwen3-TTS
+  requests keep the full decoder window.
+
+After `prepare.sh`, run this check from the backend directory.
+
+```sh
+c++ -std=c++17 -Illama.cpp/include -Illama.cpp/ggml/include \
+    -Illama.cpp/tools/mtmd tests/sophon.cpp -o llama.cpp/sophon-test
+llama.cpp/sophon-test
+```
+
+## Rules for 0116 and 0117 (the rest of the hyper-connection chain)
+
+0097 left three passes over the residual streams of a qwen4exp prompt. Per
+ubatch of 2048 tokens a stream is 67 MB, and each pass runs at about 240 GB/s
+on GB10, close to what the memory gives, so only fewer bytes help.
+
+- Before: `DSV4_HC_POST` writes the new stream; the 0097 kernel reads it for
+  the row scale and writes q8_1; the gate matmul writes the gate G (4 streams
+  of `n_embd` floats per token); `DSV4_HC_PRE` reads G, the stream and `w`.
+- 0116 runs the `DSV4_HC_POST` arithmetic (`p = scale_out * sigmoid(scale_in *
+  raw)`, `x = bv * p; x += rv`) in the quantise kernel of 0097, so the stream is
+  not read again. The kernel writes the stream, the row scales and the q8_1
+  blocks into buffers of the CUDA context. The `RMS_NORM` and `MUL` nodes after
+  the post are skipped as in 0097.
+- 0117 quantises the input of the gate matmul, skips the matmul, and the
+  `DSV4_HC_PRE` kernel computes G with dp4a. A block of 256 threads takes 32
+  values of the row and 32 tokens of the four streams. Each output is the sum
+  over the 8 blocks of 32, in ascending order, of `float(int dot) * dA * dB`,
+  as in the MMQ kernel; integer dot products are exact, so G has the same bits.
+  It needs a Q8_0 weight of 256 columns, four streams, a gate that nothing else
+  reads, a matmul that would take the MMQ path, and no weight scale. Otherwise
+  the matmul runs.
+
+Both follow the policy of 0097: on for GB10 and Thor unless
+`LLAMA_LOCALAI_HC_NORM=0` or `localai_hc_norm:false`. `LLAMA_LOCALAI_HC_POST=0`
+and `LLAMA_LOCALAI_HC_GATE=0` turn each one off for A/B tests. They have no
+model option (the test of `patches.go` lists them as not switches). Decode is
+not changed. The kernels repeat the arithmetic of `quantize_mmq_q8_1`, of the
+MMQ Q8_0 dot product and of `dsv4_hc_pre`; when a pin bump changes one of
+them, change the copy too, or `HC_POST_NORM_EXACT` and `HC_NORM_MIX_EXACT`
+fail.
+
+### Profile before the change (GB10, 16K prompt, 6.0 s)
+
+Kernel time per prompt from `nsys`, `llama-bench -ub 2048`, master with 0097,
+0109 and 0114. Kernel sum 5.95 s, wall 6.04 s.
+
+| Group | ms | Share |
+|---|---|---|
+| Q5_K and Q6_K matmuls (experts and dense) | 2418 | 40.7% |
+| Q8_0 matmuls (mix down and up, shared expert) | 475 | 8.0% |
+| `DSV4_HC_PRE` | 398 | 6.7% |
+| `DSV4_HC_POST` | 395 | 6.6% |
+| attention | 385 | 6.5% |
+| elementwise | 360 | 6.1% |
+| q8_1 quantisation | 305 | 5.1% |
+| GDN recurrence | 267 | 4.5% |
+| MoE reduction and routing | 237 | 4.0% |
+| norm and quantise of 0097 | 232 | 3.9% |
+| `RMS_NORM` | 171 | 2.9% |
+| SSM convolution | 144 | 2.4% |
+| other matmul, copies | 160 | 2.6% |
+
+The 4K prompt has the same shares (hc chain 6.9% + 6.9% + 4.0%). Host gaps
+are 1.5% (16K) and 1.7% (4K). The hc passes and the mix matmuls are 25% of the
+prompt.
+
+### Measurements on GB10 (0116 and 0117 on, against both off)
+
+`llama-bench -ub 2048`, 3 repeats per round, 3 rounds, arms alternated, tokens
+per second, median of the 3 rounds (range of the round medians):
+
+| Test | Off | On | Change |
+|---|---|---|---|
+| pp1024 | 2681 | 2684 | +0.1% (see below) |
+| pp4096 | 2765 | 3016 | +9.1% |
+| pp16384 | 2695 | 2924 | +8.5% |
+| tg128 | 66.27 | 66.39 | +0.2%, noise |
+| 8 streams of 4.6K tokens, `-np 8` | 2339 | 2479 | +6.0% |
+| 1 stream of 3.9K tokens | 2344 | 2508 | +7.0% |
+
+The numbers are from the final code (run after the review fixes). Neither patch
+fuses while a CUDA graph is being captured, and `llama-bench` repeats pp1024
+with the same graph, so pp1024 runs unfused there. An earlier run of the code
+that still fused during capture gave +4.5% at pp1024 (2697 to 2820), +7.7% at
+pp4096 and +8.2% at pp16384. A server rarely repeats a prompt graph.
+
+0116 alone (first A/B, same method): +1.9% at 18K tokens in the server, +2.6% at
+pp4096 and +2.2% to +2.5% at pp16384, nothing at pp1024 (within noise). 0117
+brings the rest.
+
+### Exactness
+
+- `HC_POST_NORM_EXACT` (32, 257, 2048 tokens), `HC_NORM_MIX_EXACT` (32, 257,
+  2048), `HC_POST_NORM`, `HC_NORM_MIX` and `DSV4_HC_POST` pass with each switch
+  on and off, on GB10 and Thor. The `EXACT` cases build a fused and an unfused
+  copy in one graph and fail on any value that differs.
+- Server, greedy, 5 prompts of 982, 2632, 4635, 10613 and 18457 tokens: text,
+  token counts and the top 3 log probabilities are equal with the switches on
+  and off.
+- `llama-perplexity --kl-divergence`, 4 chunks of 2048 tokens: the logit files
+  of two runs with the switches off and one with them on are byte-identical.
+
+The cases are in `patches/tests/0116-cuda-hc-post-norm-fusion-tests.diff`.
+
+```sh
+patch -d llama.cpp -p1 --fuzz=0 < patches/tests/0097-cuda-hc-norm-fusion-tests.diff
+patch -d llama.cpp -p1 --fuzz=0 < patches/tests/0116-cuda-hc-post-norm-fusion-tests.diff
+cd llama.cpp && cmake -B build -DGGML_CUDA=ON && cmake --build build --target test-backend-ops
+LLAMA_LOCALAI_HC_NORM=1 LLAMA_LOCALAI_HC_POST=1 LLAMA_LOCALAI_HC_GATE=1 build/bin/test-backend-ops test -o HC_POST_NORM_EXACT
+```
+
+`LLAMA_LOCALAI_HC_NORM=1` is needed on a card other than GB10 and Thor: without it the
+tests run the unfused path and pass for the wrong reason. Run each case once with the
+three variables at `1` and once at `0`.
+
+### Left over
+
+After this, `DSV4_HC_PRE` reads the stream once, and the post kernel reads and
+writes it once. The Q8_0 down-inject matmul (106 ms) still reads the
+normalised input as q8_1. The gate kernel is not tuned past a first tile
+(32 values by 32 tokens); a larger tile is untried.
+
+### Safety rules
+
+- Neither patch fuses while a CUDA graph is being captured: both persistent
+  buffers (`hc_post_*`, `hc_gate_q8`) are only grown outside capture, so a
+  captured graph never holds a pointer that a later prompt frees.
+- A weight with `extra` set (a tensor that a backend splits across devices) is not
+  fused. This pin has no CUDA row-split buffer; the shape checks also reject
+  tensors that tensor parallelism splits.
+- The fused norm runs only for a float4 count per row (`n_embd / 4`) of 128,
+  256, 512 or 1024, or a multiple of 512 above 1024. Other widths (for example
+  `n_embd` 640, 1152 or 1536) gave different bits from the unfused nodes in the
+  op tests, with 0097 alone, so they run unfused. Qwen4 (2048) is not affected.
+- The op tests also run `n_embd` 512, 1024, 4096, 6144, 8192 and 10240 (fused)
+  and 640, 1152 and 1184 (refused, same bits), and 1, 33 and 1000 tokens.

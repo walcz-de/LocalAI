@@ -785,6 +785,7 @@ The `llama.cpp` backend supports additional configuration options that can be sp
 | `localai_mmq_group` | boolean | Process the last rows of a prompt with smaller tiles for eligible experts. Auto selects supported shapes on SM80 or integrated NVIDIA GPUs with compute capability 11.0 or later. On also tries other compatible NVIDIA GPUs and shapes. |
 | `localai_gdn_mma` | boolean | Auto also permits the tensor core kernel on SM80, Jetson AGX Orin and Thor. Off disables this kernel even where upstream uses it. Results can differ even with greedy decoding. |
 | `localai_ssm_conv_prefill` | boolean | Read the prompt and convolution state in one pass for eligible state space models. This applies to batches of 512 to 2,048 tokens per sequence on SM80, SM120, SM121 and integrated SM110 GPUs. On AMD gfx1151, batches must contain 128 to 2,048 tokens per sequence. Off keeps the upstream implementation. |
+| `localai_direct_pack` | boolean | Pack SwiGLU output directly into Q8_1 for the Q5_K down projection. Use one visible GB10 or a discrete SM120 GPU with 170 or 188 streaming multiprocessors, such as the RTX 5090 or RTX PRO 6000 Blackwell Server Edition. On SM120, leave GGML_CUDA_ENABLE_UNIFIED_MEMORY unset. This requires native NVFP4 gate and up projections, 8 of 256 experts and a microbatch of 2,044 or 2,048 tokens. Off runs the packing step separately. | `localai_direct_pack:false` |
 | `admission_order` | boolean | With paged serving, waiting requests go by priority class (with aging), then fewest prompt tokens not covered by a cache, then arrival, with an overtake cap; `false` keeps first come, first served. Default: `true`. | `admission_order:false` |
 | `prefill_cap` | integer | With paged serving, the most prompt tokens one request reads per step while other requests read prompts too; a request alone gets the whole step. `0` turns it off. Default: `512`. | `prefill_cap:0` |
 | `slot_attach` or `prefix_attach` | boolean | With paged serving, a request whose prompt starts with what another slot holds (busy or idle, at least 256 tokens) shares those KV cells instead of reading them again. Default: `true`. | `slot_attach:false` |
@@ -934,7 +935,7 @@ Notes:
 - Embedding and rerank models run with paged serving too: their requests need no output reserve, and admission only waits when the pool is full.
 - `parallel` is the limit of requests in flight, waiting or running. Each slot can use the whole pool unless `kv_unified_per_slot` caps it.
 - The backend logs every admission wait (`waits = N`), every preemption (`preemptions = N`), how long a preempted request waited (`resuming after waiting`), and every last-resort abort (`aborts = N`).
-- Builds of the forks that do not carry LocalAI's llama.cpp patches (for example turboquant) run without paged serving; they warn only when a model sets `paged_kv:true` or `prefill_budget`.
+- Builds of the forks that do not carry LocalAI's llama.cpp patches (for example bonsai) run without paged serving; they warn only when a model sets `paged_kv:true` or `prefill_budget`.
 
 ##### Server-side prompt cache (repeated system prompts)
 
@@ -1053,85 +1054,6 @@ Flash attention is on by default, as in ik_llama.cpp itself. ik_llama.cpp has no
 #### Reference
 
 - [ik_llama.cpp](https://github.com/ikawrakow/ik_llama.cpp)
-
-
-### turboquant (llama.cpp fork with TurboQuant KV-cache)
-
-[llama-cpp-turboquant](https://github.com/TheTom/llama-cpp-turboquant) is a `llama.cpp` fork that adds the **TurboQuant KV-cache** quantization scheme. It reuses the upstream `llama.cpp` codebase and ships as a drop-in alternative backend inside LocalAI, sharing the same gRPC server sources as the stock `llama-cpp` backend - so any GGUF model that runs on `llama-cpp` also runs on `turboquant`.
-
-You would pick `turboquant` when you want **smaller KV-cache memory pressure** (longer contexts on the same VRAM) or to experiment with the fork's quantized KV representations on top of the standard `cache_type_k` / `cache_type_v` knobs already supported by upstream `llama.cpp`.
-
-#### Features
-
-- Drop-in GGUF compatibility with upstream `llama.cpp`.
-- TurboQuant KV-cache quantization (see fork README for the current set of accepted `cache_type_k` / `cache_type_v` values).
-- Same feature surface as the `llama-cpp` backend: text generation, embeddings, tool calls, multimodal via mmproj.
-- Available on CPU (AVX/AVX2/AVX512/fallback), NVIDIA CUDA 12/13, AMD ROCm/HIP, Intel SYCL f32/f16, Vulkan, and NVIDIA L4T.
-
-#### Setup
-
-`turboquant` ships as a separate container image in the LocalAI backend gallery. Install it like any other backend:
-
-```bash
-local-ai backends install turboquant
-```
-
-Or pick a specific flavor for your hardware (example tags: `cpu-turboquant`, `cuda12-turboquant`, `cuda13-turboquant`, `rocm-turboquant`, `intel-sycl-f16-turboquant`, `vulkan-turboquant`).
-
-#### YAML configuration
-
-To run a model with `turboquant`, set the backend in your model YAML and optionally pick quantized KV-cache types:
-
-```yaml
-name: my-model
-backend: turboquant
-parameters:
-  # Relative to the models path
-  model: file.gguf
-# Use TurboQuant's own KV-cache quantization schemes. The fork accepts
-# the standard llama.cpp types (f16, f32, q8_0, q4_0, q4_1, q5_0, q5_1)
-# and adds three TurboQuant-specific ones: turbo2, turbo3, turbo4.
-# turbo3 / turbo4 auto-enable flash_attention (required for turbo K/V)
-# and offer progressively more aggressive compression.
-cache_type_k: turbo3
-cache_type_v: turbo3
-context_size: 8192
-```
-
-The `cache_type_k` / `cache_type_v` fields map to llama.cpp's `-ctk` / `-ctv` flags. The stock `llama-cpp` backend only accepts the standard llama.cpp types - to use `turbo2` / `turbo3` / `turbo4` you need this `turboquant` backend, which is where the fork's TurboQuant code paths actually take effect. Pick `q8_0` here and you're just running stock llama.cpp KV quantization; pick `turbo*` and you're running TurboQuant.
-
-#### Reference
-
-- [llama-cpp-turboquant](https://github.com/TheTom/llama-cpp-turboquant)
-- [Tracked branch: `feature/turboquant-kv-cache`](https://github.com/TheTom/llama-cpp-turboquant/tree/feature/turboquant-kv-cache)
-
-
-### olala (llama.cpp fork for the Olala models)
-
-[OVHai-LLM/llama.cpp](https://github.com/OVHai-LLM/llama.cpp) is a `llama.cpp` fork (MIT) that adds the `olala` architecture, a Mamba3 hybrid mixture-of-experts. Upstream `llama.cpp` cannot load these models, so they run on this separate backend. It shares the gRPC server sources with the stock `llama-cpp` backend, which stays unchanged.
-
-The backend is pinned to a fork commit. Models of the [Olala v1.0 mini 7A1B](https://huggingface.co/OVHaiLLM/Olala-v1.0-mini-7A1B-GGUF) family are in the model gallery (`olala-v1.0-mini-7a1b-*`).
-
-#### Notes
-
-- Use the `bf16` file on GPU. Quantized weights on GPU backends can produce NaN. The Q5_K_M, Q6_K and q8_0-safe2 files are for CPU.
-- Do not quantize the model with a generic recipe: it can produce NaN. Use the files published by the model authors.
-- The context size is at most 32768 and is shared by parallel requests. The model cannot shift its context, so a prompt longer than the context fails.
-- The chat template takes a `reasoning_effort` of `disabled`, `low`, `medium` (default) or `high`. Set it per request with `reasoning_effort`, or per model with `reasoning_effort:` in the model YAML. The model card recommends `temperature: 0.8`, `top_p: 0.9` and `top_k: 40`.
-- The reasoning text and tool calls come back in the usual `reasoning_content` and `tool_calls` fields.
-- This build ships for Linux x86-64 (CPU and NVIDIA CUDA 12). Other platforms are not built yet.
-
-#### Setup
-
-```bash
-local-ai backends install olala
-local-ai models install olala-v1.0-mini-7a1b-q5-k-m
-```
-
-#### Reference
-
-- [OVHai-LLM/llama.cpp](https://github.com/OVHai-LLM/llama.cpp), branch `olala-master`
-- [Olala-v1.0-mini-7A1B-GGUF](https://huggingface.co/OVHaiLLM/Olala-v1.0-mini-7A1B-GGUF)
 
 
 ### vLLM
