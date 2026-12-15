@@ -2012,6 +2012,296 @@ const docTemplate = `{
                 }
             }
         },
+        "/api/addons/recovery/portable/export": {
+            "post": {
+                "description": "Browser session only. Send X-LocalAI-Confirm equal to operationId. Recheck mappings with preview before restore. Only confirm handoff after stopping source listeners.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Addons"
+                ],
+                "summary": "Move add-on data between instances",
+                "parameters": [
+                    {
+                        "description": "Portable backup request",
+                        "name": "request",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/recovery.PortableRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/recovery.PortableResult"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/addons.AddonErrorResponse"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/addons.AddonErrorResponse"
+                        }
+                    },
+                    "409": {
+                        "description": "Conflict",
+                        "schema": {
+                            "$ref": "#/definitions/addons.AddonErrorResponse"
+                        }
+                    },
+                    "503": {
+                        "description": "Service Unavailable",
+                        "schema": {
+                            "$ref": "#/definitions/addons.AddonErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/api/addons/recovery/portable/handoff": {
+            "post": {
+                "description": "Browser session only. Send X-LocalAI-Confirm equal to operationId. Recheck mappings with preview before restore. Only confirm handoff after stopping source listeners.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Addons"
+                ],
+                "summary": "Move add-on data between instances",
+                "parameters": [
+                    {
+                        "description": "Portable backup request",
+                        "name": "request",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/recovery.PortableRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/recovery.PortableResult"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/addons.AddonErrorResponse"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/addons.AddonErrorResponse"
+                        }
+                    },
+                    "409": {
+                        "description": "Conflict",
+                        "schema": {
+                            "$ref": "#/definitions/addons.AddonErrorResponse"
+                        }
+                    },
+                    "503": {
+                        "description": "Service Unavailable",
+                        "schema": {
+                            "$ref": "#/definitions/addons.AddonErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/api/addons/recovery/portable/inventory": {
+            "post": {
+                "description": "Browser session only. Send X-LocalAI-Confirm equal to operationId. Recheck mappings with preview before restore. Only confirm handoff after stopping source listeners.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Addons"
+                ],
+                "summary": "Move add-on data between instances",
+                "parameters": [
+                    {
+                        "description": "Portable backup request",
+                        "name": "request",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/recovery.PortableRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/recovery.PortableResult"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/addons.AddonErrorResponse"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/addons.AddonErrorResponse"
+                        }
+                    },
+                    "409": {
+                        "description": "Conflict",
+                        "schema": {
+                            "$ref": "#/definitions/addons.AddonErrorResponse"
+                        }
+                    },
+                    "503": {
+                        "description": "Service Unavailable",
+                        "schema": {
+                            "$ref": "#/definitions/addons.AddonErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/api/addons/recovery/portable/preview": {
+            "post": {
+                "description": "Browser session only. Send X-LocalAI-Confirm equal to operationId. Recheck mappings with preview before restore. Only confirm handoff after stopping source listeners.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Addons"
+                ],
+                "summary": "Move add-on data between instances",
+                "parameters": [
+                    {
+                        "description": "Portable backup request",
+                        "name": "request",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/recovery.PortableRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/recovery.PortableResult"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/addons.AddonErrorResponse"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/addons.AddonErrorResponse"
+                        }
+                    },
+                    "409": {
+                        "description": "Conflict",
+                        "schema": {
+                            "$ref": "#/definitions/addons.AddonErrorResponse"
+                        }
+                    },
+                    "503": {
+                        "description": "Service Unavailable",
+                        "schema": {
+                            "$ref": "#/definitions/addons.AddonErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/api/addons/recovery/portable/restore": {
+            "post": {
+                "description": "Browser session only. Send X-LocalAI-Confirm equal to operationId. Recheck mappings with preview before restore. Only confirm handoff after stopping source listeners.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Addons"
+                ],
+                "summary": "Move add-on data between instances",
+                "parameters": [
+                    {
+                        "description": "Portable backup request",
+                        "name": "request",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/recovery.PortableRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/recovery.PortableResult"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/addons.AddonErrorResponse"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/addons.AddonErrorResponse"
+                        }
+                    },
+                    "409": {
+                        "description": "Conflict",
+                        "schema": {
+                            "$ref": "#/definitions/addons.AddonErrorResponse"
+                        }
+                    },
+                    "503": {
+                        "description": "Service Unavailable",
+                        "schema": {
+                            "$ref": "#/definitions/addons.AddonErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
         "/api/addons/relay": {
             "post": {
                 "description": "Streams the response of the designated addon owner through the receiving frontend, bounded per kind by the configured byte and time limits. The kind selects the response: status (JSON), progress (text/event-stream), json, file (a private file result as an attachment: the handle is the artifact ID that a read returned, never an addon handle) or asset (text/javascript or text/css). An owner decision made before the first byte is returned with the same status from every frontend; a failure after the first byte aborts the stream.",
@@ -35378,6 +35668,12 @@ const docTemplate = `{
                 "interval_seconds": {
                     "type": "integer"
                 },
+                "live": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/hosttelemetry.LivePoint"
+                    }
+                },
                 "points": {
                     "type": "array",
                     "items": {
@@ -35414,6 +35710,38 @@ const docTemplate = `{
                 },
                 "vram_used_percent": {
                     "$ref": "#/definitions/hosttelemetry.Reading"
+                }
+            }
+        },
+        "hosttelemetry.LivePoint": {
+            "type": "object",
+            "properties": {
+                "as_of": {
+                    "type": "string"
+                },
+                "coverage": {
+                    "type": "string",
+                    "enum": [
+                        "complete",
+                        "warming",
+                        "partial",
+                        "unavailable"
+                    ]
+                },
+                "generating": {
+                    "type": "integer"
+                },
+                "in_flight": {
+                    "type": "integer"
+                },
+                "output_tps": {
+                    "type": "number"
+                },
+                "per_stream_tps": {
+                    "type": "number"
+                },
+                "window_seconds": {
+                    "type": "integer"
                 }
             }
         },
@@ -37753,6 +38081,14 @@ const docTemplate = `{
                 },
                 "last_used": {
                     "type": "string"
+                },
+                "live": {
+                    "description": "Live covers all replicas of the same model on this node.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/hosttelemetry.LivePoint"
+                        }
+                    ]
                 },
                 "loading_by": {
                     "description": "frontend ID that triggered loading",
@@ -40658,6 +40994,155 @@ const docTemplate = `{
                 },
                 "version": {
                     "type": "string"
+                }
+            }
+        },
+        "recovery.Handoff": {
+            "type": "object",
+            "properties": {
+                "paused": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "restore_id": {
+                    "type": "string"
+                }
+            }
+        },
+        "recovery.PortableAddon": {
+            "type": "object",
+            "properties": {
+                "dependencies": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "format": {
+                    "type": "string"
+                },
+                "id": {
+                    "type": "string"
+                },
+                "omissions": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "unsupported": {
+                    "type": "string"
+                },
+                "version": {
+                    "type": "string"
+                }
+            }
+        },
+        "recovery.PortableRequest": {
+            "type": "object",
+            "properties": {
+                "agents": {
+                    "type": "object",
+                    "additionalProperties": {
+                        "type": "string"
+                    }
+                },
+                "archive": {
+                    "type": "array",
+                    "items": {
+                        "type": "integer"
+                    }
+                },
+                "ids": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "operationId": {
+                    "type": "string"
+                },
+                "passphrase": {
+                    "type": "string"
+                },
+                "replace": {
+                    "type": "boolean"
+                },
+                "restore_id": {
+                    "type": "string"
+                },
+                "source_stopped": {
+                    "type": "boolean"
+                },
+                "users": {
+                    "type": "object",
+                    "additionalProperties": {
+                        "type": "string"
+                    }
+                }
+            }
+        },
+        "recovery.PortableResult": {
+            "type": "object",
+            "properties": {
+                "addons": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/recovery.PortableAddon"
+                    }
+                },
+                "agents": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "archive": {
+                    "type": "array",
+                    "items": {
+                        "type": "integer"
+                    }
+                },
+                "blockers": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "conflicts": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "handoffs": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/recovery.Handoff"
+                    }
+                },
+                "omissions": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "paused": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "restore_id": {
+                    "type": "string"
+                },
+                "users": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
                 }
             }
         },
@@ -57042,6 +57527,9 @@ const docTemplate = `{
                 },
                 "id": {
                     "type": "string"
+                },
+                "live": {
+                    "$ref": "#/definitions/hosttelemetry.LivePoint"
                 },
                 "memory_fit": {
                     "description": "MemoryFit is what the backend's memory fit decided when it loaded the\nmodel (llama.cpp only). Absent when the backend sent none.",

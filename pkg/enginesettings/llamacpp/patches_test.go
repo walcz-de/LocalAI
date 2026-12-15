@@ -23,6 +23,20 @@ func readBackendFile(name string) string {
 	return string(b)
 }
 
+// A later patch can include an earlier switch in unchanged context.
+func addedEnvReads(patch string) []string {
+	re := regexp.MustCompile(`getenv\("(LLAMA_LOCALAI_[A-Z0-9_]+)"\)`)
+	var names []string
+	for line := range strings.SplitSeq(patch, "\n") {
+		if strings.HasPrefix(line, "+") && !strings.HasPrefix(line, "+++ ") {
+			for _, m := range re.FindAllStringSubmatch(line, -1) {
+				names = append(names, m[1])
+			}
+		}
+	}
+	return names
+}
+
 // notSwitches are LLAMA_LOCALAI variables that have no model option or
 // editor control. Each entry explains why the variable is omitted.
 var notSwitches = map[string]string{
@@ -76,21 +90,30 @@ var _ = Describe("the switches of the LocalAI llama.cpp patches", func() {
 			"localai_ngram_auto":           "LLAMA_LOCALAI_NGRAM_AUTO",
 			"localai_mtp_lookup":           "LLAMA_LOCALAI_MTP_LOOKUP",
 			"localai_mmq_group":            "LLAMA_LOCALAI_MMQ_GROUP",
-			"localai_gdn_mma":            "LLAMA_LOCALAI_GDN_MMA",
+			"localai_gdn_mma":              "LLAMA_LOCALAI_GDN_MMA",
+			"localai_ssm_conv_prefill":     "LLAMA_LOCALAI_SSM_CONV_PREFILL",
 		}))
+	})
+
+	It("assigns environment reads to the patch that adds them", func() {
+		patch := `@@ -1,2 +1,2 @@
+ getenv("LLAMA_LOCALAI_EARLIER");
+-getenv("LLAMA_LOCALAI_REMOVED");
++std::getenv("LLAMA_LOCALAI_FIRST") || getenv("LLAMA_LOCALAI_SECOND");
+`
+		Expect(addedEnvReads(patch)).To(Equal([]string{"LLAMA_LOCALAI_FIRST", "LLAMA_LOCALAI_SECOND"}))
 	})
 
 	It("lists every LLAMA_LOCALAI variable that a patch reads, in the patch the table names", func() {
 		files, err := filepath.Glob(filepath.Join(llamaBackendDir, "patches", "*.patch"))
 		Expect(err).ToNot(HaveOccurred())
 		Expect(files).ToNot(BeEmpty())
-		re := regexp.MustCompile(`getenv\("(LLAMA_LOCALAI_[A-Z0-9_]+)"\)`)
 		read := map[string]string{}
 		for _, f := range files {
 			b, err := os.ReadFile(f)
 			Expect(err).ToNot(HaveOccurred())
-			for _, m := range re.FindAllStringSubmatch(string(b), -1) {
-				read[m[1]] = filepath.Base(f)
+			for _, env := range addedEnvReads(string(b)) {
+				read[env] = filepath.Base(f)
 			}
 		}
 		listed := map[string]string{}

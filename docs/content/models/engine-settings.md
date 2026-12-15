@@ -529,13 +529,24 @@ settings the profile changed, with **Undo**.
 | Faster long-context decoding with a q4_0 cache on NVIDIA | `localai_fa_q4_0_rows` | `LLAMA_LOCALAI_FA_Q4_0_ROWS` | on | NVIDIA CUDA | Decode of models that read only some cells of a long context (the sparse attention layers of Qwen4) with a q4_0 K/V cache: only the cells they need are converted to f16 and the sparse MMA kernel runs, where the dense kernel read every cell. Backport of an open llama.cpp pull request. On GB10, Qwen3.8 Flash-Next IQ3_XXS decoded 10% faster at a 32K context and 21% faster at 64K; short contexts did not change. It is a different kernel from the dense one, so a long greedy answer can diverge after a few dozen words. Off runs the upstream path. |
 | Draft from the text when there is no draft model | `localai_ngram_auto` | `LLAMA_LOCALAI_NGRAM_AUTO` | on | Every backend, for models with no draft model and no MTP | With no draft model and no MTP, the server drafts from the text itself: it copies what followed the last time the current words appeared, and the model checks every drafted token, so the output is the same. It times what drafting costs and stops it where it does not pay, so models that run partly from disk lose nothing. On GB10 with Qwen3-8B at 1 stream, answers that repeat their input (code edits, quotes) ran 2.7x to 5.4x faster; other text ran within 1% of the speed without it. A mixture-of-experts model drafts only while one request generates (`spec_max_streams` changes that); one that streams its experts from disk gets this drafter only with a single slot. A model with `spec_type:none` never gets this drafter, also with this switch on. Off keeps upstream behaviour: no drafting without a draft model. |
 | Reuse repeated text with MTP | `localai_mtp_lookup` | `LLAMA_LOCALAI_MTP_LOOKUP` | on | Every backend with native MTP | With one slot and automatic MTP, try copying a continuation after 64 generated tokens match the prompt. The model verifies every proposal. Resume MTP if copying saves no time. A fixed draft length or confidence threshold disables lookup. |
-| Use smaller tiles for expert tails | `localai_mmq_group` | `LLAMA_LOCALAI_MMQ_GROUP` | auto | NVIDIA CUDA | Process the last rows of a prompt with smaller tiles for eligible experts. Auto selects supported shapes on integrated NVIDIA GPUs with compute capability 11.0 or later. On also tries other compatible NVIDIA GPUs and shapes. |
-| Tensor cores for gated delta nets | `localai_gdn_mma` | `LLAMA_LOCALAI_GDN_MMA` | auto | NVIDIA CUDA | Auto also permits the tensor core kernel on Jetson AGX Orin and Thor. Off disables this kernel even where upstream uses it. Results can differ even with greedy decoding. |
+| Use smaller tiles for expert tails | `localai_mmq_group` | `LLAMA_LOCALAI_MMQ_GROUP` | auto | NVIDIA CUDA | Process the last rows of a prompt with smaller tiles for eligible experts. Auto selects supported shapes on SM80 or integrated NVIDIA GPUs with compute capability 11.0 or later. On also tries other compatible NVIDIA GPUs and shapes. |
+| Tensor cores for gated delta nets | `localai_gdn_mma` | `LLAMA_LOCALAI_GDN_MMA` | auto | NVIDIA CUDA | Auto also permits the tensor core kernel on SM80, Jetson AGX Orin and Thor. Off disables this kernel even where upstream uses it. Results can differ even with greedy decoding. |
+| Process SSM convolutions in one pass | `localai_ssm_conv_prefill` | `LLAMA_LOCALAI_SSM_CONV_PREFILL` | on | NVIDIA CUDA, SM80, SM120, SM121 and integrated SM110, or AMD ROCm gfx1151 | Read the prompt and convolution state in one pass for eligible state space models. This applies to batches of 512 to 2,048 tokens per sequence on SM80, SM120, SM121 and integrated SM110 GPUs. On AMD gfx1151, batches must contain 128 to 2,048 tokens per sequence. Off keeps the upstream implementation. |
 
 The backend reads each patch's variable once per process, so it sets the
 variable from the option before it loads the model. A change applies the next
 time the model loads. A variable that is already set in the environment of
 LocalAI wins over the option.
+
+On a single CUDA GPU with compute capability 12.0, such as an RTX 5090,
+`localai_fast_sample` can also select the next token on the GPU. This
+requires four to eight independent greedy decode rows and a vocabulary
+of 248,320 tokens. Qwen4 defaults to temperature 1. Set temperature
+to 0 for greedy decoding. Requests for log probabilities, constrained sampling
+and active speculative decoding keep the usual path. The default
+n-gram drafter can pause while several requests generate. GPU selection
+can run during that pause. Set `localai_fast_sample:false` or `LLAMA_LOCALAI_FAST_SAMPLE=0` to disable
+both GPU selection and the faster CPU sampler.
 
 The default of **Quicker reading of long prompts** and
 **Quicker prompt reading for some model designs** is **Auto**:
@@ -607,6 +618,7 @@ options:
   - localai_mtp_lookup:false
   - localai_mmq_group:false
   - localai_gdn_mma:false
+  - localai_ssm_conv_prefill:false
 ```
 
 A model with none of these options is on the **Recommended** profile.
