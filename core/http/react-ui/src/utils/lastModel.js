@@ -38,3 +38,22 @@ export function subscribeChatStart(fn) {
 export function readPreferredModel(capability) {
   return capability === 'FLAG_CHAT' && chatStart?.mode === 'model' ? chatStart.model : ''
 }
+
+// The saved agent a new chat starts with (agent of defaults.json), '' for none.
+// AppearanceSync sets it with the chat choice; the composer reads it.
+let agentStart = ''
+const agentListeners = new Set()
+
+export function setAgentStart(id) {
+  const next = id || ''
+  if (next === agentStart) return
+  agentStart = next
+  for (const fn of agentListeners) fn()
+}
+
+export function readAgentStart() { return agentStart }
+
+export function subscribeAgentStart(fn) {
+  agentListeners.add(fn)
+  return () => { agentListeners.delete(fn) }
+}

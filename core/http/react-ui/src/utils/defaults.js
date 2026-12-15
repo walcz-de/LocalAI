@@ -94,3 +94,27 @@ export function valueFor(pick) {
   const v = typeof pick === 'string' ? pick.trim() : ''
   return v || null
 }
+
+// defaultAgent is the id of the saved agent a new chat starts with, or ''.
+export function defaultAgent(defaults) {
+  const v = defaults?.agent
+  return typeof v === 'string' ? v.trim() : ''
+}
+
+// draftAgent is the agent of a chat that does not exist yet:
+//   picked  what the person chose ('' is "No agent"), or null for no choice
+//   start   the default agent
+//   agents  the saved agents, or null while the list is being read: the
+//           default is trusted then, so a quick first message has it too
+// A default that is gone is left out; the chat starts without one. So is an
+// agent of a project: it works only in its own project.
+export function draftAgent(picked, start, agents) {
+  if (picked !== null && picked !== undefined) return picked
+  if (!start || !agents) return start || ''
+  return startableAgents(agents).some((a) => a.id === start) ? start : ''
+}
+
+// startableAgents are the saved agents any new chat can start with.
+export function startableAgents(agents) {
+  return (agents || []).filter((a) => a && !a.project_id)
+}

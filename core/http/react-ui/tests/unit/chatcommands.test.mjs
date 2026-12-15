@@ -233,6 +233,7 @@ test('typed safety: actual auth epoch reaches composer and changes on same-user 
       useAuth: () => currentAuth,
       useChatDrafts: () => ({ setFiles() {} }),
       useModels: () => ({ models: [] }), CAP_CHAT: 'chat',
+      draftAgent: () => '', readAgentStart: () => '', subscribeAgentStart: () => () => {},
       useChatSwitches: (...args) => { seen.push(args); return {} }, useProjectAttached: () => null, useChatPlugins: () => ({}),
     })
     composer.render({ chatId: 'same-chat', userId: 'A' })

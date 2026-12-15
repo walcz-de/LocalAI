@@ -1090,6 +1090,12 @@
   },
   "defaults": {
     "lede": "Satu model untuk tiap jenis pekerjaan. Anda bisa memilih model lain untuk satu permintaan saja.",
+    "agent": {
+      "label": "Agen",
+      "use": "Digunakan untuk: chat baru. Anda dapat memilih agen lain atau tanpa agen di kotak pesan.",
+      "none": "Tanpa agen",
+      "missing": "Agen ini tidak tersedia. Chat baru dimulai tanpa agen."
+    },
     "kinds": {
       "chat": {
         "label": "Chat",

@@ -1090,6 +1090,12 @@
   },
   "defaults": {
     "lede": "Ein Modell pro Art von Aufgabe. Für eine einzelne Anfrage kannst du ein anderes wählen.",
+    "agent": {
+      "label": "Agent",
+      "use": "Für: neue Chats. Im Nachrichtenfeld kannst du einen anderen oder keinen Agenten wählen.",
+      "none": "Kein Agent",
+      "missing": "Dieser Agent ist nicht verfügbar. Neue Chats starten ohne Agenten."
+    },
     "kinds": {
       "chat": {
         "label": "Chat",

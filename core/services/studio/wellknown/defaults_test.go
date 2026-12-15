@@ -29,6 +29,12 @@ var _ = Describe("defaults.json", func() {
 			Expect(validate(`{}`)).To(BeEmpty())
 		})
 
+		It("accepts the agent of a new chat, and null", func() {
+			Expect(validate(`{"agent":"8928bf41429e088d70a27393"}`)).To(BeEmpty())
+			Expect(validate(`{"agent":null}`)).To(BeEmpty())
+			Expect(validate(`{"agent":3}`)).To(ContainElement(ContainSubstring("agent")))
+		})
+
 		It("keeps a key it does not know", func() {
 			obj, errs := wellknown.Validate(wellknown.Defaults, []byte(`{"image":"m","note":"mine"}`))
 			Expect(errs).To(BeEmpty())

@@ -61,7 +61,7 @@ Rules:
 
 ## Default models
 
-`LocalAI/defaults.json` sets the model per kind of work (its schema lists the keys). The media tools read it themselves.
+`LocalAI/defaults.json` sets the model per kind of work, and with `agent` (an agent id) the saved agent a new chat starts with (its schema lists the keys). The media tools read it themselves.
 
 - A result with `model_note` used a default. Tell the user ("Made with flux.1-schnell, your default for images").
 - A tool that stops because the user wants to be asked, or because the default model is gone: ask which installed model to use (`list_models`), then call again with `model`, for that request only. Never switch models silently.
