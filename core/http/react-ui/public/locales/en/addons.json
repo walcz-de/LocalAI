@@ -1763,7 +1763,8 @@
         "allowed": "Notifications go to {{chat}}, the only person on the allowlist. To be sure, pair it or set it in the connection."
       },
       "again": "Check again",
-      "choose": "Choose a chat"
+      "choose": "Choose a chat",
+      "alsoGets": "What your triggers send to your LocalAI notifications also goes to this chat. An add-on's reminders come here only if you choose this connection for them."
     },
     "connection": {
       "title": "Connections",
@@ -1878,8 +1879,10 @@
     "alsoRole": "Also {{role}}",
     "saveFirst": "Save or discard your changes first.",
     "rolesNote": "The roles and their descriptions come from the add-on.",
+    "rolesDefault": "These agents are the defaults, used unless something inside the add-on chooses another.",
+    "rolesDefaultNoun": "These agents are the defaults, used on every <n>{{noun}}</n> unless the <n>{{noun}}</n> chooses another.",
     "others": "Other agents the add-on can use",
-    "othersNote": "The add-on can pick these for particular things. They take no default role.",
+    "othersNote": "They are not defaults. The add-on can use any of them.",
     "addOther": "Add an agent",
     "roleNeeded": "Needed",
     "roleOptional": "Optional",
@@ -1891,7 +1894,10 @@
       "none": "<b>Runs at once:</b> no extra limit. The server allows {{count}}.",
       "change": "Change on the agent",
       "add": "Set a limit on the agent"
-    }
+    },
+    "defaultChip": "Default",
+    "sendsTo": "This add-on will send messages to {{chat}} on {{connection}} unless something inside it chooses another connection. Anyone in that chat can read them.",
+    "sendsToNoun": "Every {{noun}} without its own choice will send messages to {{chat}} on {{connection}}. Anyone in that chat can read them."
   },
   "rail": {
     "title": "What it can do for you",
@@ -2005,6 +2011,8 @@
     "everything": "Everything",
     "note": "Choose one or more of your connections, and what each is for. It cannot read your chats there.",
     "noteOne": "It may write to you on one of your connections. It cannot read your chats there.",
+    "sharedDefault": "Your default connections are used unless something inside the add-on chooses others.",
+    "sharedDefaultNoun": "Your default connections are used for every <n>{{noun}}</n> that does not choose its own.",
     "add": "Add a connection",
     "addIt": "Add connection",
     "use": "Use this connection",

@@ -879,7 +879,7 @@ const docTemplate = `{
                         }
                     },
                     "403": {
-                        "description": "Feature or administration denied",
+                        "description": "Feature or administration denied, or type needs_newer_host or sdk_incompatible when the file needs a newer LocalAI or another SDK version",
                         "schema": {
                             "$ref": "#/definitions/addons.AddonErrorResponse"
                         }
@@ -971,7 +971,7 @@ const docTemplate = `{
                         }
                     },
                     "403": {
-                        "description": "Feature or administration denied",
+                        "description": "Feature or administration denied, or type needs_newer_host or sdk_incompatible when the file needs a newer LocalAI or another SDK version",
                         "schema": {
                             "$ref": "#/definitions/addons.AddonErrorResponse"
                         }
@@ -1313,7 +1313,7 @@ const docTemplate = `{
                         }
                     },
                     "403": {
-                        "description": "Feature or administration denied, or the release could not be verified",
+                        "description": "Feature or administration denied, or the release could not be verified, or type needs_newer_host or sdk_incompatible when the package needs a newer LocalAI or another SDK version",
                         "schema": {
                             "$ref": "#/definitions/addons.AddonErrorResponse"
                         }
@@ -9333,7 +9333,7 @@ const docTemplate = `{
         },
         "/api/chats/draft/tools": {
             "get": {
-                "description": "What GET /api/chats/{id}/tools lists, for a chat that does not exist yet: a chat on model, with the saved agent agent_id when it is set (the agent's model, when it has one, replaces model). Every switch is in its default state. The composer of a new chat shows it and sends the person's choices in the switches of POST /api/chats.",
+                "description": "What GET /api/chats/{id}/tools lists, for a chat that does not exist yet: a chat on model, with the saved agent agent_id when it is set (the agent's model, when it has one, replaces model). Every switch is in its default state. The composer of a new chat shows it and sends the person's choices in the switches of POST /api/chats. With for=agent it lists what the form of a saved agent offers instead: the same list for a chat with no agent, plus the connectors marked for agents only; agent_id is then ignored.",
                 "tags": [
                     "chats"
                 ],
@@ -9355,6 +9355,15 @@ const docTemplate = `{
                         "type": "string",
                         "description": "comma-separated add-on IDs the draft switched off; they free room under the limit on add-on tools (tool_cap)",
                         "name": "addons_off",
+                        "in": "query"
+                    },
+                    {
+                        "enum": [
+                            "agent"
+                        ],
+                        "type": "string",
+                        "description": "agent: list what the form of a saved agent offers, with the connectors for agents only",
+                        "name": "for",
                         "in": "query"
                     }
                 ],
@@ -18089,7 +18098,7 @@ const docTemplate = `{
         },
         "/api/collections": {
             "get": {
-                "description": "The knowledge-base collections of the caller. shared lists the collections other people shared with the caller: name is the name to use in the other calls (the collection's own name, or shared:\u003cid\u003e when the caller has a collection of that name or two people share one under it), title its own name, owner the display name of the person who shared it and role viewer (search and read) or editor (also add and remove entries). shares gives, for each of the caller's own collections that was made shareable, its resource_id in /api/shares/collection and shared_with, the number of grants. sharing is false when this server cannot share collections (no named accounts); the legacy owner (LOCALAI_AUTH_LEGACY_OWNER) shares the collections of the root storage area. An administrator can add all_users=true to also get the other users' collections in user_groups. embedding_model names the model that indexes and searches the collections (collections_embedding_model), and embedding_model_installed says whether this server has it: without it, adding files and searching fail. search_mode says how a search finds passages: semantic (by meaning only) or hybrid (by meaning and by keyword). max_chunk_size and chunk_overlap are the chunking of a text in characters: a text of N characters becomes about N / (max_chunk_size - chunk_overlap) passages, and each passage is embedded once. Needs the collections feature.",
+                "description": "The knowledge-base collections of the caller. shared lists the collections other people shared with the caller: name is the name to use in the other calls (the collection's own name, or shared:\u003cid\u003e when the caller has a collection of that name or two people share one under it), title its own name, owner the display name of the person who shared it and role viewer (search and read) or editor (also add and remove entries). shares gives, for each of the caller's own collections that was made shareable, its resource_id in /api/shares/collection and shared_with, the number of grants. sharing is false when this server cannot share collections (no named accounts); the legacy owner (LOCALAI_AUTH_LEGACY_OWNER) shares the collections of the root storage area. An administrator can add all_users=true to also get the other users' collections in user_groups, or user_id=\u003cid\u003e to list that user's collections instead (all_users is then ignored). embedding_model names the model that indexes and searches the collections (collections_embedding_model), and embedding_model_installed says whether this server has it: without it, adding files and searching fail. search_mode says how a search finds passages: semantic (by meaning only) or hybrid (by meaning and by keyword). max_chunk_size and chunk_overlap are the chunking of a text in characters: a text of N characters becomes about N / (max_chunk_size - chunk_overlap) passages, and each passage is embedded once. Needs the collections feature.",
                 "tags": [
                     "collections"
                 ],
@@ -18104,7 +18113,7 @@ const docTemplate = `{
                 }
             },
             "post": {
-                "description": "Makes an empty collection under the name in the body.",
+                "description": "Makes an empty collection under the name in the body. An administrator can add user_id=\u003cid\u003e to make it for that user.",
                 "tags": [
                     "collections"
                 ],
@@ -22204,6 +22213,58 @@ const docTemplate = `{
                         "schema": {
                             "$ref": "#/definitions/schema.ErrorResponse"
                         }
+                    }
+                }
+            }
+        },
+        "/api/p2p/lan": {
+            "get": {
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "p2p"
+                ],
+                "summary": "List pending LAN peers and their four confirmation words",
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/p2p.LANState"
+                        }
+                    }
+                }
+            }
+        },
+        "/api/p2p/lan/decision": {
+            "post": {
+                "consumes": [
+                    "application/json"
+                ],
+                "tags": [
+                    "p2p"
+                ],
+                "summary": "Approve or reject a LAN comparison after checking both screens",
+                "parameters": [
+                    {
+                        "description": "Session and explicit decision",
+                        "name": "decision",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/p2p.LANDecision"
+                        }
+                    }
+                ],
+                "responses": {
+                    "204": {
+                        "description": "Decision recorded"
+                    },
+                    "400": {
+                        "description": "Incomplete request"
+                    },
+                    "409": {
+                        "description": "Session closed, disabled or already decided"
                     }
                 }
             }
@@ -29446,6 +29507,25 @@ const docTemplate = `{
                 }
             }
         },
+        "addons.DelegationNounView": {
+            "type": "object",
+            "properties": {
+                "noun": {
+                    "type": "string",
+                    "example": "board"
+                },
+                "nounPlural": {
+                    "type": "string",
+                    "example": "boards"
+                },
+                "nouns": {
+                    "type": "object",
+                    "additionalProperties": {
+                        "$ref": "#/definitions/contract.ResourceText"
+                    }
+                }
+            }
+        },
         "addons.DelegationRequest": {
             "type": "object",
             "properties": {
@@ -29608,6 +29688,14 @@ const docTemplate = `{
                 "reconfirm": {
                     "description": "Reconfirm says that the caller must look at the choice again: an\nallowed tool changed or is gone, or the agent gained an act grant that\nits runs do not hold until the caller saves again.",
                     "type": "boolean"
+                },
+                "resource": {
+                    "description": "Resource is the add-on's word for its resources, when it declares one.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/addons.DelegationNounView"
+                        }
+                    ]
                 },
                 "roles": {
                     "type": "array",
@@ -32031,6 +32119,17 @@ const docTemplate = `{
                     }
                 },
                 "kind": {
+                    "type": "string"
+                }
+            }
+        },
+        "contract.ResourceText": {
+            "type": "object",
+            "properties": {
+                "noun": {
+                    "type": "string"
+                },
+                "nounPlural": {
                     "type": "string"
                 }
             }
@@ -38283,6 +38382,9 @@ const docTemplate = `{
                 "label": {
                     "type": "string"
                 },
+                "lan_paired": {
+                    "type": "boolean"
+                },
                 "last_seen_at": {
                     "type": "string"
                 },
@@ -38382,6 +38484,63 @@ const docTemplate = `{
                 "status": {
                     "description": "Status is pending, used, expired or canceled.",
                     "type": "string"
+                }
+            }
+        },
+        "p2p.LANDecision": {
+            "type": "object",
+            "properties": {
+                "approve": {
+                    "type": "boolean"
+                },
+                "peer_id": {
+                    "type": "string"
+                },
+                "session_id": {
+                    "type": "string"
+                }
+            }
+        },
+        "p2p.LANPeer": {
+            "type": "object",
+            "properties": {
+                "approved": {
+                    "type": "boolean"
+                },
+                "name": {
+                    "type": "string"
+                },
+                "peer_id": {
+                    "type": "string"
+                },
+                "session_id": {
+                    "type": "string"
+                },
+                "version": {
+                    "type": "string"
+                },
+                "words": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                }
+            }
+        },
+        "p2p.LANState": {
+            "type": "object",
+            "properties": {
+                "enabled": {
+                    "type": "boolean"
+                },
+                "name": {
+                    "type": "string"
+                },
+                "peers": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/p2p.LANPeer"
+                    }
                 }
             }
         },
@@ -45202,6 +45361,10 @@ const docTemplate = `{
                         "$ref": "#/definitions/schema.ChatsConnectorAddonTools"
                     }
                 },
+                "addon_tools_unknown": {
+                    "description": "AddonToolsUnknown is true when the tools of an add-on of the agent\ncannot be read now, so addon_tools is not the whole list.",
+                    "type": "boolean"
+                },
                 "approvals": {
                     "description": "Approvals lists the tools of the add-on whose confirmation the owner can\nrelax, and for whom each runs without asking now. Absent when the\nadd-on has none.",
                     "type": "array",
@@ -45259,7 +45422,7 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "code": {
-                    "description": "Code says which link of the chain refused first. It is one of\nserver_setting_off, tools_switch_off, agent_permission_off,\nagent_unavailable, connection_permission_off, no_agent,\nsender_not_listed, sender_needs_pairing, channel_not_trusted,\nrole_not_granted, kind_not_running, context_rule or\nunknown_capability. Only a refused capability has it.",
+                    "description": "Code says which link of the chain refused first. It is one of\nserver_setting_off, tools_switch_off, agent_permission_off,\nagent_unavailable, connection_permission_off, no_agent,\nsender_not_listed, sender_needs_pairing, channel_not_trusted,\nrole_not_granted, kind_not_running, context_rule, unknown_capability,\nor, with unknown, not_read or own_accounts_only. Only a refused\ncapability has it.",
                     "type": "string"
                 },
                 "fix": {
@@ -45287,6 +45450,10 @@ const docTemplate = `{
                     "items": {
                         "type": "string"
                     }
+                },
+                "unknown": {
+                    "description": "Unknown says that the answer is not known, so allowed is false and does\nnot mean refused: something could not be read (code not_read), or the\nanswer differs between verified people (code own_accounts_only).",
+                    "type": "boolean"
                 },
                 "via": {
                     "description": "Via is how the capability is reached: paired, or role:\u003cid\u003e.",
@@ -45501,6 +45668,17 @@ const docTemplate = `{
                         "$ref": "#/definitions/schema.ChatsConnectorAddonConnection"
                     }
                 },
+                "decisions": {
+                    "description": "Decisions says for tools.write, by the id of each subject, whether the\ntools run for that sender. It is the rule of the turn, which can differ\nfrom the decision of the subject: via \"own-data\" or \"agent-connection\".\nAbsent for other permissions.",
+                    "type": "object",
+                    "additionalProperties": {
+                        "$ref": "#/definitions/schema.ChatsConnectorAccessDecision"
+                    }
+                },
+                "own_data": {
+                    "description": "OwnData is true when the add-on keeps the owner's own data: while\ntools.write is ticked, everyone the bot lets in runs these tools.",
+                    "type": "boolean"
+                },
                 "tick_removed": {
                     "description": "TickRemoved is true when the owner took the tick away, so nobody is\ncovered without it.",
                     "type": "boolean"
@@ -45513,7 +45691,7 @@ const docTemplate = `{
                     }
                 },
                 "without_tick": {
-                    "description": "WithoutTick lists the senders who use the tools although the permission\nis not ticked, because the agent is connected to the add-on: \"paired\".\nAbsent when the tick is set, was taken away by the owner, or every\nselected connection is in write mode off.",
+                    "description": "WithoutTick lists the senders who use the tools although the permission\nis not ticked, because the agent is connected to the add-on, or the\nadd-on keeps the owner's own data: \"paired\".\nAbsent when the tick is set, was taken away by the owner, or every\nselected connection is in write mode off.",
                     "type": "array",
                     "items": {
                         "type": "string"

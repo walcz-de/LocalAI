@@ -2423,8 +2423,9 @@ type ChatsConnectorAccessDecision struct {
 	// server_setting_off, tools_switch_off, agent_permission_off,
 	// agent_unavailable, connection_permission_off, no_agent,
 	// sender_not_listed, sender_needs_pairing, channel_not_trusted,
-	// role_not_granted, kind_not_running, context_rule or
-	// unknown_capability. Only a refused capability has it.
+	// role_not_granted, kind_not_running, context_rule, unknown_capability,
+	// or, with unknown, not_read or own_accounts_only. Only a refused
+	// capability has it.
 	Code string `json:"code,omitempty"`
 	// BlockedBy is the link that refused: server, tools, agent, connection
 	// or sender.
@@ -2442,6 +2443,10 @@ type ChatsConnectorAccessDecision struct {
 	// looked at, in order: tools, agent, connection, sender and, for
 	// triggers.propose, approval. More problems may follow.
 	ThenCheck []string `json:"then_check,omitempty"`
+	// Unknown says that the answer is not known, so allowed is false and does
+	// not mean refused: something could not be read (code not_read), or the
+	// answer differs between verified people (code own_accounts_only).
+	Unknown bool `json:"unknown,omitempty"`
 }
 
 // ChatsConnectorAccessFix is the one place that solves a refusal.
@@ -2523,6 +2528,9 @@ type ChatsConnectorAccess struct {
 	// permission of the connection decides in a messaging chat, so the page can
 	// say which tools a missing permission holds back. Absent when none.
 	AddonTools []ChatsConnectorAddonTools `json:"addon_tools,omitempty"`
+	// AddonToolsUnknown is true when the tools of an add-on of the agent
+	// cannot be read now, so addon_tools is not the whole list.
+	AddonToolsUnknown bool `json:"addon_tools_unknown,omitempty"`
 	// ProposalMode is what the connection does with a trigger the agent
 	// proposes: ask, auto or auto_readonly.
 	ProposalMode string `json:"proposal_mode,omitempty"`
@@ -2543,11 +2551,20 @@ type ChatsConnectorAddonTools struct {
 	Capability string `json:"capability"`
 	// Tools are the names of the tools inside the add-on.
 	Tools []string `json:"tools"`
+	// OwnData is true when the add-on keeps the owner's own data: while
+	// tools.write is ticked, everyone the bot lets in runs these tools.
+	OwnData bool `json:"own_data,omitempty"`
+	// Decisions says for tools.write, by the id of each subject, whether the
+	// tools run for that sender. It is the rule of the turn, which can differ
+	// from the decision of the subject: via "own-data" or "agent-connection".
+	// Absent for other permissions.
+	Decisions map[string]ChatsConnectorAccessDecision `json:"decisions,omitempty"`
 	// Connections are the connections of the add-on that the agent selected,
 	// with their write modes. Only for tools.write; absent otherwise.
 	Connections []ChatsConnectorAddonConnection `json:"connections,omitempty"`
 	// WithoutTick lists the senders who use the tools although the permission
-	// is not ticked, because the agent is connected to the add-on: "paired".
+	// is not ticked, because the agent is connected to the add-on, or the
+	// add-on keeps the owner's own data: "paired".
 	// Absent when the tick is set, was taken away by the owner, or every
 	// selected connection is in write mode off.
 	WithoutTick []string `json:"without_tick,omitempty"`

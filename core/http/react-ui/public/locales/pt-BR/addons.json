@@ -1763,7 +1763,8 @@
         "allowed": "Usando o chat {{chat}}, a única pessoa permitida que escreveu ao bot. Pareie ou defina na conexão para ter certeza."
       },
       "again": "Verificar de novo",
-      "choose": "Escolha um chat"
+      "choose": "Escolha um chat",
+      "alsoGets": "O que seus gatilhos enviam para as notificações do LocalAI também chega a este chat. Os lembretes de um complemento só chegam aqui se você escolher esta conexão para eles."
     },
     "connection": {
       "title": "Conexões",
@@ -1878,8 +1879,10 @@
     "alsoRole": "Também {{role}}",
     "saveFirst": "Primeiro salve ou descarte suas alterações.",
     "rolesNote": "As funções e suas descrições vêm do complemento.",
+    "rolesDefault": "Estes são os agentes padrão: são usados a menos que algo no complemento escolha outro.",
+    "rolesDefaultNoun": "Estes são os agentes padrão: são usados em cada <n>{{noun}}</n>, a menos que outro seja escolhido ali.",
     "others": "Outros agentes que o complemento pode usar",
-    "othersNote": "O complemento pode escolhê-los para coisas específicas. Eles não assumem nenhuma função padrão.",
+    "othersNote": "Eles não são padrão. O complemento pode usar qualquer um deles.",
     "addOther": "Adicionar um agente",
     "roleNeeded": "Necessário",
     "roleOptional": "Opcional",
@@ -1891,7 +1894,10 @@
       "none": "<b>Execuções ao mesmo tempo:</b> sem limite extra. O servidor permite {{count}}.",
       "change": "Alterar no agente",
       "add": "Definir um limite no agente"
-    }
+    },
+    "defaultChip": "Padrão",
+    "sendsTo": "Este complemento enviará mensagens para {{chat}} em {{connection}}, a menos que outra conexão seja escolhida dentro dele. Qualquer pessoa nesse chat pode lê-las.",
+    "sendsToNoun": "Cada {{noun}} sem escolha própria enviará mensagens para {{chat}} em {{connection}}. Qualquer pessoa nesse chat pode lê-las."
   },
   "rail": {
     "title": "O que ele pode fazer por você",
@@ -2005,6 +2011,8 @@
     "everything": "Tudo",
     "note": "Escolha uma ou mais das suas conexões e para que serve cada uma. Ele não pode ler seus chats lá.",
     "noteOne": "Ele pode lhe escrever por uma das suas conexões. Ele não pode ler seus chats lá.",
+    "sharedDefault": "Suas conexões padrão são usadas a menos que algo no complemento escolha outras.",
+    "sharedDefaultNoun": "Suas conexões padrão são usadas em cada <n>{{noun}}</n> em que outras não sejam escolhidas.",
     "add": "Adicionar uma conexão",
     "addIt": "Adicionar conexão",
     "use": "Usar esta conexão",

@@ -59,6 +59,15 @@ type Message struct {
 	Thread      string
 	ThreadLines int
 	ThreadCut   bool
+	// Typed says the owner of a messaging chat typed the message at the web UI.
+	// A message the server sends by itself never has it.
+	Typed bool
+	// SetBy is set on a message that a loop, a wait or a sub-agent of a
+	// messaging chat sends by itself (see SetBy). Only the server sets it.
+	SetBy *SetBy
+	// WebOnly marks the lines of a turn that answers on the web page alone
+	// (see Entry.WebOnly). The service sets it from where the turn answers.
+	WebOnly bool
 	// Goal marks a message the server sends by itself to go on with the
 	// chat's goal. The transcript keeps it as a RoleGoal line of kind
 	// GoalLineContinue whose Rev is GoalTurn, so it never reads as typed by
@@ -143,6 +152,9 @@ type Chat struct {
 	renaming chan struct{} // non-nil while SetTitle runs; closed at its end
 	done     chan struct{} // closed when the running turn loop ends
 	stopped  bool          // Stop was called in the running turn
+	// webOnly marks the lines of the running turn (see Entry.WebOnly). It
+	// keeps the value of the last turn until the next one starts.
+	webOnly  atomic.Bool
 	cancel   context.CancelFunc
 	pending  []string // messages that arrived when the turn was ending
 	swapping bool     // the harness is being swapped inside the turn; under mu
@@ -293,6 +305,7 @@ func (c *Chat) emit(e Event) {
 }
 
 func (c *Chat) appendEntry(ctx context.Context, e Entry) int64 {
+	e.WebOnly = e.WebOnly || c.webOnly.Load()
 	seq, err := c.m.o.Store.AppendEntry(ctx, c.id, e)
 	if err != nil {
 		c.m.log.Error("session: append entry", "chat", c.id, "error", err)
@@ -730,7 +743,7 @@ func (c *Chat) flushReasoning(ctx context.Context, turn int) {
 		t += reasoningCut
 	}
 	dur := max(time.Since(first), time.Millisecond)
-	e := Entry{Turn: turn, Role: RoleReasoning, Text: t, Dur: dur}
+	e := Entry{Turn: turn, Role: RoleReasoning, Text: t, Dur: dur, WebOnly: c.webOnly.Load()}
 	if _, err := c.m.o.Store.AppendEntry(ctx, c.id, e); err != nil {
 		c.m.log.Error("session: append reasoning entry", "chat", c.id, "error", err)
 	}
@@ -784,6 +797,7 @@ func (c *Chat) send(ctx context.Context, msg Message, logged bool) error {
 	if msg.Goal {
 		entry = Entry{Role: RoleGoal, Text: text, Note: GoalLineContinue, Rev: int64(msg.GoalTurn)}
 	}
+	entry.WebOnly = msg.WebOnly
 	for {
 		c.mu.Lock()
 		if c.closed {
@@ -878,6 +892,8 @@ func (c *Chat) send(ctx context.Context, msg Message, logged bool) error {
 	// The text that a death cut off goes into the transcript first, before the
 	// message of this turn (or, for a resume, before the model goes on).
 	cut, history := c.settleCut(ctx, msg.Resume)
+	// After the cut text, which belongs to the turn before this one.
+	c.webOnly.Store(msg.WebOnly)
 	// Read before this turn's message is stored, which ends the unread ones.
 	posted := c.unreadAddonTexts(ctx)
 	parts := append(carried, withDirective(msg.Directive, c.modelText(entry)))

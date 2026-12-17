@@ -26,6 +26,16 @@ export function keyWords(key, field, language = '') {
   return by[language] || by[String(language).split('-')[0]] || key?.[field] || ''
 }
 
+// The add-on's word for its resources in the language of the page, else in
+// English; lang then says so, for a screen reader. Null without a word.
+export function resourceNoun(resource, language = '') {
+  if (!resource?.noun) return null
+  const primary = String(language).split('-')[0]
+  const own = resource.nouns?.[language] || resource.nouns?.[primary]
+  if (own?.noun) return { noun: own.noun, plural: own.nounPlural || own.noun }
+  return { noun: resource.noun, plural: resource.nounPlural || resource.noun, lang: primary === 'en' ? undefined : 'en' }
+}
+
 export const hasDestinations = view => Boolean(view?.notificationDestinations && view.purposes?.length && view.asks?.includes('connector.notify'))
 
 // The host already filtered this list by ownership, capability and approval.
@@ -38,6 +48,29 @@ export function missingDefaults(view, connections) {
     return c.default && b?.enabled && !b.unavailable && b.notifyChat
   })
   return view.purposes.filter(p => !active.some(c => c.every || c.purposes.includes(p.id)))
+}
+
+// A choice that makes its connection one the add-on sends to by default: the
+// add-on sends messages, the choice is not set aside for explicit ones and it
+// takes something.
+const defaultChoice = (view, c) => Boolean(view?.asks?.includes('connector.notify')
+  && c.default !== false && (!view.purposes?.length || c.every || c.purposes.length))
+
+// Whether a message with no destination of its own can go to it now.
+export function sendsByDefault(view, c) {
+  const b = view?.bindings?.find(x => x.id === c.binding)
+  return defaultChoice(view, c) && Boolean(b?.enabled && !b.unavailable && b.notifyChat)
+}
+
+// The connections that the draft makes a default, or a default for more than
+// before: chats that get messages on Save which they do not get now.
+export function newDefaults(view, connections) {
+  const stored = storedConnections(view)
+  return connections.filter(c => {
+    if (!sendsByDefault(view, c)) return false
+    const old = stored.find(o => o.binding === c.binding)
+    return !old || !defaultChoice(view, old) || (!old.every && Boolean(c.every || c.purposes.some(p => !old.purposes.includes(p))))
+  })
 }
 
 export function destinationFields(view, grant) {

@@ -149,11 +149,23 @@ with `***` first. The API returns it as `output` in the answer of
   not take room in the context of every plain chat. Like `enabled`, the field is
   part of every `PUT`: a body without it sets it to `false`.
 - **A saved agent** names a connector as `connector:<id>` in its `mcp_servers` list;
-  a name without the prefix is a server of the model. The agent form lists both.
-  The agent holds the ID, so renaming a connector does not break it.
+  a name without the prefix is a server of the model. The agent form lists both,
+  with the connectors marked **Only for agents**, which the tools panel of a new
+  chat leaves out. A client reads that list with
+  `GET /api/chats/draft/tools?for=agent`. The agent holds the ID, so renaming a
+  connector does not break it.
 - **A connector that cannot be used** (switched off, deleted, not yours, the
   address refused or the server down) gives the model a note, "unavailable this
   turn: MCP connector Docs (cannot be reached)", and never fails the turn.
+  A server that stays down is tried less and less often, at most once a minute;
+  saving the connector tries it again at once.
+- **A slow server** does not hold the turn: the servers of the model and the
+  connectors are asked side by side, and one that has not listed its tools
+  after 15 seconds is left out, with a note that it did not answer in time.
+  In distributed mode a frontend reuses the tool list of a model's servers for
+  up to 30 seconds. Each frontend keeps its own list and its own count of
+  failures, so for that long two frontends can offer different versions of a
+  tool; every call still goes to the server.
 - **Triggers and sub-agents** follow the rules of agents: a trigger with an agent
   gets what the agent names; a sub-agent gets the tools its parent names.
 - **Tool names.** A tool cannot take the name of a built-in tool or the add-on
@@ -193,6 +205,10 @@ with `***` first. The API returns it as `output` in the answer of
   When a result has no text of its own, the model also reads the text of the text
   files in it, cut like other tool output, so a document is not lost when no file
   is saved. It never reads the bytes of a binary file.
+- **In a messaging chat** every MCP tool counts as a change, also one that only
+  reads. The sender needs `tools.write`, or is paired with the bot (see
+  [Who may use a bot]({{% relref "/features/chat-apps/access" %}})). A message that
+  you type into the chat on the web page has them too.
 - **Per chat switches.** The tools panel of a chat lists the connectors and the
   model's MCP servers with a switch each. See [Chats]({{% relref "/features/chats-and-agents/chats-tools#mcp-tools" %}}).
 

@@ -1768,7 +1768,8 @@
         "allowed": "La discussion {{chat}} reçoit les avis : c’est la seule personne autorisée qui a écrit au bot. Appairez-la ou définissez-la dans la connexion pour en être sûr."
       },
       "again": "Revérifier",
-      "choose": "Choisir une discussion"
+      "choose": "Choisir une discussion",
+      "alsoGets": "Ce que vos déclencheurs envoient dans vos notifications LocalAI arrive aussi dans cette discussion. Les rappels d’un module n’arrivent ici que si vous choisissez cette connexion pour eux."
     },
     "connection": {
       "title": "Connexions",
@@ -1883,8 +1884,10 @@
     "alsoRole": "Aussi {{role}}",
     "saveFirst": "Enregistrez ou abandonnez d’abord vos modifications.",
     "rolesNote": "Les rôles et leurs descriptions viennent du module.",
+    "rolesDefault": "Ces agents sont ceux par défaut : ils servent tant que rien dans le module n’en choisit un autre.",
+    "rolesDefaultNoun": "Ces agents sont ceux par défaut : ils servent pour chaque <n>{{noun}}</n>, sauf si un autre y est choisi.",
     "others": "Autres agents que le module peut utiliser",
-    "othersNote": "Le module peut les choisir pour des tâches précises. Ils ne prennent aucun rôle par défaut.",
+    "othersNote": "Ce ne sont pas des agents par défaut. Le module peut utiliser n’importe lequel d’entre eux.",
     "addOther": "Ajouter un agent",
     "roleNeeded": "Requis",
     "roleOptional": "Facultatif",
@@ -1896,7 +1899,10 @@
       "none": "<b>Exécutions simultanées :</b> pas de limite supplémentaire. Le serveur en autorise {{count}}.",
       "change": "Modifier sur l'agent",
       "add": "Définir une limite sur l'agent"
-    }
+    },
+    "defaultChip": "Par défaut",
+    "sendsTo": "Ce module enverra des messages à {{chat}} sur {{connection}}, sauf si une autre connexion y est choisie. Toute personne de cette discussion peut les lire.",
+    "sendsToNoun": "Chaque {{noun}} sans choix propre enverra des messages à {{chat}} sur {{connection}}. Toute personne de cette discussion peut les lire."
   },
   "rail": {
     "title": "Ce qu’il peut faire pour vous",
@@ -2010,6 +2016,8 @@
     "everything": "Tout",
     "note": "Choisissez une ou plusieurs de vos connexions, et à quoi sert chacune. Il ne peut pas y lire vos discussions.",
     "noteOne": "Il peut vous écrire sur l’une de vos connexions. Il ne peut pas y lire vos discussions.",
+    "sharedDefault": "Vos connexions par défaut servent tant que rien dans le module n’en choisit d’autres.",
+    "sharedDefaultNoun": "Vos connexions par défaut servent pour chaque <n>{{noun}}</n> où aucune autre n’est choisie.",
     "add": "Ajouter une connexion",
     "addIt": "Ajouter la connexion",
     "use": "Utiliser cette connexion",
