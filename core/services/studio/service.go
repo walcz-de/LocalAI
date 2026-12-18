@@ -395,6 +395,12 @@ type CreateInput struct {
 	// empty, each at most 200 characters) but the names are kept as given: a
 	// name that is no collection of the user just matches nothing.
 	Collections []string
+	// SandboxProfile and Network are the sandbox profile and the network
+	// preset of the chat, as SetSandboxProfile and SetEgressPreset set them,
+	// with the same checks. They are stored with the new record, so the first
+	// turn builds its tools with them. Empty leaves what a new chat has.
+	SandboxProfile string
+	Network        egress.Preset
 }
 
 // Switches are the lists of a chat's switches: the add-ons, MCP servers and
@@ -1067,6 +1073,12 @@ func (s *Service) CreateAs(ctx context.Context, user string, in CreateInput, ori
 		if err != nil {
 			return session.ChatRecord{}, err
 		}
+		// A run that nobody watches makes no chat for a paused agent. A
+		// person may open one: it runs nothing until a message, which is
+		// refused.
+		if origin.Kind != "" && ag.Paused {
+			return session.ChatRecord{}, ErrAgentPaused
+		}
 		if ag.Model != "" {
 			model = ag.Model
 		}
@@ -1155,6 +1167,22 @@ func (s *Service) CreateAs(ctx context.Context, user string, in CreateInput, ori
 			}
 		}
 	}
+	if in.Network != "" {
+		if err := s.allowedPreset(ctx, in.Network); err != nil {
+			return session.ChatRecord{}, err
+		}
+		rec.Egress.Preset, rec.Egress.ExplicitOff = in.Network, in.Network == egress.PresetOff
+	}
+	var chosen chosenProfile
+	if in.SandboxProfile != "" {
+		scoped, done := s.executionScope(ctx, rec.Principal, rec.ID)
+		defer done()
+		chosen, err = s.allowedProfile(scoped, rec.Principal, in.SandboxProfile)
+		if err != nil {
+			return session.ChatRecord{}, err
+		}
+		rec.Egress.Profile = in.SandboxProfile
+	}
 	if privacy.FromContext(ctx).Incognito() && (origin.Kind != "" || rec.ProjectID != "") {
 		// An incognito chat is a person's, and lives outside the projects:
 		// a project lists its chats and reads its notes into them.
@@ -1162,6 +1190,15 @@ func (s *Service) CreateAs(ctx context.Context, user string, in CreateInput, ori
 	}
 	if err := s.d.Store.CreateChat(ctx, rec); err != nil {
 		return session.ChatRecord{}, err
+	}
+	if chosen.prepareAddon != "" {
+		// Best effort, and nobody waits: the first command prepares the
+		// image too.
+		prepareCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), prepareProfileTimeout)
+		go func() {
+			defer cancel()
+			s.prepareProfile(prepareCtx, rec, chosen, in.SandboxProfile)
+		}()
 	}
 	return rec, nil
 }
@@ -1379,6 +1416,10 @@ func (s *Service) sendWithFiles(ctx context.Context, user, conv, text string, up
 	}
 	if rec.Kind == session.KindSubAgent {
 		return SendResult{}, ErrSubAgentReadOnly
+	}
+	// Before anything is saved for a run that will not start.
+	if err := s.refusePaused(ctx, principal(user), rec.AgentID); err != nil {
+		return SendResult{}, err
 	}
 	if len(up) > 0 && !s.d.Files.Available() {
 		return SendResult{}, fmt.Errorf("%w: %s", files.ErrUnavailable, s.d.Files.Unavailable())
@@ -1666,7 +1707,7 @@ func (s *Service) attachWhileRunning(ctx context.Context, p, conv string, up []s
 	if r != nil {
 		return r.chat.Attach(ctx, up)
 	}
-	chat, err := s.chat(ctx, p, conv)
+	chat, err := s.chatForTurn(ctx, p, conv)
 	if err != nil {
 		return nil, err
 	}
@@ -1701,6 +1742,9 @@ func (s *Service) nameAfter(ctx context.Context, p, conv, text string) {
 func (s *Service) SendNow(ctx context.Context, user, conv string) error {
 	p := principal(user)
 	if _, err := s.getChatEffective(ctx, p, conv); err != nil {
+		return err
+	}
+	if err := s.refusePausedChat(ctx, p, conv); err != nil {
 		return err
 	}
 	unlock := s.lock(key(p, conv))
@@ -1817,6 +1861,14 @@ func (s *Service) startFromPendingBusy(ctx context.Context, p, conv string) (sta
 	}
 	if err := s.claimTurn(ctx, p, conv, runID); err != nil {
 		switch {
+		case errors.Is(err, ErrAgentPaused):
+			// A chat that was in line when its agent was paused.
+			if line, lerr := s.d.Store.WaitLine(ctx, ""); lerr == nil && slices.ContainsFunc(line, func(w store.Waiter) bool {
+				return w.Principal == p && w.ChatID == conv
+			}) {
+				s.leaveLinePaused(ctx, p, conv)
+			}
+			return false, false, nil
 		case errors.Is(err, store.ErrTurnRunning):
 			return false, false, nil // a turn is running; it takes them at its next request
 		case errors.Is(err, store.ErrAgentBusy):
@@ -1873,11 +1925,20 @@ func (s *Service) startTurn(ctx context.Context, p, conv, runID string, msg sess
 	// A chat with an agent shared with its owner runs as admitted work of
 	// the agent's sharing record: a lowering or a revocation stops it.
 	release, recheck, err := s.admitAgentTurn(ctx, p, conv)
+	if err == nil {
+		// The last gate, for a start that claimed its turn by itself.
+		if err = s.refusePausedChat(ctx, p, conv); err != nil {
+			release()
+		}
+	}
 	if err != nil {
 		_ = s.giveBackTurn(ctx, p, conv, runID, store.TurnFailed)
 		return err
 	}
-	chat, err := s.chat(ctx, p, conv)
+	// The harness starts inside the turn, so that the caller of a send does
+	// not wait for the build of the chat's tools. A start that fails ends the
+	// turn with an error in the chat.
+	chat, err := s.chatForTurn(ctx, p, conv)
 	if err != nil {
 		release()
 		_ = s.giveBackTurn(ctx, p, conv, runID, store.TurnFailed)
@@ -2007,6 +2068,16 @@ func (s *Service) ReapStale(ctx context.Context, olderThan time.Duration) (int, 
 
 // chat opens the conversation in the loop and makes sure its events are read.
 func (s *Service) chat(ctx context.Context, p, conv string) (*session.Chat, error) {
+	return s.openChat(ctx, p, conv, s.mgr.Open)
+}
+
+// chatForTurn is chat for a caller that goes on with a turn, or only stores
+// files: it does not wait for a harness (see session.Manager.OpenDeferred).
+func (s *Service) chatForTurn(ctx context.Context, p, conv string) (*session.Chat, error) {
+	return s.openChat(ctx, p, conv, s.mgr.OpenDeferred)
+}
+
+func (s *Service) openChat(ctx context.Context, p, conv string, open func(context.Context, session.Access, string) (*session.Chat, error)) (*session.Chat, error) {
 	if s.d.Files.Available() {
 		// The loop needs the user's home before it opens a chat.
 		if err := s.d.Files.EnsureHome(ctx, p); err != nil {
@@ -2023,7 +2094,7 @@ func (s *Service) chat(ctx context.Context, p, conv string) (*session.Chat, erro
 	if err != nil {
 		return nil, err
 	}
-	chat, err := s.mgr.Open(ctx, x, conv)
+	chat, err := open(ctx, x, conv)
 	if err != nil {
 		return nil, err
 	}

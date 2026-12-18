@@ -977,6 +977,13 @@ func (c *Connectors) handle(ctx context.Context, b connectors.Binding, token str
 		tell(projectKey(scopeErr))
 		return
 	}
+	// A paused agent takes no message: one plain reply, no chat, and the
+	// binding stays on.
+	if errors.Is(c.svc.refusePaused(ctx, principal(b.Owner), b.AgentID), ErrAgentPaused) {
+		c.log.Debug("studio: a connector message was refused: the agent is paused", "binding", b.ID)
+		tell("agent_paused")
+		return
+	}
 	// The files are read before the chat is made: a message that cannot
 	// start a turn leaves no empty chat. A sender without the right to send
 	// files gets a plain refusal and no turn.
@@ -999,6 +1006,9 @@ func (c *Connectors) handle(ctx context.Context, b connectors.Binding, token str
 			c.disable(b, "its agent was deleted")
 		case errors.Is(err, ErrNoModel):
 			c.disable(b, "its agent has no model")
+		case errors.Is(err, ErrAgentPaused):
+			tell("agent_paused")
+			return
 		case errors.Is(err, ErrAgentFolderLimit):
 			c.log.Warn("studio: a connector message exceeds the folder limit", "binding", b.ID)
 			tell("folder_limit")
@@ -1081,6 +1091,7 @@ var hostNoteCodes = map[string]string{
 	"rate":                session.HostNoteRate,
 	"pairing.done":        session.HostNotePairing,
 	"no_folder":           session.HostNoteRefused,
+	"agent_paused":        session.HostNoteRefused,
 	"project_unavailable": session.HostNoteRefused,
 	"project_changed":     session.HostNoteRefused,
 	"folder_limit":        session.HostNoteRefused,
@@ -1395,6 +1406,8 @@ func (c *Connectors) deliver(ctx context.Context, b connectors.Binding, token st
 // failureText is what a sender reads when a message could not start a turn.
 func (c *Connectors) failureText(v hostmsg.Voice, b connectors.Binding, err error) string {
 	switch {
+	case errors.Is(err, ErrAgentPaused):
+		return v.T("agent_paused")
 	case errors.Is(err, ErrAgentFolderLimit):
 		c.log.Warn("studio: a connector message exceeds the folder limit", "binding", b.ID)
 		return v.T("folder_limit")
@@ -1725,13 +1738,15 @@ func isAgentMissing(err error) bool {
 // calls it on the frontend that stored the notification, so a notification is
 // sent once. It does not wait, and a failure is only logged.
 //
-// Only what a trigger or a connector sent goes to a chat: the person set those
-// up and wants to hear when a run ends or a connector stops. The news of the
-// system itself (a backend update, a finished install, the conversion of old
-// data) stays in the inbox and in browser push, so an administrator's phone is
-// not filled with it. A notification with no source is the system's.
+// What goes: a connector that stopped, and the items of triggers that ask for
+// it (ToChat): a reminder, a one-off timer set from a chat with no route, a
+// line of a watch that reports to the Inbox and an approval that waits. The
+// result of any other run does not go: the delivery route of
+// its trigger says which connection gets it, and a trigger without one stays in
+// the Inbox. The news of the system (a backend update, a finished install) and
+// a notification with no source stay in the Inbox and in browser push.
 func (c *Connectors) Forward(ctx context.Context, n notify.Notification) {
-	if n.Source != notify.SourceTrigger && n.Source != notify.SourceConnector {
+	if n.Source != notify.SourceConnector && (n.Source != notify.SourceTrigger || !n.ToChat) {
 		return
 	}
 	if c.closed() {
@@ -1747,7 +1762,7 @@ func (c *Connectors) Forward(ctx context.Context, n notify.Notification) {
 		if !b.Enabled || b.CredentialsOnly() {
 			continue
 		}
-		// Run results can hold private text: without a chat the owner set, only a
+		// A notice can hold private text: without a chat the owner set, only a
 		// paired chat takes them, never a chat that was only allowed.
 		target := c.notifyTarget(ctx, b)
 		chat := target.Chat

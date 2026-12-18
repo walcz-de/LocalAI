@@ -7693,6 +7693,50 @@ const docTemplate = `{
                 }
             }
         },
+        "/api/chats/agents/{id}/pause": {
+            "post": {
+                "description": "No new run of the agent starts until it is resumed: a chat message, a goal, a trigger, a loop, a sub-agent, an add-on or a messaging app. A run that is going finishes. A run that waits for a free place does not start. An agent that you share is paused for everybody. A refused run has the error type agent_paused (409). Pausing a paused agent changes nothing. Only the owner may call it.",
+                "tags": [
+                    "chats"
+                ],
+                "summary": "Pause a saved agent.",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "the agent's id",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "an administrator only: act on behalf of this user id instead of your own",
+                        "name": "user_id",
+                        "in": "query"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "The paused agent",
+                        "schema": {
+                            "$ref": "#/definitions/schema.ChatsAgent"
+                        }
+                    },
+                    "403": {
+                        "description": "The agent is shared with you, not yours; or user_id names another user and you are not an administrator",
+                        "schema": {
+                            "$ref": "#/definitions/schema.ErrorResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "No such agent",
+                        "schema": {
+                            "$ref": "#/definitions/schema.ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
         "/api/chats/agents/{id}/project": {
             "put": {
                 "description": "The one way to change the project of an agent: a normal save (PUT /api/chats/agents/{id}) refuses a changed project. project_id is an active project of yours, or empty to leave the project. Into a project the agent gets the project's files folder (files_mode read or write, write by default) and the memory folder at read; the grant to write the project's memory is removed, and its waiting project notes are voided. Out of a project, folders (or whole_home true) are required, so the agent never gets all your files by accident. The agent's own notes start empty: the old ones are moved to Memory/Moved agent notes in your files, not deleted. Chats the agent already has keep their history but take no new turn (the answer is 409 agent_moved: start a new chat), and their loops end. The move is refused with 409 agent_move_blocked while a chat of the agent runs a turn, while the agent is shared and enters a project (revoke_shares true removes the grants), or while an enabled file trigger watches a folder outside the new folders (disable_triggers true switches it off). The answer also lists what the new project attaches (attached_new), what the old project attached and the new one does not (attached_old, these stop applying), and project_skills_switch, true when the skills of the old project stop and those of the new one start. With dry_run true nothing is written and the answer lists what the move touches, including the blockers.",
@@ -7785,6 +7829,50 @@ const docTemplate = `{
                         "description": "The references",
                         "schema": {
                             "$ref": "#/definitions/schema.ChatsAgentReferenceList"
+                        }
+                    },
+                    "403": {
+                        "description": "The agent is shared with you, not yours; or user_id names another user and you are not an administrator",
+                        "schema": {
+                            "$ref": "#/definitions/schema.ErrorResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "No such agent",
+                        "schema": {
+                            "$ref": "#/definitions/schema.ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/api/chats/agents/{id}/resume": {
+            "post": {
+                "description": "Runs of the agent start again. What was refused or skipped while it was paused does not run now: a trigger waits for its next firing. Resuming an agent that is not paused changes nothing. Only the owner may call it.",
+                "tags": [
+                    "chats"
+                ],
+                "summary": "Resume a paused agent.",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "the agent's id",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "an administrator only: act on behalf of this user id instead of your own",
+                        "name": "user_id",
+                        "in": "query"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "The resumed agent",
+                        "schema": {
+                            "$ref": "#/definitions/schema.ChatsAgent"
                         }
                     },
                     "403": {
@@ -8709,7 +8797,7 @@ const docTemplate = `{
         },
         "/api/chats/connectors/{id}/notify": {
             "get": {
-                "description": "notify_chat is the chat you chose for reminders and run results. Without one, using_chat is the one chat the host takes without a doubt: the only paired private chat, or, when no sender is paired, the person of an allowlist with exactly one entry who wrote to the bot directly. It is never a group, a channel or an @username, and it is not stored. choices lists the chats the host knows for this binding (paired, allowed, places); a person who only wrote to the bot is not listed.",
+                "description": "notify_chat is the chat you chose for reminders and notices. Without one, using_chat is the one chat the host takes without a doubt: the only paired private chat, or, when no sender is paired, the person of an allowlist with exactly one entry who wrote to the bot directly. It is never a group, a channel or an @username, and it is not stored. choices lists the chats the host knows for this binding (paired, allowed, places); a person who only wrote to the bot is not listed.",
                 "tags": [
                     "chats"
                 ],
@@ -16194,7 +16282,7 @@ const docTemplate = `{
         },
         "/api/chats/{id}/events": {
             "get": {
-                "description": "Server-sent events: text, reasoning, tool_start, tool_end, checkpoint, turn_start, turn_end, error, pending_delivered, sub_agent_done, compacted (the context was compacted, by the chat or by POST compact; before and after are token counts), cleared (the context was cleared; read the transcript again), paused (the tool loop reached its step limit, chats_max_iterations; steps is the limit), goal (the chat's goal changed; text is its state, empty when cleared: read the chat again), files and loops (the loops of the chat changed; read GET /api/chats/{id}/loops). The events of a running turn carry an id (\"\u003crun\u003e.\u003cn\u003e\"). Send the last id back as the Last-Event-ID header or the after query parameter to get the events you missed, then the live ones. A \"resync\" event means the server cannot give them (the id is of another run, is too old, or the server that runs the turn is gone or does not answer): read the transcript, and go on from the id of the resync event. Without an id the stream starts from now; read the transcript for what came before.",
+                "description": "Server-sent events: text, reasoning, tool_start, tool_end, checkpoint, turn_start, turn_end, error, pending_delivered, sub_agent_done, compacted (the context was compacted, by the chat or by POST compact; before and after are token counts), cleared (the context was cleared; read the transcript again), paused (the tool loop reached its step limit, chats_max_iterations; steps is the limit), goal (the chat's goal changed; text is its state, empty when cleared: read the chat again), files and loops (the loops of the chat changed; read GET /api/chats/{id}/loops). The events of a running turn carry an id (\"\u003crun\u003e.\u003cn\u003e\"). Send the last id back as the Last-Event-ID header or the after query parameter to get the events you missed, then the live ones. A \"resync\" event means the server cannot give them (the id is of another run, is too old, or the server that runs the turn is gone or does not answer): read the transcript, and go on from the id of the resync event. Without an id the stream starts from now; read the transcript for what came before. The transcript does not hold a tool call that still runs: such a stream (and one after a resync) first gets the tool_start and the latest tool_progress of each running call, with no id, so a start can arrive twice for one call_id.",
                 "produces": [
                     "text/event-stream"
                 ],
@@ -29296,6 +29384,12 @@ const docTemplate = `{
                         "type": "string"
                     }
                 },
+                "excludedTools": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
                 "reconfirm": {
                     "type": "boolean"
                 },
@@ -29306,6 +29400,14 @@ const docTemplate = `{
                         "type": "string"
                     }
                 },
+                "toolMode": {
+                    "description": "ToolMode is \"inherit\" when a run has every tool of the agent but\nExcludedTools, and absent when it has AgentTools only. AgentTools are\nin both modes what tool.call may run.",
+                    "type": "string",
+                    "enum": [
+                        "inherit"
+                    ],
+                    "example": "inherit"
+                },
                 "toolsChanged": {
                     "type": "array",
                     "items": {
@@ -29315,6 +29417,13 @@ const docTemplate = `{
                 "toolsUnavailable": {
                     "description": "ToolsUnavailable says that the tools of the agent cannot be read now,\nfor example because its folder was deleted. AgentTools are then the\ntools the person allowed, as stored. A save may keep them or take some\naway, but cannot add one.",
                     "type": "boolean"
+                },
+                "unavailableTools": {
+                    "description": "UnavailableTools are the tools of AgentTools that the agent does not\nhave at this moment, such as those of an add-on that is starting. They\nstay allowed.",
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
                 }
             }
         },
@@ -29343,6 +29452,12 @@ const docTemplate = `{
                         "type": "string"
                     }
                 },
+                "excludedTools": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
                 "keepChanged": {
                     "description": "KeepChanged says that the person saved without looking at this agent:\nthe stored tools that changed stay stored, and so off, and the stored\nact grants stay, so the read keeps asking for it (reconfirm).",
                     "type": "boolean"
@@ -29353,6 +29468,14 @@ const docTemplate = `{
                     "items": {
                         "type": "string"
                     }
+                },
+                "toolMode": {
+                    "description": "ToolMode is \"inherit\": the runs have every tool of the agent, also\nlater ones, but ExcludedTools; or \"list\": they have AgentTools only.\nAgentTools is in both modes what tool.call may run. Left out, the\nstored mode is kept: a tool of the stored list that is left out of\nAgentTools is then switched off, and a tool that is unavailable now is\nkept. Sent, the save says all: an unavailable tool left out of\nAgentTools is taken away.",
+                    "type": "string",
+                    "enum": [
+                        "inherit",
+                        "list"
+                    ]
                 }
             }
         },
@@ -29575,6 +29698,12 @@ const docTemplate = `{
                         "$ref": "#/definitions/addons.DelegationAgentChoice"
                     }
                 },
+                "excludedTools": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
                 "inbox": {
                     "description": "Inbox is the person's agreement that the add-on adds notifications to\ntheir inbox (inbox.post), and that a message of connector.notify that\nno chosen connection can take goes there. It needs an add-on that asks\nfor inbox.post or connector.notify, and nothing else chosen.",
                     "type": "boolean"
@@ -29590,6 +29719,14 @@ const docTemplate = `{
                 "toolCalls": {
                     "description": "ToolCalls is the person's agreement that the add-on runs the ticked\ntools that only read itself, without the agent's model (tool.call). It\nneeds an agent and an add-on that asks for it.",
                     "type": "boolean"
+                },
+                "toolMode": {
+                    "description": "ToolMode is \"inherit\" or \"list\", and ExcludedTools the names of the\ntools switched off in the inherit mode. See DelegationAgentChoice.",
+                    "type": "string",
+                    "enum": [
+                        "inherit",
+                        "list"
+                    ]
                 }
             }
         },
@@ -29670,6 +29807,10 @@ const docTemplate = `{
                 },
                 "inboxRemindersOnly": {
                     "description": "InboxRemindersOnly says that the inbox shown here was chosen for\nreminders only and that the add-on now asks for an operation that would\nuse it. It does not use it until the person saves again.",
+                    "type": "boolean"
+                },
+                "inheritTools": {
+                    "description": "InheritTools says that the add-on lets runs follow the agent's tools\n(capabilities.delegation.runTools), so toolMode \"inherit\" may be saved.",
                     "type": "boolean"
                 },
                 "model": {
@@ -29784,10 +29925,17 @@ const docTemplate = `{
                     ],
                     "example": "builtin"
                 },
+                "standIn": {
+                    "type": "boolean"
+                },
                 "title": {
                     "description": "Title is a readable name of the tool and Description what it says it\ndoes: the words of whoever serves it, to show as plain text.",
                     "type": "string",
                     "example": "Current time"
+                },
+                "unavailable": {
+                    "description": "Unavailable says that the agent does not have the tool now: it is a\ntool the caller allowed or switched off before. StandIn says that the\nrow is not a tool but the note of an add-on that cannot work now.",
+                    "type": "boolean"
                 },
                 "writes": {
                     "description": "Writes says that the tool is not known to only read: it may write,\nsend or spend.",
@@ -33082,7 +33230,7 @@ const docTemplate = `{
                     "type": "boolean"
                 },
                 "set": {
-                    "description": "Set groups the profiles into independent choices. Empty is the default\nset; ProfileSetConcurrency is the slot count, ProfileSetDrafting the\ndrafting mode, ProfileSetPlacement where the model is placed and\nProfileSetPatches the LocalAI speed patches. A switch within a set only unsets the keys of that set's\nprofiles. Profiles only.",
+                    "description": "Set groups the profiles into independent choices. Empty is the default\nset; ProfileSetConcurrency is the slot count, ProfileSetDrafting the\ndrafting mode and ProfileSetPlacement where the model is placed. A\nswitch within a set only unsets the keys of that set's\nprofiles. Profiles only.",
                     "type": "string"
                 },
                 "settings": {
@@ -42984,6 +43132,10 @@ const docTemplate = `{
                 "owner": {
                     "type": "string"
                 },
+                "paused": {
+                    "description": "Paused says that no new run of the agent starts. POST\n/api/chats/agents/{id}/pause and /resume set it; a write of the agent\nnever does.",
+                    "type": "boolean"
+                },
                 "plugins": {
                     "description": "Plugins are the install IDs of the plugins the agent may use (exact\ngrant: empty grants none).",
                     "type": "array",
@@ -46939,8 +47091,16 @@ const docTemplate = `{
                     "description": "Model is the model the conversation talks to. It cannot change later.",
                     "type": "string"
                 },
+                "network": {
+                    "description": "Network is the network preset of the chat's commands, as\nPUT /api/chats/{id}/egress takes it, with the same checks and errors. A\nrefused preset refuses the whole request.",
+                    "type": "string"
+                },
                 "project_id": {
                     "description": "ProjectID starts the chat in one of your projects. The project's\ndefaults set the switches the request leaves unset. An unknown or\narchived project refuses the request.",
+                    "type": "string"
+                },
+                "sandbox_profile": {
+                    "description": "SandboxProfile is the sandbox profile of the chat, as\nPUT /api/chats/{id}/sandbox-profile takes it, with the same checks and\nerrors. A refused profile refuses the whole request.",
                     "type": "string"
                 },
                 "switches": {

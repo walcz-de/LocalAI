@@ -479,6 +479,9 @@ func (s *Service) spawn(ctx context.Context, x session.Access, raw json.RawMessa
 		if agent, err = s.resolveAgent(ctx, a.Principal, ref); err != nil {
 			return "", err
 		}
+		if agent.Paused {
+			return "", ErrAgentPaused
+		}
 		if err := s.agentFitsChat(ctx, parent, agent); err != nil {
 			return "", err
 		}
@@ -1027,7 +1030,7 @@ func (s *Service) reportBack(a workspace.Actor, childID, title string, to *sessi
 		return
 	}
 	msg := subAgentFinished(title, s.finalText(ctx, childID))
-	if _, err := s.send(ctx, a.Principal, a.ChatID, session.Message{Text: msg, To: to, SetBy: by}); err != nil {
+	if err := s.reportToParent(ctx, a.Principal, a.ChatID, session.Message{Text: msg, To: to, SetBy: by}); err != nil {
 		s.log.Warn("studio: could not tell the parent that a sub-agent finished", "chat", a.ChatID, "error", err)
 	}
 }

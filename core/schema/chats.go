@@ -36,6 +36,14 @@ type ChatsCreateRequest struct {
 	// you have no collection of matches nothing. At most 100 names, each
 	// 1 to 200 characters. It overrides the project's default list.
 	Collections []string `json:"collections,omitempty"`
+	// SandboxProfile is the sandbox profile of the chat, as
+	// PUT /api/chats/{id}/sandbox-profile takes it, with the same checks and
+	// errors. A refused profile refuses the whole request.
+	SandboxProfile string `json:"sandbox_profile,omitempty"`
+	// Network is the network preset of the chat's commands, as
+	// PUT /api/chats/{id}/egress takes it, with the same checks and errors. A
+	// refused preset refuses the whole request.
+	Network string `json:"network,omitempty"`
 }
 
 // ChatsSwitches are the switches of a chat, each list in the form its own
@@ -68,6 +76,10 @@ type ChatsSendTarget struct {
 // ChatsAgent is a saved agent. The four lists are exact grants: an empty list
 // grants nothing, and a chat gets only what you may use at that moment.
 type ChatsAgent struct {
+	// Paused says that no new run of the agent starts. POST
+	// /api/chats/agents/{id}/pause and /resume set it; a write of the agent
+	// never does.
+	Paused       bool     `json:"paused,omitempty"`
 	ID           string   `json:"id"`
 	Owner        string   `json:"owner,omitempty"`
 	Name         string   `json:"name"`
@@ -3167,6 +3179,10 @@ type ChatsBrowserImport struct {
 // agents_only keeps it out of chats without an agent: only a saved agent that
 // names it uses its tools.
 type ChatsMCPConnector struct {
+	OAuth           *ChatsConnectorOAuth `json:"oauth,omitempty"`
+	ClientID        string               `json:"client_id,omitempty"`
+	RequestedScopes string               `json:"requested_scopes,omitempty"`
+
 	ID         string    `json:"id"`
 	Name       string    `json:"name"`
 	Transport  string    `json:"transport"` // http or stdio
@@ -3192,6 +3208,10 @@ type ChatsMCPConnector struct {
 // clears it. enabled and agents_only are replaced by every write: left out, they
 // are false.
 type ChatsMCPConnectorWrite struct {
+	OAuth           *bool  `json:"oauth,omitempty"`
+	ClientID        string `json:"client_id,omitempty"`
+	RequestedScopes string `json:"requested_scopes,omitempty"`
+
 	Name       string             `json:"name"`
 	Transport  string             `json:"transport"`
 	URL        string             `json:"url,omitempty"`

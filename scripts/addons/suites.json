@@ -3487,7 +3487,18 @@
           "names the backend that is too old",
           "keeps the backend through the transcript line",
           "drops one pair of quotes around the whole path",
-          "keeps a quote that does not wrap the whole path"
+          "keeps a quote that does not wrap the whole path",
+          "returns from Send with the message stored while the tools are still built",
+          "stops during the start, and gives the message to the next turn",
+          "gives a message that waited for a stopped turn to a resumed harness once",
+          "gives a message that waited for a stopped start to a new harness once",
+          "gives a message that waited for a failed start to the next try once",
+          "says that the harness did not start, keeps the message and gives it to the next turn",
+          "does not repeat the message of a failed first start, which the summary holds",
+          "gives the model the message of a turn that died before it checkpointed",
+          "lets an open of the running chat through, without a second harness",
+          "starts the harness at a plain open of an idle chat that was opened deferred",
+          "does not make one chat wait for the open of another"
         ]
       }
     ]
@@ -7100,6 +7111,9 @@
       "go: keeps the order of the manifest in the definition a model gets",
       "go: rejects a definition that declares an identity, role, approval or operation property",
       "go: rejects an undeclared tool, a repeated tool, an unknown kind and a missing or unbounded schema",
+      "go: reaches the caller and clears on cancel",
+      "go: reaches the caller and clears on failure",
+      "go: reaches the caller and clears on success",
       "go: binds every tool kind of a chat call to the chat",
       "go: refuses a call of the chats adapter that names a conversation without its binding",
       "go: refuses an incomplete chat call",
@@ -7308,7 +7322,10 @@
       "go: asks an owner that cannot answer once for the whole build",
       "go: is asked once by readers that ask together, and timed",
       "go: is never what a tool call is checked against",
-      "go: is not read after the build ended"
+      "go: is not read after the build ended",
+      "go: reaches the caller and clears on success",
+      "go: reaches the caller and clears on failure",
+      "go: reaches the caller and clears on cancel"
     ]
   },
   "tables-admin": {
@@ -9033,8 +9050,12 @@
       "rejects a selector from a revoked delegation even when the person chooses the same binding",
       "never redirects a missing, invalid, stale or unauthorized target to another connection or the inbox",
       "checks the selected agent's resource limit and refuses a failed lookup",
+      "for an agent named by ID",
+      "for an agent named by role",
       "lists an agent that holds a role before one that holds none, and names it first",
-      "runs an agent without a role only when the add-on names it"
+      "runs an agent without a role only when the add-on names it",
+      "for an agent named by ID",
+      "for an agent named by role"
     ],
     "report": ".cache/addons/logs/host-admission.json"
   },

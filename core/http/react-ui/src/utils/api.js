@@ -259,10 +259,14 @@ export const chatsApi = {
   // the chat gets the LocalAI management tools (admin only, setting on).
   // switches are the drafted switches of a new chat (useChatSwitches): the
   // chat is stored with them.
-  create: (model, title, agentId, assistant, switches, projectId) => postJSON(API_CONFIG.endpoints.chats, {
+  // picks are the sandbox profile and the network preset of a new chat,
+  // { sandboxProfile, network }, each empty to keep what a new chat has.
+  create: (model, title, agentId, assistant, switches, projectId, picks) => postJSON(API_CONFIG.endpoints.chats, {
     ...(model ? { model } : {}), ...(title ? { title } : {}), ...(agentId ? { agent_id: agentId } : {}),
     ...(assistant ? { assistant: true } : {}), ...(switches ? { switches } : {}),
     ...(projectId ? { project_id: projectId } : {}),
+    ...(picks?.sandboxProfile ? { sandbox_profile: picks.sandboxProfile } : {}),
+    ...(picks?.network ? { network: picks.network } : {}),
   }),
   get: (id) => fetchJSON(API_CONFIG.endpoints.chat(id)),
   delete: (id) => fetchJSON(API_CONFIG.endpoints.chat(id), { method: 'DELETE' }),
@@ -657,6 +661,8 @@ export const modelMCPServersApi = {
 // MCP connectors: the MCP servers a user defines for their chats. Tokens,
 // headers and environments only go in; the server never returns them.
 export const chatMCPConnectorsApi = {
+  oauthStart: (id) => postJSON(`/api/chats/mcp-connectors/${enc2(id)}/oauth/start`, {}),
+  oauthDisconnect: (id) => postJSON(`/api/chats/mcp-connectors/${enc2(id)}/oauth/disconnect`, {}),
   list: () => fetchJSON('/api/chats/mcp-connectors'),
   create: (body) => postJSON('/api/chats/mcp-connectors', body),
   update: (id, body) => fetchJSON(`/api/chats/mcp-connectors/${enc2(id)}`, { method: 'PUT', body: JSON.stringify(body) }),
@@ -725,6 +731,9 @@ export const chatAgentsApi = {
   update: (id, body) => fetchJSON(`/api/chats/agents/${enc2(id)}`, { method: 'PUT', body: JSON.stringify(body) }),
   // memory says what to do with the agent's own notes: keep (the default) or delete.
   // force deletes an agent that automations use (automations lists them).
+  // A paused agent starts no new run; only these two change the flag.
+  pause: (id) => postJSON(`/api/chats/agents/${enc2(id)}/pause`, {}),
+  resume: (id) => postJSON(`/api/chats/agents/${enc2(id)}/resume`, {}),
   remove: (id, memory, force) => fetchJSON(`/api/chats/agents/${enc2(id)}${q({ memory, force: force ? 'true' : undefined })}`, { method: 'DELETE' }),
   automations: (id) => fetchJSON(`/api/chats/agents/${enc2(id)}/automations`),
   // Moves the agent to another project, or out of its project (project_id ''):
@@ -1128,6 +1137,18 @@ export const myP2PApi = {
   devices: () => fetchJSON(API_CONFIG.endpoints.p2pMyDevices),
   renameDevice: (id, label) => fetchJSON(API_CONFIG.endpoints.p2pMyDevice(id), { method: 'PATCH', body: JSON.stringify({ label }) }),
   revokeDevice: (id) => fetchJSON(API_CONFIG.endpoints.p2pMyDevice(id), { method: 'DELETE' }),
+}
+
+// Sharing groups (admin): named sets of paired peers and local accounts to
+// which remotes and federation groups are shared. Not federation groups.
+export const p2pGroupsApi = {
+  list: () => fetchJSON(API_CONFIG.endpoints.p2pGroups),
+  matrix: () => fetchJSON(API_CONFIG.endpoints.p2pGroupMatrix),
+  create: (body) => postJSON(API_CONFIG.endpoints.p2pGroups, body),
+  update: (id, body) => fetchJSON(API_CONFIG.endpoints.p2pGroup(id), { method: 'PATCH', body: JSON.stringify(body) }),
+  remove: (id) => fetchJSON(API_CONFIG.endpoints.p2pGroup(id), { method: 'DELETE' }),
+  assign: (id, kind, rid) => postJSON(API_CONFIG.endpoints.p2pGroupShares(id), { kind, id: rid }),
+  unassign: (id, kind, rid) => fetchJSON(`${API_CONFIG.endpoints.p2pGroupShares(id)}?kind=${encodeURIComponent(kind)}&rid=${encodeURIComponent(rid)}`, { method: 'DELETE' }),
 }
 
 // Federation (admin): the instances that can serve a group and the groups,
