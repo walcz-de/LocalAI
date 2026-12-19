@@ -165,6 +165,9 @@ type NotificationDestination struct {
 // DelegationConnection is one connection of a delegation as an add-on may
 // see it.
 type DelegationConnection struct {
+	// A place that the person granted is an entry of its own; it is a default
+	// when the person added it themselves.
+	//
 	// Default says the connection participates in automatic routing. Older
 	// hosts omit it and use every connection.
 	Default *bool `json:"default,omitempty"`
@@ -325,17 +328,24 @@ type NotifyResult struct {
 	Buttons      bool   `json:"buttons"`
 	Connections  int    `json:"connections,omitempty"`
 	Inbox        bool   `json:"inbox,omitempty"`
+	// ActionsDropped says that the message went to the inbox, which cannot
+	// take an answer, so its actions were left out.
+	ActionsDropped bool `json:"actionsDropped,omitempty"`
 	// Files is one result per file of the request, in the same order.
 	Files []MessageFileResult `json:"files,omitempty"`
 }
 
 var notifyConnectionID = regexp.MustCompile(`^[a-f0-9]{32}$`)
 
+// MaxDefaultDestinations bounds NotifyRequest.DefaultDestinationIDs: eight
+// connections and the places a person added.
+const MaxDefaultDestinations = 40
+
 // Validate checks a notify request and fills the default expiry.
 func (r *NotifyRequest) Validate() error {
 	if r.DefaultDestinationIDs != nil {
-		if r.ConnectionID != "" || *r.DefaultDestinationIDs == nil || len(*r.DefaultDestinationIDs) > 8 {
-			return errors.New("defaultDestinationIds requires automatic routing and at most eight destinations")
+		if r.ConnectionID != "" || *r.DefaultDestinationIDs == nil || len(*r.DefaultDestinationIDs) > MaxDefaultDestinations {
+			return errors.New("defaultDestinationIds requires automatic routing and at most 40 destinations")
 		}
 		for _, id := range *r.DefaultDestinationIDs {
 			if !notifyConnectionID.MatchString(id) {
@@ -473,6 +483,10 @@ type ActionSender struct {
 	ID       string `json:"id"`
 	Name     string `json:"name,omitempty"`
 	Username string `json:"username,omitempty"`
+	// Owner says whether the answer is from the person the delegation belongs
+	// to. An add-on records an answer with false under the name of the sender
+	// and never as that person's own choice. An older host leaves it out.
+	Owner *bool `json:"owner,omitempty"`
 }
 
 // ActionsResult is the result of ConnectorActionsOp.

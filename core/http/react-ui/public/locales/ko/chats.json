@@ -1227,7 +1227,8 @@
       "dashboard": "대시보드",
       "knowledge": "지식",
       "voice_profile": "음성 프로필",
-      "plugin": "플러그인"
+      "plugin": "플러그인",
+      "delivery": "전달 위치"
     },
     "scope": {
       "user": "내 모든 채팅",
@@ -1284,10 +1285,12 @@
     },
     "why": {
       "expired": "하루 넘게 기다렸습니다. 아무것도 저장되지 않았습니다.",
-      "stale": "제안 이후 파일이 바뀌어 아무것도 저장되지 않았습니다."
+      "stale": "제안 이후 파일이 바뀌어 아무것도 저장되지 않았습니다.",
+      "staleDelivery": "제안한 뒤에 전송 위치가 바뀌어 아무것도 저장하지 않았습니다."
     },
     "askAgain": "다시 요청",
     "askAgainText": "파일이 그 사이 바뀌었으니 이 변경을 다시 제안해 주세요: {{summary}} ({{target}})",
+    "askAgainDeliveryText": "이 변경을 다시 제안해 주세요: {{summary}}",
     "announce": {
       "applied": "변경을 적용했습니다.",
       "dismissed": "변경을 거절했습니다.",
@@ -1341,6 +1344,45 @@
       "source": "출처",
       "ref": "브랜치 또는 태그",
       "marketplace": "마켓플레이스 ID"
+    },
+    "delivery": {
+      "help": "확인하기 전에는 아무것도 바뀌지 않습니다.",
+      "title": {
+        "add": "{{addon}} 메시지를 {{place}}(으)로 보낼까요?",
+        "remove": "{{addon}} 메시지를 {{place}}(으)로 그만 보낼까요?",
+        "answer": "{{place}}에서 {{addon}}에 답할 수 있는 사람을 {{old}}에서 {{new}}(으)로 바꿀까요?"
+      },
+      "addon": "애드온",
+      "place": "위치",
+      "before": "현재",
+      "after": "변경 후",
+      "answer": "답할 수 있는 사람",
+      "none": "위치 없음",
+      "another": "다른 곳 선택",
+      "cancel": "취소",
+      "answers": {
+        "me": "본인만",
+        "verified": "인증된 사람",
+        "everyone": "채팅의 모든 사람"
+      },
+      "type": {
+        "own": "내 채팅",
+        "direct": "1:1 채팅",
+        "chat": "채널",
+        "inbox": "LocalAI 알림"
+      },
+      "who": {
+        "me": "본인만",
+        "verified": "인증된 사람",
+        "everyone": "채팅의 모든 사람"
+      },
+      "warn": {
+        "readers": "인증하지 않은 사람을 포함해 그 채팅의 모든 사람이 읽을 수 있습니다.",
+        "any": "{{addon}}은(는) 그곳에 어떤 메시지든 보낼 수 있습니다.",
+        "everyone": "'모든 사람'을 선택하면 누구나 내 이름으로 작업을 승인할 수 있습니다.",
+        "still": "{{addon}}의 자체 설정에 따라 그곳이나 다른 곳으로 계속 보낼 수 있습니다.",
+        "stillDefault": "{{bots}}은(는) {{addon}}의 기본 연결이며 계속 메시지를 받습니다. 자체 설정에 따라 그곳이나 다른 곳으로 계속 보낼 수 있습니다."
+      }
     }
   },
   "proposalsPage": {
@@ -1983,7 +2025,7 @@
       "notApplied": "적용 안 됨",
       "previewStart": "파일의 앞부분입니다.",
       "pageNoDownload": "웹 페이지는 다운로드할 수 없습니다.",
-"pageSealed": "이 파일은 다운로드하거나 미리 볼 수 없습니다.",
+      "pageSealed": "이 파일은 다운로드하거나 미리 볼 수 없습니다.",
       "downloadButton": "다운로드",
       "downloadFile": "{{name}} 다운로드",
       "review": "검토하고 확인",

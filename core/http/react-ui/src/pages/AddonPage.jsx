@@ -13,7 +13,7 @@ import { addonsApi, addonsCatalog } from '../utils/addonsClient'
 import { apiUrl } from '../utils/basePath'
 import { navigationItems } from '../addons/registryState'
 import { controlsOf, hasAddonSettings } from '../addons/hostControls'
-import { attentionItems, setupStatus } from '../addons/delegationModel'
+import { attentionItems, storedConnections, setupStatus } from '../addons/delegationModel'
 import { useAddonRegistry } from '../addons/useAddonRegistry'
 import { validSetupRole } from '../addons/setupEvents'
 import { ADDON_TABS, resolveAddonTab } from '../utils/addonSettings'
@@ -43,6 +43,9 @@ import SetupTab, { SetupError } from '../components/addons/page/SetupTab'
 import SummaryRail from '../components/addons/page/SummaryRail'
 import AgentTools from '../components/addons/page/AgentTools'
 import { useDelegation } from '../components/addons/page/useDelegation'
+import { usePlaces } from '../components/places/usePlaces'
+import { canPlace } from '../components/places/canPlace'
+import { savedChannels, withChannelNames } from '../components/places/placesModel'
 import { changeWords } from '../components/addons/page/words'
 import '../components/addons/addons.css'
 import '../components/addons/page/addonpage.css'
@@ -154,8 +157,18 @@ function Found({ app, actor, reloadRef, stale }) {
     },
     onUndone: () => toastRef.current?.(t('setup.undone'), 'success', undefined, { testId: 'delegation-undone' }),
   })
-  const items = useMemo(() => attentionItems(setup.view, setup.choices, setup.asks), [setup.view, setup.choices, setup.asks])
+  const placing = canPlace(setup.view)
+  const placeData = usePlaces(id, { enabled: placing })
+  const places = placing ? placeData : null
+  // A saved channel that was confirmed as a place no longer needs anything.
+  const items = useMemo(() => attentionItems(setup.view, setup.choices, setup.asks).filter(item => item.kind !== 'channelGone'
+    || savedChannels(places?.data, setup.view.bindings.find(b => b.id === item.id)?.channels, item.id, storedConnections(setup.view).find(c => c.binding === item.id)?.channels).some(c => c.paused))
+    // With places, a paused channel is a row of the places list.
+    .map(item => (item.kind === 'channelGone' && places?.data ? { ...item, kind: 'channelPaused' } : item)),
+  [setup.view, setup.choices, setup.asks, places?.data])
   const status = setupStatus(setup.view, items)
+  // What is drawn names a saved channel by its chat, where LocalAI knows it.
+  const shownSetup = places?.data ? { ...setup, view: withChannelNames(setup.view, places.data) } : setup
 
   const conns = useAddonConnections({ enabled: hasFeature('chats') })
   const hasSettings = Boolean(isAdmin && hasAddonSettings(app))
@@ -179,7 +192,11 @@ function Found({ app, actor, reloadRef, stale }) {
   const openTools = (agent) => go('setup', { tools: agent })
   const openSection = (section) => {
     go('setup')
-    requestAnimationFrame(() => document.getElementById(`ao-section-${section}`)?.scrollIntoView({ block: 'start' }))
+    requestAnimationFrame(() => {
+      const el = document.getElementById(`ao-section-${section}`)
+      if (el?.tagName === 'DETAILS') el.open = true
+      el?.scrollIntoView({ block: 'start' })
+    })
   }
   const openPanel = (role = '') => registry?.openSetup(app, role)
   // ?setup=1[&role=] asks for the setup panel, once.
@@ -296,7 +313,7 @@ function Found({ app, actor, reloadRef, stale }) {
             <OverviewTab app={app} language={i18n.language} isAdmin={isAdmin} setup={setup} state={status} links={navigationItems([app], { language: i18n.language })}
               connections={conns.byAddon[id] || []} agents={conns.agents} kinds={conns.kinds || []} onSetup={() => go('setup')} />
           )}
-          {tab === 'setup' && !picking && <SetupTab app={app} title={title} setup={setup} items={items} onTools={openTools} onSection={openSection} onNavigate={navigate} onPanel={openPanel} />}
+          {tab === 'setup' && !picking && <SetupTab app={app} title={title} setup={shownSetup} items={items} onTools={openTools} onSection={openSection} onNavigate={navigate} onPanel={openPanel} places={places} />}
           {picking && (
             <>
               <SetupError setup={setup} />
@@ -335,7 +352,7 @@ function Found({ app, actor, reloadRef, stale }) {
         </div>
         {rail && (
           <aside className="ao-addon__rail">
-            {setup.anyAsk && <SummaryRail app={app} setup={setup} state={status} />}
+            {setup.anyAsk && <SummaryRail app={app} setup={shownSetup} state={status} places={places} />}
             {tab === 'overview' && <About app={app} isAdmin={isAdmin} source={source} />}
           </aside>
         )}

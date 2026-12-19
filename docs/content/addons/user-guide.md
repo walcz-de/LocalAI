@@ -63,6 +63,24 @@ Open an add-on in **My add-ons** to see what it can do, its settings and its con
 
 Some add-ons ask to act for you when you are not using them, for example to send you a message on one of your connections and read your answer, or to run a model for you. The page of such an add-on has a **Your setup** tab. Choose the connection and the model it may use. A bar then shows what is not saved, with **Discard** and **Save**. Just after a save you can **Undo** it; no Undo is offered when LocalAI cannot put back exactly what you had, and it never allows more than you had.
 
+#### Places
+
+A place is where an add-on can reach you: a channel or chat of one of your bots, or LocalAI notifications. On the add-on's page, **Where it reaches you** lists its places; **Choose places** opens the picker. An add-on can also open the same picker, which saves only what you confirm. You choose the place, and that choice alone lets the add-on send there. It does not make the bot listen or answer in that channel. You choose from a list; there is no chat ID to type, and another person's direct chat is never in it. To add a channel that is missing, list it on the connection. You can send a test message to a place, choose who may answer the add-on's questions there (only you, verified people or everyone in the channel), see whether the last message arrived (a test counts, also one sent before you added the place), and remove the place. The picker only adds places; places you already have are listed under **Already added** there, and you change or remove them on the add-on's page. A place that you add on that page or in a chat gets the add-on's messages, also when the add-on does not name where they go. A place that you confirmed only because the add-on asked for it (for example for one board) gets what the add-on sends there; add it on the page to have it receive the rest too. The summary on the page and the answer in a chat name these places apart from the others. **Default delivery**, under **Advanced** on that page, lists connections that also get the messages for which the add-on names no destination. Adding a place does not change or replace them. Only you can do this, from your own browser. The routes are in the [host operations reference]({{% relref "/addons/contract-reference/host-operations" %}}).
+
+##### Who can answer
+
+When an add-on posts a question or buttons to a channel, a group or a direct chat, you choose for each place and each add-on whose answer counts:
+
+| Choice | Who is accepted |
+|---|---|
+| **Only me** (the default) | An account you verified on that connection and marked **This is me**. |
+| **Verified people** | Any verified person of the connection. |
+| **Everyone here** | Every member of the channel. Any of them can then approve work in your name. |
+
+You can verify a person from the picker itself. Without an account marked **This is me**, **Only me** accepts nobody, and the picker says so. When a verification ends, the add-on still posts there, but answers that need it are refused until you verify again. The choice covers answers to the add-on's own messages only: it does not change whom the bot listens to, and it never lets another person change where the add-on sends.
+
+If authentication is off, LocalAI cannot tell you from any other program that reaches the server, so such a program can also add or remove places. Keep authentication on if others can reach your server.
+
 #### Set it up with an agent
 
 For an add-on that works through an agent of yours, **Set up with an agent** on **Your setup** opens a panel that LocalAI draws. An add-on page can also ask for it to open over itself; it can do nothing else with it. The panel has up to five steps:
@@ -84,13 +102,13 @@ on that connection. Existing connections keep their previous behavior.
 New connections start with the switch off. You can still select them inside
 an add-on that supports individual destinations.
 
-Approve a channel in **Messaging**, then select it in **Your setup** to
-let this add-on use it. You can select several channels on one connection.
-An add-on can send directly to one of them even without a default chat.
-Selecting a channel here leaves the connection's notification chat unchanged.
-Remove the channel from **Your setup** to revoke access for this add-on.
-If a selected channel disappears, choose another one. LocalAI will not
-redirect messages addressed to the missing channel.
+To send to a channel, choose it as a place (see [Places](#places)). You do not
+have to approve it on the connection first. A channel saved for an add-on before
+places existed keeps working while the connection allows it. If the connection no
+longer does, the channel shows as **Paused** under **Where it reaches you**:
+**Confirm again** adds it as a place, and **Remove** takes it off the add-on. An
+add-on can send to a place even when the connection has no default chat, and
+choosing a place leaves the connection's notification chat unchanged.
 
 **What it can do for you**, beside the tabs, shows what is saved, and **Stop everything** takes it all back at once. **Needs you** lists what stops the add-on from working, for example a connection that is off, each with the way to fix it. It sees only their names. A choice of agents made before LocalAI told you about tool names shows them to the add-on only after you **Save** again. Its model calls count against your usage and quota.
 
@@ -117,6 +135,14 @@ A tool that cannot be listed now, for example because its add-on is not ready,
 is marked **Unavailable now** and stays allowed, unless you turn it off.
 
 Three further choices are off until you tick them. **Let it look things up by itself** lets it read with those tools when it likes, without a model run; a tool that may write or act never runs this way. **Let it post in your chats** lets it report back in a chat where you used one of its tools, in the web app or in a direct chat on your connection, never in a group. Its messages carry its name, may offer buttons, and your agent reads them with your next message as information, not as your instructions. **Let it send you notifications** lets it add notifications to your LocalAI inbox, also when you are not using it. They carry its name and icon, can open only its own pages, and reach the browsers where you turned notifications on. **Stop everything**, or unticking it and saving, ends this; what it already sent stays until you delete it.
+
+#### Ask in a chat
+
+You can also ask an assistant, on the web or in a messaging app, for every add-on that can send you messages: "where does Notes send its reports?", "send Notes to this channel", "stop sending Notes to #ops". The assistant has one tool, `delivery`, which appears when you have at least one such add-on. It can read your places and propose a change. It cannot make the change: LocalAI shows you the add-on, the place, and what changes, and nothing is written until you confirm within 24 hours. On the web, confirm on the card, or press **Choose another** to open the picker. In a messaging app, press **Confirm** or **Cancel**, or reply with the words the message gives. No approval mode or other setting skips this step. Runs that start by themselves (triggers, jobs, add-on runs, sub-agents) cannot use the tool, and a turn that a loop, a wait, a goal or a sub-agent's report started cannot propose a change. This also applies to a report that arrives while the chat is answering: from then on, that answer cannot propose a change. Ask again.
+
+In a messaging app a plain "yes" or "ok" does not confirm such a change: press the button, or reply with the word **and the code** of the message. A change that LocalAI could not send to the chat cannot be answered there; confirm it in the web app. The confirmation says who can read the place (also people you have not verified), that the add-on may send any of its messages there, and, if **Everyone** may answer, that any member can then approve work in your name. If authentication is off, a program that can reach your server can send the same request as your browser, so keep authentication on if programs or models with network access must not confirm changes for you.
+
+Only you can use it. In a messaging app your account must be marked **This is me** on the connection, both when you ask and when you confirm. Anyone else gets a short refusal and no information. In a channel that others read, the assistant does not list your places, and the confirmation names only the place you asked about. "Here" means the channel or chat that your message came from, with the bot you wrote to (a thread counts as its channel); a channel does not have to be listed on the connection first. When a place is added, LocalAI sends one line to it, which also shows that it works. A default connection set under **Default delivery** is changed on the add-on's page, not from a chat. A change for one resource of an add-on, for example one board, cannot be made from a chat. So when you remove a place in a chat, LocalAI says that the add-on's own settings, or a default connection, may still send there or elsewhere.
 
 ### Reminders
 

@@ -17,7 +17,9 @@ package delegations
 import (
 	"context"
 	"crypto/rand"
+	"crypto/sha256"
 	"encoding/base32"
+	"encoding/hex"
 	"errors"
 	"slices"
 	"strings"
@@ -93,6 +95,11 @@ type MoreAgents struct {
 	FirstExcluded []ExcludedTool `json:"firstExcluded,omitempty"`
 	// FirstSince is DelegatedAgent.RunToolsSince of the first agent.
 	FirstSince uint64 `json:"firstSince,omitempty"`
+	// Places are the places that the person picked for this add-on, one entry
+	// per connection with only Binding and Places set. They are kept apart
+	// from Connections, so that no automatic routing, no save of the
+	// connections and no older release reads them.
+	Places []Connection `json:"places,omitempty"`
 }
 
 // Connection is one connection of the person that the add-on's messages go
@@ -105,6 +112,114 @@ type Connection struct {
 	Channels []string `json:"channels,omitempty"`
 	Binding  string   `json:"binding"`
 	Purposes []string `json:"purposes,omitempty"`
+	// Places are set only on the entries of Delegation.Places.
+	Places []GrantedPlace `json:"places,omitempty"`
+}
+
+// GrantedPlace is one chat of a connection where the person lets the add-on
+// post. It needs no listing on the connection, and grants no other chat.
+type GrantedPlace struct {
+	Chat  string `json:"chat"`
+	Label string `json:"label,omitempty"`
+	// Answer says who may answer the actions of a message posted there, one of
+	// the Answer* values. Empty is AnswerMe.
+	Answer string `json:"answer,omitempty"`
+	// Nonce is random and set by the store when the place is granted. It is
+	// part of the destination ID, so that the actions and queued messages of
+	// a removed grant stay dead when the same chat is granted again.
+	Nonce string `json:"nonce,omitempty"`
+	// Receives says that the person added the place on the add-on's page or
+	// in a chat, so it also gets the messages that name no destination. A
+	// place that the add-on asked for is the add-on's to use by name.
+	Receives bool `json:"receives,omitempty"`
+	// Saved says that the chat was a channel saved for the add-on before
+	// places existed. The place keeps the IDs that channel had.
+	Saved bool `json:"saved,omitempty"`
+}
+
+// Who may answer a message that was posted to a place.
+const (
+	// AnswerMe is a live pairing that the owner marked as their own.
+	AnswerMe = "me"
+	// AnswerVerified is any live pairing of the connection.
+	AnswerVerified = "verified"
+	// AnswerEveryone is any member of the chat.
+	AnswerEveryone = "everyone"
+)
+
+// InboxPlace is the reserved Binding and Chat of the LocalAI inbox held as a
+// place. It is not the consent of InboxAllowed.
+const InboxPlace = "inbox"
+
+// Places lists the places of the delegation, one entry per connection.
+func (d Delegation) Places() []Connection {
+	m := d.current()
+	if m == nil {
+		return nil
+	}
+	var out []Connection
+	for _, c := range m.Places {
+		c.Places = slices.Clone(c.Places)
+		out = append(out, c)
+	}
+	return out
+}
+
+// Place returns the granted place that has the destination ID.
+func (d Delegation) Place(destinationID string) (binding string, p GrantedPlace, ok bool) {
+	for _, c := range d.Places() {
+		for _, p := range c.Places {
+			if _, id := d.PlaceSelectors(c.Binding, p); id == destinationID {
+				return c.Binding, p, true
+			}
+		}
+	}
+	return "", GrantedPlace{}, false
+}
+
+// PlaceSelectors are the IDs by which the add-on names a place: the one of
+// its entry in the list of connections, and the one of the destination. They
+// differ from those of the connection itself, so a place never stands for its
+// notification chat, and they stay while the delegation does. A place that was
+// a saved channel keeps the IDs that channel had, which the add-on may have
+// stored. A selector is never authority to send.
+func (d Delegation) PlaceSelectors(binding string, p GrantedPlace) (connectionID, destinationID string) {
+	if p.Saved {
+		return d.selector(binding), d.selector("channel\x00" + binding + "\x00" + p.Chat)
+	}
+	return d.selector("places\x00" + binding + "\x00" + p.Chat), d.selector("place\x00" + binding + "\x00" + p.Chat + "\x00" + p.Nonce)
+}
+
+// ReceiveSelector is the ID of the entry that shows a saved channel as a
+// default destination: its own entry keeps the ID of the connection.
+func (d Delegation) ReceiveSelector(binding string, p GrantedPlace) string {
+	return d.selector("receive\x00" + binding + "\x00" + p.Chat + "\x00" + p.Nonce)
+}
+
+func (d Delegation) selector(s string) string {
+	sum := sha256.Sum256([]byte(d.ID + "\x00" + s))
+	return hex.EncodeToString(sum[:16])
+}
+
+// PlaceAt is the place that a message names by these IDs. Without a
+// destination ID only the own entry of a place that receives names it, for an
+// add-on that knows connections and no destinations.
+func (d Delegation) PlaceAt(connectionID, destinationID string) (binding string, p GrantedPlace, ok bool) {
+	for _, c := range d.Places() {
+		for _, p := range c.Places {
+			connection, destination := d.PlaceSelectors(c.Binding, p)
+			own := connection
+			if p.Saved {
+				own = d.ReceiveSelector(c.Binding, p)
+			}
+			switch {
+			case destinationID == "" && p.Receives && connectionID == own,
+				destinationID == destination && (connectionID == connection || connectionID == own):
+				return c.Binding, p, true
+			}
+		}
+	}
+	return "", GrantedPlace{}, false
 }
 
 func (c Connection) Automatic() bool { return c.Default == nil || *c.Default }
@@ -141,10 +256,12 @@ type setOptions struct {
 	// The consent to reminders only.
 	remindInbox bool
 	remind      []Connection
+	// places is never set by a SetOption: only ChangePlaces writes it.
+	places []Connection
 }
 
 func (o setOptions) zero() bool {
-	return !o.toolNames && !o.toolCalls && !o.conversations && !o.inbox && len(o.connections) == 0 && !o.remindInbox && len(o.remind) == 0
+	return !o.toolNames && !o.toolCalls && !o.conversations && !o.inbox && len(o.connections) == 0 && !o.remindInbox && len(o.remind) == 0 && len(o.places) == 0
 }
 
 // WithConnections records the connections of the messages with their
@@ -230,7 +347,7 @@ func (d Delegation) options() setOptions {
 	var o setOptions
 	if m := d.current(); m != nil {
 		o = setOptions{toolNames: m.ToolNames, toolCalls: m.ToolCalls, conversations: m.Conversations, inbox: m.Inbox,
-			connections: d.Connections(), remindInbox: m.RemindInbox, remind: slices.Clone(m.RemindConnections)}
+			connections: d.Connections(), remindInbox: m.RemindInbox, remind: slices.Clone(m.RemindConnections), places: d.Places()}
 	}
 	return o
 }
@@ -380,7 +497,7 @@ func (d *Delegation) setAgents(list []DelegatedAgent, at time.Time, o setOptions
 	// when the list is empty.
 	if len(rest) > 0 || len(firstRoles) > 0 || firstMode != "" || len(firstExcluded) > 0 || firstSince != 0 || !o.zero() {
 		d.More = &MoreAgents{At: at.UnixMicro(), Agents: rest, ToolNames: o.toolNames, ToolCalls: o.toolCalls, Conversations: o.conversations, Inbox: o.inbox,
-			Connections: o.connections, RemindInbox: o.remindInbox, RemindConnections: o.remind, FirstRoles: firstRoles, FirstMode: firstMode, FirstExcluded: firstExcluded, FirstSince: firstSince}
+			Connections: o.connections, RemindInbox: o.remindInbox, RemindConnections: o.remind, FirstRoles: firstRoles, FirstMode: firstMode, FirstExcluded: firstExcluded, FirstSince: firstSince, Places: o.places}
 		if slices.ContainsFunc(o.connections, func(c Connection) bool { return !c.Automatic() }) {
 			d.More.Grants = o.connections
 			d.More.Connections = slices.DeleteFunc(slices.Clone(o.connections), func(c Connection) bool { return !c.Automatic() })
@@ -394,7 +511,7 @@ func (d *Delegation) touch(at time.Time) { d.setAgents(d.Agents(), at, d.options
 // choose is setAgents with the options of a choice. Without WithConnections
 // the connections are those of the binding alone: a choice is a whole one.
 func (d *Delegation) choose(list []DelegatedAgent, at time.Time, opts []SetOption) {
-	var o setOptions
+	o := setOptions{places: d.Places()}
 	for _, f := range opts {
 		f(&o)
 	}
@@ -404,6 +521,62 @@ func (d *Delegation) choose(list []DelegatedAgent, at time.Time, opts []SetOptio
 		d.Binding = FirstAutomatic(o.connections)
 	}
 	d.setAgents(list, at, o)
+}
+
+// changePlaces replaces the places of d and keeps everything else.
+func (d *Delegation) changePlaces(at time.Time, change func([]Connection) ([]Connection, error)) error {
+	o := d.options()
+	before := d.Places()
+	places, err := change(d.Places())
+	if err != nil {
+		return err
+	}
+	for i := range places {
+		places[i].Places = slices.Clone(places[i].Places)
+		for j := range places[i].Places {
+			if p := &places[i].Places[j]; p.Nonce == "" {
+				p.Nonce = random(10)
+				p.Saved = slices.ContainsFunc(o.connections, func(c Connection) bool {
+					return c.Binding == places[i].Binding && slices.Contains(c.Channels, p.Chat)
+				})
+			}
+		}
+	}
+	// A saved channel that is removed as a place is removed as a channel too,
+	// or it would go on receiving what names it.
+	for _, was := range before {
+		for _, p := range was.Places {
+			if p.Saved && !slices.ContainsFunc(places, func(c Connection) bool {
+				return c.Binding == was.Binding && slices.ContainsFunc(c.Places, func(q GrantedPlace) bool { return q.Chat == p.Chat })
+			}) {
+				o.dropChannel(was.Binding, p.Chat)
+			}
+		}
+	}
+	o.places = places
+	d.setAgents(d.Agents(), at, o)
+	return nil
+}
+
+// removeChannel takes one saved channel off the connection of binding and
+// keeps everything else. It reports whether there was one.
+func (d *Delegation) removeChannel(at time.Time, binding, channel string) bool {
+	o := d.options()
+	found := o.dropChannel(binding, channel)
+	if found {
+		d.setAgents(d.Agents(), at, o)
+	}
+	return found
+}
+
+func (o *setOptions) dropChannel(binding, channel string) (found bool) {
+	for i, c := range o.connections {
+		if c.Binding == binding && slices.Contains(c.Channels, channel) {
+			o.connections[i].Channels = slices.DeleteFunc(slices.Clone(c.Channels), func(id string) bool { return id == channel })
+			found = true
+		}
+	}
+	return found
 }
 
 // AgentTool is a tool the person allowed: its name, who serves it and a
@@ -449,7 +622,9 @@ type Action struct {
 	SenderID       string `gorm:"size:255"`
 	SenderName     string `gorm:"size:255"`
 	SenderUsername string `gorm:"size:255"`
-	DeliveredAt    *time.Time
+	// SenderOwner is nil for an answer stored before the host kept it.
+	SenderOwner *bool
+	DeliveredAt *time.Time
 	// Conversation and HostChat are set on the actions of a message posted
 	// into a conversation: the handle the add-on knows, and the chat ID. In a
 	// chat of the web UI there is no connection, so Binding and Chat are
@@ -461,6 +636,9 @@ type Action struct {
 type NotificationRoute struct {
 	ConnectionID, DestinationID, Purpose, ResourceID string
 	AgentID, Kind                                    string
+	// Place says that the message went to a granted place, whose Answer
+	// decides who may answer it.
+	Place bool
 }
 
 func (Action) TableName() string { return "addon_notify_actions" }
@@ -485,7 +663,11 @@ func newConversation(d Delegation, chatID string, now time.Time) Conversation {
 }
 
 // Sender is who answered an action.
-type Sender struct{ ID, Name, Username string }
+type Sender struct {
+	ID, Name, Username string
+	// Owner says that the account of the delegation answered.
+	Owner bool
+}
 
 // Errors of the store.
 var (
@@ -522,8 +704,29 @@ type Store interface {
 	// DeleteConversations removes every record of a delegation, when the
 	// person takes the consent back.
 	DeleteConversations(ctx context.Context, delegationID string) error
-	// Delete removes it, with its conversations. Deleting nothing is not an
-	// error.
+	// ChangePlaces replaces the places of the person's delegation for the
+	// add-on with what change returns, and creates the delegation when a place
+	// is added and there is none. It is the only writer of the places. Only a
+	// request of the person may lead here: never a host operation of an
+	// add-on, a tool or a model.
+	ChangePlaces(ctx context.Context, userID, addonID string, now time.Time, change func([]Connection) ([]Connection, error)) (Delegation, error)
+	// RemoveChannel takes one channel saved before places existed off the
+	// delegation. It succeeds when there is none.
+	RemoveChannel(ctx context.Context, userID, addonID, binding, channel string, now time.Time) error
+	// RecordDelivery keeps how the last message to a granted place went. It
+	// does nothing for a destination that is not granted now.
+	RecordDelivery(ctx context.Context, userID, addonID, destinationID string, v Delivery) error
+	// RecordTest keeps how a test message to the chat of a binding went. For
+	// a granted place it is its last delivery; for any other it becomes one
+	// when the place is granted. The caller must have checked that the person
+	// can list the place.
+	RecordTest(ctx context.Context, userID, addonID, binding, chat string, v Delivery) error
+	// Deliveries are the last deliveries of the granted places, by
+	// destination ID, and the tests of places not granted yet under keys
+	// that are no destination ID.
+	Deliveries(ctx context.Context, userID, addonID string) (map[string]Delivery, error)
+	// Delete removes it, with its conversations and deliveries. Deleting
+	// nothing is not an error.
 	Delete(ctx context.Context, userID, addonID string) error
 	// AddActions stores the actions of one message.
 	AddActions(ctx context.Context, actions []Action) error

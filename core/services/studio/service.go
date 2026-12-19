@@ -748,6 +748,9 @@ func New(d Deps) (*Service, error) {
 	if err := s.registerOpenPage(); err != nil {
 		return nil, err
 	}
+	if err := s.registerDeliveryTools(); err != nil {
+		return nil, err
+	}
 	if err := s.registerTriggerTools(); err != nil {
 		return nil, err
 	}
@@ -1490,6 +1493,8 @@ func joinPending(taken []store.Pending, msg session.Message) session.Message {
 	msg.Note = strings.Join(notes, "") + msg.Note
 	msg.Attachments = append(atts, msg.Attachments...)
 	msg.Sender = mergeSender(senders)
+	// The mark of the report did not wait with its words.
+	msg.Report = msg.Report || slices.ContainsFunc(taken, isReport)
 	// A message that brings its own rights is taken alone (see setUpApart).
 	if taken[0].SetBy != nil {
 		msg.SetBy = taken[0].SetBy
@@ -1947,6 +1952,7 @@ func (s *Service) startTurn(ctx context.Context, p, conv, runID string, msg sess
 	k := key(p, conv)
 	// The tools of the turn are built with what its record holds now.
 	s.access.setStanding(conv, s.standingFor(ctx, p, conv, msg))
+	s.access.setSelfStarted(conv, msg.Loop != nil || msg.Goal || msg.Report || msg.Resume || msg.HostNote != "" || msg.SetBy != nil)
 	// Before the turn: its tools write to the place of the chat. A turn that
 	// does not start leaves the place as it was.
 	before, had := s.chatDestination(ctx, p, conv)
@@ -2368,6 +2374,9 @@ func (s *Service) inputs(a workspace.Actor) func() ([]string, func(error)) {
 		}
 		// Before the model gets them, so that no call it makes for them is
 		// checked without their senders.
+		if slices.ContainsFunc(taken, isReport) {
+			s.access.setSelfStarted(a.ChatID, true)
+		}
 		s.mu.Lock()
 		if r := s.runs[key(a.Principal, a.ChatID)]; r != nil {
 			for _, t := range taken {
@@ -2394,7 +2403,7 @@ func (s *Service) inputs(a workspace.Actor) func() ([]string, func(error)) {
 				s.access.narrow(a.ChatID, g)
 			}
 		} else if cur, held := s.access.get(a.ChatID); held && cur.Typed {
-			s.access.narrow(a.ChatID, turnGrant{})
+			s.access.narrow(a.ChatID, turnGrant{ByOwner: ownersWork(taken)})
 		}
 		return texts, func(err error) {
 			if err != nil {

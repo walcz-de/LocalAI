@@ -1227,7 +1227,8 @@
       "dashboard": "Dasbor",
       "knowledge": "Pengetahuan",
       "voice_profile": "Profil suara",
-      "plugin": "Plugin"
+      "plugin": "Plugin",
+      "delivery": "Tempat pengiriman"
     },
     "scope": {
       "user": "Semua obrolan Anda",
@@ -1284,10 +1285,12 @@
     },
     "why": {
       "expired": "Menunggu lebih dari sehari. Tidak ada yang disimpan.",
-      "stale": "Berkas berubah setelah usulan dibuat, jadi tidak ada yang disimpan."
+      "stale": "Berkas berubah setelah usulan dibuat, jadi tidak ada yang disimpan.",
+      "staleDelivery": "Tujuan berubah setelah usulan ini, jadi tidak ada yang disimpan."
     },
     "askAgain": "Minta lagi",
     "askAgainText": "Tolong usulkan perubahan ini lagi, berkas sudah berubah sejak itu: {{summary}} ({{target}})",
+    "askAgainDeliveryText": "Ajukan kembali perubahan ini: {{summary}}",
     "announce": {
       "applied": "Perubahan diterapkan.",
       "dismissed": "Perubahan ditolak.",
@@ -1341,6 +1344,45 @@
       "source": "Sumber",
       "ref": "Branch atau tag",
       "marketplace": "ID marketplace"
+    },
+    "delivery": {
+      "help": "Tidak ada yang berubah sebelum Anda mengonfirmasi.",
+      "title": {
+        "add": "Kirim pesan {{addon}} ke {{place}}?",
+        "remove": "Berhenti mengirim pesan {{addon}} ke {{place}}?",
+        "answer": "Ubah siapa yang boleh menjawab {{addon}} di {{place}}: dari {{old}} menjadi {{new}}?"
+      },
+      "addon": "Add-on",
+      "place": "Tempat",
+      "before": "Sekarang",
+      "after": "Sesudahnya",
+      "answer": "Siapa yang boleh menjawab",
+      "none": "Tidak ada tempat",
+      "another": "Pilih yang lain",
+      "cancel": "Batal",
+      "answers": {
+        "me": "Hanya Anda",
+        "verified": "Orang terverifikasi",
+        "everyone": "Semua di obrolan"
+      },
+      "type": {
+        "own": "Obrolan Anda",
+        "direct": "Obrolan langsung",
+        "chat": "Sebuah kanal",
+        "inbox": "Notifikasi LocalAI"
+      },
+      "who": {
+        "me": "hanya Anda",
+        "verified": "orang terverifikasi",
+        "everyone": "semua di obrolan"
+      },
+      "warn": {
+        "readers": "Semua orang di obrolan itu dapat membacanya, termasuk orang yang belum Anda verifikasi.",
+        "any": "{{addon}} dapat mengirim pesan apa pun miliknya ke sana.",
+        "everyone": "Dengan Semua, anggota mana pun dapat menyetujui pekerjaan atas nama Anda.",
+        "still": "Pengaturan milik {{addon}} masih dapat mengirim ke sana atau ke tempat lain.",
+        "stillDefault": "{{bots}} adalah koneksi default {{addon}} dan masih menerima pesannya. Pengaturannya sendiri masih dapat mengirim ke sana atau ke tempat lain."
+      }
     }
   },
   "proposalsPage": {
@@ -1983,7 +2025,7 @@
       "notApplied": "Tidak diterapkan",
       "previewStart": "Bagian awal berkas.",
       "pageNoDownload": "Halaman web tidak disediakan untuk diunduh.",
-"pageSealed": "File ini tidak dapat diunduh atau dipratinjau.",
+      "pageSealed": "File ini tidak dapat diunduh atau dipratinjau.",
       "downloadButton": "Unduh",
       "downloadFile": "Unduh {{name}}",
       "review": "Tinjau dan konfirmasi",
