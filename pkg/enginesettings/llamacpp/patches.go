@@ -263,7 +263,7 @@ var PatchSwitches = []PatchSwitch{
 		Quality: "Greedy replies to 4K code prompts differed in all three paired runs; perplexity +0.080% on one test.",
 		Option:  "localai_gdn_mma", Env: "LLAMA_LOCALAI_GDN_MMA",
 		Patch: "0107-gdn-mma.patch", Default: PatchAuto, Hardware: "NVIDIA CUDA",
-		Doc: "Auto also permits the tensor core kernel on SM80, Jetson AGX Orin and Thor. Off disables this kernel even where upstream uses it. Results can differ even with greedy decoding.",
+		Doc: "Auto also permits the tensor core kernel on SM80, Jetson AGX Orin and Thor. Off keeps the upstream choice: the kernel runs only where upstream runs it. Results can differ even with greedy decoding.",
 	},
 	{
 		Row:    RowPrompts,
@@ -316,6 +316,19 @@ var PatchSwitches = []PatchSwitch{
 		Patch: "0134-cuda-prefill-framework.patch", Default: PatchAuto, Hardware: "NVIDIA CUDA",
 		Doc: "Prompt processing on NVIDIA GPUs: a framework in the CUDA backend lets one kernel do the work of several graph nodes and write the quantized input of the next matrix multiplication directly, so the separate quantize pass is skipped. This option covers only the fusions whose output is bit-identical to the unfused path; a fusion that changes the numbers gets its own option. Auto runs the exact fusions that are marked for it on DGX Spark (GB10) and Jetson Thor. Today that is the shared-expert tail of mixture-of-experts models (sigmoid gate, multiply and add in one kernel), which was 0.2% to 0.8% faster on prompts of 4K and 16K tokens in every round on GB10 and Thor. A self-test fusion (RMS norm and multiply writing the quantized input of the next matrix multiplication) runs only when the option is on. Off runs the upstream code.",
 	},
+	{
+		Row:    RowPrompts,
+		Option: "localai_ext_hc_pre", Env: "LLAMA_LOCALAI_EXT_HC_PRE",
+		Patch: "ggml-ext/core/localai-ext-switches.h", Default: PatchAuto, Hardware: "NVIDIA CUDA",
+		Doc: "Prompt reading of Qwen4 models whose hyper-connection mix stores its down and inject weights as two tensors (the layout of the public NVFP4 file): the norm, both matmuls, the gate and the stream mix run as one operation that the model graph builder emits, so the mix reads the stream once. The output is bit-identical to the upstream nodes. Auto runs it on DGX Spark (GB10) and Jetson Thor, where prompts of 4K and 16K tokens were 19% and 5% faster and decode was unchanged. On runs it on every NVIDIA GPU. Off runs the upstream nodes. Files that keep the down and inject weights in one tensor are not changed by this switch: they keep the fusion of the hc_norm switch.",
+	},
+	{
+		Row: RowPrompts, ChangesOutput: true, Maximum: true,
+		Quality: "Mean KL 0.039 at a 4K and 0.053 at a 16K context against the default output, the same top token at 93.4% and 93.4%; a change of the batch size alone gives 0.040 and 0.053 on the same text (Qwen4-35B-A3B).",
+		Option:  "localai_int8_dense_wide", Env: "LLAMA_LOCALAI_INT8_DENSE_WIDE",
+		Patch: "0146-cuda-int8-dense-wide.patch", Default: PatchOff, Hardware: "NVIDIA CUDA",
+		Doc: "Prompt batches of 128 tokens or more: the attention input projections (attn_qkv, attn_gate, attn_k, attn_v and the indexer projections) and the shared expert from layer 8 on run as the int8 matrix multiplication of localai_int8_dense, where the quantized one ran before. A model whose file keeps attn_qkv and attn_gate as separate tensors, such as the public NVFP4 file of Qwen4-35B-A3B, gains the most. This changes the numerical output: on Qwen4-35B-A3B the mean KL divergence to the default output is 0.039 at a 4K and 0.053 at a 16K context, the same top token at 93.4% and 93.4% of positions, which is as much as a change of the batch size alone gives on the same text (0.040 and 0.053). A prompt of 4096 tokens was read 4.5% faster and one of 16,384 tokens 4.0% faster on DGX Spark (GB10). Off by default; On runs it on every NVIDIA GPU from Ampere on. Needs localai_int8_dense to be on or Auto for the GPU.",
+	},
 }
 
 // GroupPatches is the editor section of the patch switches.
@@ -338,7 +351,7 @@ func patchFlags() []es.Flag {
 // maximumQuality is the measured line each row shows for its Maximum level:
 // the figures of its Maximum switches, as the patch notes record them.
 var maximumQuality = map[string]string{
-	RowPrompts: "Output differs slightly: mean KL 0.006 to 0.014 against the exact path, same top token at 96% to 98% of positions (Qwen4-35B-A3B).",
+	RowPrompts: "Output differs slightly: mean KL 0.006 to 0.014 against the exact path, same top token at 96% to 98% of positions; the wider int8 matrix multiplication adds a change about the size of a change of the batch size (Qwen4-35B-A3B).",
 	RowReplies: "Output can differ in the last bits, and a greedy reply can differ; the gain is measured on Jetson Thor and GB10 only.",
 }
 
