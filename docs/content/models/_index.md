@@ -1180,6 +1180,8 @@ You can find already some open licensed models in the [LocalAI gallery](https://
 
 If the model is not in the gallery, write a model configuration file and install it with the `config_url` or `url` parameter. See [Model configuration]({{% relref "/models/model-configuration" %}}).
 
+The preload also accepts an `id` that no gallery has, if the models directory already holds a configuration of that name (a hand-written configuration, for example). It installs nothing for that `id`, and the start continues. A gallery model is installed again as before, also when its configuration exists.
+
 {{% /callout %}}
 
 ### Override a model name

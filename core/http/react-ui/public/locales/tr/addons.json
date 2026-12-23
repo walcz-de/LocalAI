@@ -168,7 +168,7 @@
     "browse": "Eklenti bul",
     "builtinDetail": "Bu eklenti LocalAI ile birlikte gelir.",
     "close": "Kapat",
-    "limitBody": "Kenar çubuğu en fazla sekiz sabitlenmiş eklenti gösterir. Önce birinin sabitlemesini kaldır.",
+    "limitBody": "En fazla sekiz eklenti sabitleyebilirsiniz. Önce birini kaldırın.",
     "limitTitle": "Sekiz eklenti sabitlenmiş",
     "moveEarlier": "{{name}} öne taşı",
     "moveLater": "{{name}} arkaya taşı",
@@ -182,7 +182,10 @@
       "starting": "başlıyor"
     },
     "stopped": "Kapalı",
-    "unpin": "{{name}} sabitlemesini kaldır"
+    "unpin": "{{name}} sabitlemesini kaldır",
+    "adminLimitTitle": "Herkes için sekiz eklenti sabitlenmiş",
+    "adminLimitBody": "Herkes için en fazla sekiz eklenti sabitlenebilir. Önce birini kaldırın.",
+    "pinFailed": "Sabitlenen öğeler değiştirilemedi: {{message}}"
   },
   "errors": {
     "auth": "Oturumun kapalı. Yeniden giriş yap.",
@@ -481,7 +484,10 @@
     "broken": "Bu dosya burada gösterilemiyor.",
     "left": "Bu sayfa başka bir sayfa açmaya çalıştı, bu yüzden kapatıldı.",
     "frameTitle": "{{name}} önizlemesi",
-    "retry": "Yeniden dene"
+    "retry": "Yeniden dene",
+    "pdfPage": "Sayfa {{page}} / {{total}}",
+    "pdfTruncated": "Yalnızca ilk {{pages}} sayfa gösteriliyor.",
+    "expand": "Daha büyük görünüm"
   },
   "artifact": {
     "title": "Dosya hazır",
@@ -867,7 +873,9 @@
     "setUpNamed": "{{name}} kur",
     "review": "İncele",
     "reviewNamed": "{{name}} incele",
-    "updateTo": "{{version}} sürümüne güncelle"
+    "updateTo": "{{version}} sürümüne güncelle",
+    "pinForAll": "Herkes için sabitle",
+    "unpinForAll": "Herkes için sabitlemeyi kaldır"
   },
   "preview": {
     "screenshots": "Ekran görüntüleri",
@@ -1350,7 +1358,7 @@
       "commands_other": "{{count}} komut",
       "agents_one": "{{count}} ajan",
       "agents_other": "{{count}} ajan",
-      "hooks_one": "{{count}} hook",
+      "hooks_one": "{{count}} kancası",
       "hooks_other": "{{count}} hook",
       "connects": "{{host}} adresine bağlanır",
       "connectsTitle": "Bu plugin'in uzak bir MCP sunucusu {{host}} adresine bağlanır.",
