@@ -379,8 +379,6 @@
     "state": "状态",
     "actions": "操作",
     "replicaTitle": "此节点上的副本 {{n}}",
-    "viewLogs": "查看日志",
-    "unload": "卸载模型…",
     "placementNote": "模型的部署位置由调度器及以下规则决定：",
     "placementLink": "部署规则",
     "installedBackends": "已安装的后端",
@@ -467,7 +465,7 @@
     "unsatisfiable": "在 {{time}} 前无法满足",
     "unsatisfiableTitle": "协调器无法满足此规则（容量耗尽）。将在 {{when}} 前重试，或在节点加入或离开时提前重试。",
     "edit": "编辑规则",
-    "delete": "删除规则",
+    "delete": "删除规则…",
     "saved": "部署规则已保存",
     "saveFailed": "保存规则失败：{{message}}",
     "removed": "部署规则已移除",
@@ -493,7 +491,17 @@
     },
     "loadFailed": "无法加载放置规则。",
     "editNamed": "编辑 {{name}}",
-    "deleteNamed": "删除 {{name}}"
+    "deleteNamed": "删除 {{name}}",
+    "filter": {
+      "all": "全部",
+      "search": "按模型搜索规则",
+      "kind": "按类型筛选规则",
+      "attention": "需要关注（{{n}}）",
+      "showing": "显示 {{shown}} / {{total}}",
+      "noneTitle": "没有匹配的规则",
+      "none": "没有规则符合此搜索和筛选条件。",
+      "clear": "清除筛选"
+    }
   },
   "matrix": {
     "title": "部署预览",
@@ -508,6 +516,9 @@
     "more": "显示 {{shown}} / {{total}} 个节点。"
   },
   "sheet": {
+    "replace": "替换规则",
+    "editExisting": "编辑该规则",
+    "exists": "{{name}} 已有规则。保存将替换其标签、副本数和路由设置。",
     "newTitle": "新建规则",
     "editTitle": "编辑规则",
     "desc": "选择模型、副本数及部署位置。",
@@ -789,5 +800,16 @@
       "never_other": "{{count}} 个从不执行",
       "review": "按节点查看"
     }
+  },
+  "localMachine": {
+    "name": "本机",
+    "running_one": "当前运行 {{count}} 个模型。",
+    "running_other": "当前运行 {{count}} 个模型。",
+    "idle": "当前未运行模型。",
+    "rule": "仅当没有工作节点能够提供模型时，本机才加载模型。",
+    "workers_one": "{{count}} 个工作节点中 {{healthy}} 个健康",
+    "workers_other": "{{count}} 个工作节点中 {{healthy}} 个健康",
+    "noWorkers": "没有已连接的工作节点",
+    "openWorkers": "打开工作节点"
   }
 }

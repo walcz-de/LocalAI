@@ -239,7 +239,7 @@
     "unsatisfiable": "Insoddisfacibile fino a {{time}}",
     "unsatisfiableTitle": "Il reconciler non ha potuto soddisfare questa regola (capacità esaurita). Riprova entro {{when}}, o prima quando un nodo entra o esce.",
     "edit": "Modifica regola",
-    "delete": "Elimina regola",
+    "delete": "Elimina regola…",
     "saved": "Regola di posizionamento salvata",
     "saveFailed": "Salvataggio della regola non riuscito: {{message}}",
     "removed": "Regola di posizionamento rimossa",
@@ -265,7 +265,17 @@
     },
     "loadFailed": "Impossibile caricare le regole di posizionamento.",
     "editNamed": "Modifica {{name}}",
-    "deleteNamed": "Elimina {{name}}"
+    "deleteNamed": "Elimina {{name}}",
+    "filter": {
+      "all": "Tutte",
+      "search": "Cerca regole per modello",
+      "kind": "Filtra le regole per tipo",
+      "attention": "Richiedono attenzione ({{n}})",
+      "showing": "Mostrate {{shown}} di {{total}}",
+      "noneTitle": "Nessuna regola corrisponde",
+      "none": "Nessuna regola corrisponde a questa ricerca e a questi filtri.",
+      "clear": "Cancella i filtri"
+    }
   },
   "failover": {
     "lostConnection": "Connessione:",
@@ -372,8 +382,6 @@
     "state": "Stato",
     "actions": "Azioni",
     "replicaTitle": "Replica {{n}} su questo nodo",
-    "viewLogs": "Visualizza log",
-    "unload": "Rimuovi modello dalla memoria…",
     "placementNote": "La posizione dei modelli dipende dallo scheduler e dalle",
     "placementLink": "regole di posizionamento",
     "installedBackends": "Backend installati",
@@ -477,6 +485,17 @@
       "never_other": "{{count}} non lo fanno mai",
       "review": "Rivedi nodo per nodo"
     }
+  },
+  "localMachine": {
+    "name": "Questa macchina",
+    "running_one": "esegue ora {{count}} modello.",
+    "running_other": "esegue ora {{count}} modelli.",
+    "idle": "non esegue alcun modello ora.",
+    "rule": "Carica un modello solo quando nessun worker può servirlo.",
+    "workers_one": "{{healthy}} di {{count}} worker in salute",
+    "workers_other": "{{healthy}} di {{count}} worker in salute",
+    "noWorkers": "Nessun worker collegato",
+    "openWorkers": "Apri i worker"
   },
   "attention": {
     "connection": "Problema di connessione",
@@ -715,6 +734,9 @@
     "more": "{{shown}} nodi visualizzati su {{total}}."
   },
   "sheet": {
+    "replace": "Sostituisci regola",
+    "editExisting": "Modifica quella regola",
+    "exists": "{{name}} ha già una regola. Il salvataggio sostituisce etichette, numero di repliche e instradamento.",
     "newTitle": "Nuova regola",
     "editTitle": "Modifica regola",
     "desc": "Scegli il modello, il numero di repliche e dove eseguirle.",

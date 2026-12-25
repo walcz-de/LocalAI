@@ -379,8 +379,6 @@
     "state": "Durum",
     "actions": "İşlemler",
     "replicaTitle": "Bu düğümde replika {{n}}",
-    "viewLogs": "Günlükleri görüntüle",
-    "unload": "Modeli kaldır…",
     "placementNote": "Modellerin nereye gideceğine zamanlayıcı ve şunlar karar verir:",
     "placementLink": "yerleşim kuralları",
     "installedBackends": "Kurulu backend'ler",
@@ -467,7 +465,7 @@
     "unsatisfiable": "{{time}} zamanına kadar karşılanamaz",
     "unsatisfiableTitle": "Uzlaştırıcı bu kuralı karşılayamadı (kapasite tükendi). {{when}} zamanına kadar veya bir düğüm katıldığında ya da ayrıldığında daha erken yeniden dener.",
     "edit": "Kuralı düzenle",
-    "delete": "Kuralı sil",
+    "delete": "Kuralı sil…",
     "saved": "Yerleşim kuralı kaydedildi",
     "saveFailed": "Kural kaydedilemedi: {{message}}",
     "removed": "Yerleşim kuralı kaldırıldı",
@@ -493,7 +491,17 @@
     },
     "loadFailed": "Yerleşim kuralları yüklenemedi.",
     "editNamed": "{{name}} düzenle",
-    "deleteNamed": "{{name}} sil"
+    "deleteNamed": "{{name}} sil",
+    "filter": {
+      "all": "Tümü",
+      "search": "Kuralları modele göre ara",
+      "kind": "Kuralları türe göre süz",
+      "attention": "Dikkat gerektirenler ({{n}})",
+      "showing": "{{total}} kuraldan {{shown}} tanesi gösteriliyor",
+      "noneTitle": "Eşleşen kural yok",
+      "none": "Bu arama ve filtrelerle eşleşen kural yok.",
+      "clear": "Filtreleri temizle"
+    }
   },
   "matrix": {
     "title": "Yerleşim önizlemesi",
@@ -508,6 +516,9 @@
     "more": "{{total}} düğümden {{shown}} tanesi gösteriliyor."
   },
   "sheet": {
+    "replace": "Kuralı değiştir",
+    "editExisting": "O kuralı düzenle",
+    "exists": "{{name}} için zaten bir kural var. Kaydetmek etiketlerini, kopya sayılarını ve yönlendirmesini değiştirir.",
     "newTitle": "Yeni kural",
     "editTitle": "Kuralı düzenle",
     "desc": "Modeli, kaç replika olacağını ve nerede çalışacağını seç.",
@@ -789,5 +800,16 @@
       "never_other": "{{count}} düğüm hiç yapmıyor",
       "review": "Düğüm başına gözden geçir"
     }
+  },
+  "localMachine": {
+    "name": "Bu makine",
+    "running_one": "şu anda {{count}} model çalıştırıyor.",
+    "running_other": "şu anda {{count}} model çalıştırıyor.",
+    "idle": "şu anda model çalıştırmıyor.",
+    "rule": "Bir modeli yalnızca hiçbir worker ona hizmet veremediğinde yükler.",
+    "workers_one": "{{count}} worker içinden {{healthy}} tanesi sağlıklı",
+    "workers_other": "{{count}} worker içinden {{healthy}} tanesi sağlıklı",
+    "noWorkers": "Bağlı worker yok",
+    "openWorkers": "Worker'ları aç"
   }
 }

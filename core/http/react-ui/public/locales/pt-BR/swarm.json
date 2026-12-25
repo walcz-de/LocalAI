@@ -239,7 +239,7 @@
     "unsatisfiable": "Insatisfatível até {{time}}",
     "unsatisfiableTitle": "O reconciliador não conseguiu satisfazer esta regra (capacidade esgotada). Ele tenta novamente até {{when}}, ou antes quando um nó entra ou sai.",
     "edit": "Editar regra",
-    "delete": "Excluir regra",
+    "delete": "Excluir regra…",
     "saved": "Regra de colocação salva",
     "saveFailed": "Falha ao salvar a regra: {{message}}",
     "removed": "Regra de colocação removida",
@@ -265,7 +265,17 @@
     },
     "loadFailed": "Não foi possível carregar as regras de posicionamento.",
     "editNamed": "Editar {{name}}",
-    "deleteNamed": "Excluir {{name}}"
+    "deleteNamed": "Excluir {{name}}",
+    "filter": {
+      "all": "Todas",
+      "search": "Buscar regras por modelo",
+      "kind": "Filtrar regras por tipo",
+      "attention": "Precisam de atenção ({{n}})",
+      "showing": "Mostrando {{shown}} de {{total}}",
+      "noneTitle": "Nenhuma regra corresponde",
+      "none": "Nenhuma regra corresponde a esta busca e a estes filtros.",
+      "clear": "Limpar filtros"
+    }
   },
   "failover": {
     "lostConnection": "Conexão:",
@@ -372,8 +382,6 @@
     "state": "Estado",
     "actions": "Ações",
     "replicaTitle": "Réplica {{n}} neste node",
-    "viewLogs": "Ver logs",
-    "unload": "Descarregar modelo…",
     "placementNote": "Para onde os modelos vão é decidido pelo scheduler e por",
     "placementLink": "regras de placement",
     "installedBackends": "Backends instalados",
@@ -477,6 +485,17 @@
       "never_other": "{{count}} nunca fazem isso",
       "review": "Revisar por nó"
     }
+  },
+  "localMachine": {
+    "name": "Esta máquina",
+    "running_one": "executa {{count}} modelo agora.",
+    "running_other": "executa {{count}} modelos agora.",
+    "idle": "não executa nenhum modelo agora.",
+    "rule": "Ela carrega um modelo somente quando nenhum worker pode atendê-lo.",
+    "workers_one": "{{healthy}} de {{count}} worker saudável",
+    "workers_other": "{{healthy}} de {{count}} workers saudáveis",
+    "noWorkers": "Nenhum worker conectado",
+    "openWorkers": "Abrir workers"
   },
   "attention": {
     "connection": "Problema de conexão",
@@ -715,6 +734,9 @@
     "more": "Exibindo {{shown}} de {{total}} nós."
   },
   "sheet": {
+    "replace": "Substituir regra",
+    "editExisting": "Editar essa regra",
+    "exists": "{{name}} já tem uma regra. Salvar substitui os rótulos, o número de réplicas e o roteamento dela.",
     "newTitle": "Nova regra",
     "editTitle": "Editar regra",
     "desc": "Escolha o modelo, quantas réplicas e onde.",

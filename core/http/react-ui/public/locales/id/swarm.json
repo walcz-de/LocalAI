@@ -239,7 +239,7 @@
     "unsatisfiable": "Tidak dapat dipenuhi hingga {{time}}",
     "unsatisfiableTitle": "Reconciler tidak dapat memenuhi aturan ini (kapasitas habis). Ini mencoba lagi pada {{when}}, atau lebih cepat saat node bergabung atau keluar.",
     "edit": "Edit aturan",
-    "delete": "Hapus aturan",
+    "delete": "Hapus aturan…",
     "saved": "Aturan penempatan disimpan",
     "saveFailed": "Gagal menyimpan aturan: {{message}}",
     "removed": "Aturan penempatan dihapus",
@@ -265,7 +265,17 @@
     },
     "loadFailed": "Aturan penempatan tidak dapat dimuat.",
     "editNamed": "Edit {{name}}",
-    "deleteNamed": "Hapus {{name}}"
+    "deleteNamed": "Hapus {{name}}",
+    "filter": {
+      "all": "Semua",
+      "search": "Cari aturan berdasarkan model",
+      "kind": "Saring aturan menurut jenis",
+      "attention": "Perlu perhatian ({{n}})",
+      "showing": "Menampilkan {{shown}} dari {{total}}",
+      "noneTitle": "Tidak ada aturan yang cocok",
+      "none": "Tidak ada aturan yang cocok dengan pencarian dan filter ini.",
+      "clear": "Hapus filter"
+    }
   },
   "failover": {
     "lostConnection": "Koneksi:",
@@ -372,8 +382,6 @@
     "state": "Status",
     "actions": "Tindakan",
     "replicaTitle": "Replika {{n}} di node ini",
-    "viewLogs": "Lihat log",
-    "unload": "Bongkar model…",
     "placementNote": "Tujuan model ditentukan oleh scheduler dan",
     "placementLink": "aturan penempatan",
     "installedBackends": "Backend terinstal",
@@ -477,6 +485,17 @@
       "never_other": "{{count}} node tidak pernah melakukannya",
       "review": "Tinjau per node"
     }
+  },
+  "localMachine": {
+    "name": "Mesin ini",
+    "running_one": "menjalankan {{count}} model sekarang.",
+    "running_other": "menjalankan {{count}} model sekarang.",
+    "idle": "tidak menjalankan model sekarang.",
+    "rule": "Mesin ini memuat model hanya saat tidak ada worker yang dapat melayaninya.",
+    "workers_one": "{{healthy}} dari {{count}} worker sehat",
+    "workers_other": "{{healthy}} dari {{count}} worker sehat",
+    "noWorkers": "Tidak ada worker yang terhubung",
+    "openWorkers": "Buka worker"
   },
   "attention": {
     "connection": "Masalah koneksi",
@@ -715,6 +734,9 @@
     "more": "Menampilkan {{shown}} dari {{total}} node."
   },
   "sheet": {
+    "replace": "Ganti aturan",
+    "editExisting": "Ubah aturan itu",
+    "exists": "{{name}} sudah punya aturan. Menyimpan akan mengganti label, jumlah replika, dan perutean aturan itu.",
     "newTitle": "Aturan baru",
     "editTitle": "Edit aturan",
     "desc": "Pilih model, jumlah replika, dan lokasinya.",

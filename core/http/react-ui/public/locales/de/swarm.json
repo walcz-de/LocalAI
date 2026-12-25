@@ -239,7 +239,7 @@
     "unsatisfiable": "Bis {{time}} nicht erfüllbar",
     "unsatisfiableTitle": "Der Reconciler konnte diese Regel nicht erfüllen (Kapazität erschöpft). Er wiederholt den Versuch bis {{when}}, oder früher, wenn ein Knoten beitritt oder austritt.",
     "edit": "Regel bearbeiten",
-    "delete": "Regel löschen",
+    "delete": "Regel löschen…",
     "saved": "Placement-Regel gespeichert",
     "saveFailed": "Speichern der Regel fehlgeschlagen: {{message}}",
     "removed": "Placement-Regel entfernt",
@@ -265,7 +265,17 @@
     },
     "loadFailed": "Die Platzierungsregeln konnten nicht geladen werden.",
     "editNamed": "{{name}} bearbeiten",
-    "deleteNamed": "{{name}} löschen"
+    "deleteNamed": "{{name}} löschen",
+    "filter": {
+      "all": "Alle",
+      "search": "Regeln nach Modell durchsuchen",
+      "kind": "Regeln nach Art filtern",
+      "attention": "Braucht Aufmerksamkeit ({{n}})",
+      "showing": "{{shown}} von {{total}} angezeigt",
+      "noneTitle": "Keine passenden Regeln",
+      "none": "Keine Regel passt zu dieser Suche und diesen Filtern.",
+      "clear": "Filter zurücksetzen"
+    }
   },
   "failover": {
     "lostConnection": "Verbindung:",
@@ -372,8 +382,6 @@
     "state": "Status",
     "actions": "Aktionen",
     "replicaTitle": "Replikat {{n}} auf diesem Knoten",
-    "viewLogs": "Logs anzeigen",
-    "unload": "Modell entladen…",
     "placementNote": "Die Platzierung der Modelle bestimmen der Scheduler und",
     "placementLink": "Placement-Regeln",
     "installedBackends": "Installierte Backends",
@@ -477,6 +485,17 @@
       "never_other": "{{count}} tun es nie",
       "review": "Pro Knoten prüfen"
     }
+  },
+  "localMachine": {
+    "name": "Diese Maschine",
+    "running_one": "führt jetzt {{count}} Modell aus.",
+    "running_other": "führt jetzt {{count}} Modelle aus.",
+    "idle": "führt jetzt kein Modell aus.",
+    "rule": "Sie lädt ein Modell nur, wenn kein Worker es bedienen kann.",
+    "workers_one": "{{healthy}} von {{count}} Worker fehlerfrei",
+    "workers_other": "{{healthy}} von {{count}} Workern fehlerfrei",
+    "noWorkers": "Kein Worker ist verbunden",
+    "openWorkers": "Worker öffnen"
   },
   "attention": {
     "connection": "Verbindungsproblem",
@@ -715,6 +734,9 @@
     "more": "Zeigt {{shown}} von {{total}} Knoten."
   },
   "sheet": {
+    "replace": "Regel ersetzen",
+    "editExisting": "Diese Regel bearbeiten",
+    "exists": "{{name}} hat bereits eine Regel. Speichern ersetzt ihre Labels, Replikatzahlen und das Routing.",
     "newTitle": "Neue Regel",
     "editTitle": "Regel bearbeiten",
     "desc": "Modell, Anzahl der Replikate und Ziel auswählen.",

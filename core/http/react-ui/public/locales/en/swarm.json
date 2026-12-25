@@ -379,8 +379,6 @@
     "state": "State",
     "actions": "Actions",
     "replicaTitle": "Replica {{n}} on this node",
-    "viewLogs": "View logs",
-    "unload": "Unload model…",
     "placementNote": "Where models go is decided by the scheduler and by",
     "placementLink": "placement rules",
     "installedBackends": "Installed backends",
@@ -467,7 +465,7 @@
     "unsatisfiable": "Unsatisfiable until {{time}}",
     "unsatisfiableTitle": "The reconciler could not satisfy this rule (capacity exhausted). It retries by {{when}}, or sooner when a node joins or leaves.",
     "edit": "Edit rule",
-    "delete": "Delete rule",
+    "delete": "Delete rule…",
     "saved": "Placement rule saved",
     "saveFailed": "Failed to save rule: {{message}}",
     "removed": "Placement rule removed",
@@ -493,7 +491,17 @@
     },
     "loadFailed": "Could not load the placement rules.",
     "editNamed": "Edit {{name}}",
-    "deleteNamed": "Delete {{name}}"
+    "deleteNamed": "Delete {{name}}",
+    "filter": {
+      "all": "All",
+      "search": "Search rules by model",
+      "kind": "Filter rules by kind",
+      "attention": "Needs attention ({{n}})",
+      "showing": "Showing {{shown}} of {{total}}",
+      "noneTitle": "No rules match",
+      "none": "No rule matches this search and these filters.",
+      "clear": "Clear filters"
+    }
   },
   "matrix": {
     "title": "Placement preview",
@@ -508,6 +516,9 @@
     "more": "Showing {{shown}} of {{total}} nodes."
   },
   "sheet": {
+    "replace": "Replace rule",
+    "editExisting": "Edit that rule",
+    "exists": "{{name}} already has a rule. Saving replaces its labels, replica counts and routing.",
     "newTitle": "New rule",
     "editTitle": "Edit rule",
     "desc": "Choose the model, how many replicas, and where.",
@@ -789,5 +800,16 @@
       "never_other": "{{count}} never do",
       "review": "Review per node"
     }
+  },
+  "localMachine": {
+    "name": "This machine",
+    "running_one": "runs {{count}} model now.",
+    "running_other": "runs {{count}} models now.",
+    "idle": "runs no model now.",
+    "rule": "It loads a model only when no worker can serve it.",
+    "workers_one": "{{healthy}} of {{count}} worker healthy",
+    "workers_other": "{{healthy}} of {{count}} workers healthy",
+    "noWorkers": "No worker is connected",
+    "openWorkers": "Open workers"
   }
 }

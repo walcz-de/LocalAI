@@ -1495,6 +1495,16 @@
     "help": "A list of models to load into memory at startup"
   },
   {
+    "flag": "local-inference",
+    "env": [
+      "LOCALAI_LOCAL_INFERENCE"
+    ],
+    "type": "string",
+    "group": "distributed",
+    "help": "Distributed mode: whether this frontend may run a model itself. disabled (the default): never, a request that no worker can serve gets 503. auto: workers first; this frontend loads a model only when no worker node is healthy and no scheduling rule governs the model, and only if the backend is installed on it. Can also be changed at runtime with the local_inference setting.",
+    "runtimeKey": "local_inference"
+  },
+  {
     "flag": "localai-config-dir",
     "env": [
       "LOCALAI_CONFIG_DIR"
@@ -2193,7 +2203,7 @@
     "type": "int",
     "default": "0",
     "group": "models",
-    "help": "Free disk space, in MiB, under which the disk prompt cache is disabled until the free space is above the low mark again. 0 is automatic: 5% of the disk",
+    "help": "Free disk space, in MiB, under which the disk prompt cache is disabled until the free space is above the low mark again. 0 is automatic: 5% of the disk, at most 10 GiB",
     "runtimeKey": "prompt_cache_disk_critical_free_mib"
   },
   {
@@ -2204,7 +2214,7 @@
     "type": "int",
     "default": "0",
     "group": "models",
-    "help": "Free disk space, in MiB, under which the disk prompt cache stops writing and shrinks. 0 is automatic: the larger of 15% of the disk and 10 GiB",
+    "help": "Free disk space, in MiB, under which the disk prompt cache stops writing and shrinks. 0 is automatic: 15% of the disk, between 10 GiB and 50 GiB",
     "runtimeKey": "prompt_cache_disk_low_free_mib"
   },
   {
@@ -2228,6 +2238,28 @@
     "group": "models",
     "help": "Shortest prompt, in tokens, that the disk prompt cache keeps",
     "runtimeKey": "prompt_cache_disk_min_tokens"
+  },
+  {
+    "flag": "prompt-cache-disk-reclaim",
+    "env": [
+      "LOCALAI_PROMPT_CACHE_DISK_RECLAIM"
+    ],
+    "type": "bool",
+    "default": "true",
+    "group": "models",
+    "help": "When the free disk space falls under the low mark of the disk prompt cache, free space that LocalAI owns before the cache pauses: staging leftovers, then cache entries, then previous backend builds. Never deletes a loaded or pinned model",
+    "runtimeKey": "prompt_cache_disk_reclaim"
+  },
+  {
+    "flag": "prompt-cache-disk-reclaim-dry-run",
+    "env": [
+      "LOCALAI_PROMPT_CACHE_DISK_RECLAIM_DRY_RUN"
+    ],
+    "type": "bool",
+    "default": "false",
+    "group": "models",
+    "help": "Make the automatic disk space reclaimer only log what it would delete",
+    "runtimeKey": "prompt_cache_disk_reclaim_dry_run"
   },
   {
     "flag": "prompt-cache-disk-shared",
@@ -2310,7 +2342,7 @@
     ],
     "type": "string",
     "group": "models",
-    "help": "Free disk space to keep, as a percentage (10%) or an amount (50GB). 0 is none. Empty is the default of the models: 10%",
+    "help": "Free disk space to keep, as a percentage (10%) or an amount (50GB), or auto. 0 is none. Empty is auto: the low watermark of the disk prompt cache, 15% of the disk between 10 GiB and 50 GiB",
     "runtimeKey": "reclaim_models_min_free"
   },
   {
