@@ -73,9 +73,13 @@ int main() {
         { "localai_int8_dense_wide",      "LLAMA_LOCALAI_INT8_DENSE_WIDE",      "0146" },
         { "localai_nvfp4_mmvq_geom",      "LLAMA_LOCALAI_NVFP4_MMVQ_GEOM",      "0149" },
         { "localai_mxfp4_gb10",           "LLAMA_LOCALAI_MXFP4_GB10",           "0150" },
+        { "localai_softcap_relu_sqr",     "LLAMA_LOCALAI_SOFTCAP_RELU_SQR",     "0154" },
         { "localai_result_batch",         "LLAMA_LOCALAI_RESULT_BATCH",         "0250" },
         { "localai_yield_park",           "LLAMA_LOCALAI_YIELD_PARK",           "0251" },
         { "localai_kpool_reuse",          "LLAMA_LOCALAI_KPOOL_REUSE",          "0253" },
+        { "localai_kv_pad",               "LLAMA_LOCALAI_KV_PAD",               "0310" },
+        { "localai_mmq_few_dense",        "LLAMA_LOCALAI_MMQ_FEW_DENSE",        "0155" },
+        { "localai_mmq_few_short",        "LLAMA_LOCALAI_MMQ_FEW_SHORT",        "0156" },
     };
     for (const auto & e : expected) {
         const auto * sw = find_patch_switch(e.option);
