@@ -5,7 +5,8 @@
 # The hook lines of the LocalAI ggml extension in the upstream files, in one table. Sourced by apply-hooks.sh and by
 # check-hooks.sh, so that the insertion and the check can not disagree.
 #
-# A hook is one line that ends in "// LocalAI ext:" (or a "LocalAI ext" comment where a comment has to stand alone), put
+# A hook is one line that ends in "// LocalAI ext:" (or a "LocalAI ext" comment where a comment has to stand alone; a few
+# words may follow the marker where two hook lines of one file would otherwise have the same text: each must be unique), put
 # next to an anchor: an upstream line that must exist exactly once, matched as a whole line. When a pin bump moves or
 # renames an anchor the insertion fails and says which one.
 #
@@ -38,6 +39,56 @@ localai_ext_hooks() {
         '    // grouped RMSNorm: reduce over one stream, then scale all streams with the [n_embd, hc] gamma' \
         '    { ggml_tensor * ext_mixed = nullptr; ggml_tensor * ext_inject = nullptr; if (localai_ext_build_hc_pre(*this, x, w_norm, w_down, w_up, w_inject, w_down_inject, hparams.f_norm_rms_eps, il, &ext_mixed, &ext_inject)) { return { ext_mixed, ext_inject }; } } // LocalAI ext:'
 
+    # H4: 16-bit rows (LLAMA_LOCALAI_EXT_ROWS16). qwen4exp: the stream update of build_hc_combine as a node that writes the
+    # rows, and a cast in front of every upstream reader of the residual. nemochonk: the read and the write of the streams.
+    hook src/models/qwen4exp.cpp after \
+        '    // the converter folded each gamma to (1 + w)' \
+        '    x = localai_ext_rows_f32(*this, x); // LocalAI ext:'
+    hook src/models/qwen4exp.cpp before \
+        '    // 2*sigmoid centres the scatter weights on 1, so a zero injection is a plain residual add' \
+        '    { ggml_tensor * ext_out = nullptr; if (localai_ext_build_hc_post(*this, residual, block_out, inject, il, &ext_out)) { cb(ext_out, "hc_combine", il); return ext_out; } residual = localai_ext_rows_f32(*this, residual); } // LocalAI ext:'
+    hook src/models/qwen4exp.cpp before \
+        '            res->t_layer_inp[il] = hc_stream_mean(ctx0, res_hc);' \
+        '            res_hc = localai_ext_rows_f32(*this, res_hc); // LocalAI ext: the layer input tap reads F32'
+    hook src/models/qwen4exp.cpp before \
+        '            res_hc = build_ple(inp->get_recr(), ple_emb, res_hc, il);' \
+        '            res_hc = localai_ext_rows_f32(*this, res_hc); // LocalAI ext: the PLE module reads F32'
+    hook src/models/qwen4exp.cpp after \
+        '        if (il == n_layer - 1 && crop_before_nextn(inp_out_ids)) {' \
+        '            res_hc = localai_ext_rows_f32(*this, res_hc); // LocalAI ext: the crop to the output rows reads F32'
+    hook src/models/qwen4exp.cpp before \
+        '        res_hc = build_cvec(res_hc, il);' \
+        '        res_hc = localai_ext_rows_for_cvec(*this, res_hc, il); // LocalAI ext:'
+    hook src/models/qwen4exp.cpp before \
+        '    // the MTP head reads the hc-wide residual, before the final mixer' \
+        '    res_hc = localai_ext_rows_f32(*this, res_hc); // LocalAI ext:'
+    hook src/models/nemochonk.cpp after \
+        '#include "llama-memory-recurrent.h"' \
+        '#include "localai-ext-builder.h" // LocalAI ext:'
+    hook src/models/nemochonk.cpp before \
+        '        auto * sum = build_lora_mm(weights, streams);' \
+        '        if (ggml_tensor * ext_sum = localai_ext_build_sm_read(*this, weights, streams, il)) { return build_norm(ggml_reshape_2d(ctx0, ext_sum, n_embd, n_tokens), norm, nullptr, LLM_NORM_RMS, il); } streams = localai_ext_rows_f32(*this, streams); // LocalAI ext:'
+    hook src/models/nemochonk.cpp before \
+        '        auto * w = ggml_reshape_2d(ctx0, weights, 1, n_stream);' \
+        '        if (ggml_tensor * ext_streams = localai_ext_build_sm_write(*this, mix, weights, streams, update)) { streams = ext_streams; return; } streams = localai_ext_rows_f32(*this, streams); // LocalAI ext:'
+
+    # H8: the model builder of the routed experts (one call in build_moe_ffn, in front of the expert nodes)
+    hook src/llama-graph.cpp after \
+        '#include "llama-memory-recurrent.h"' \
+        '#include "models/localai-ext-builder.h" // LocalAI ext:'
+    hook src/llama-graph.cpp before \
+        '    ggml_tensor * experts = cache.slots == nullptr ?' \
+        '    { ggml_tensor * ext_out = localai_ext_build_moe_fp4(*this, cur, selected_experts, weights, gate_exps, up_exps, down_exps, n_expert, n_expert_used, cache.slots == nullptr && !gate_up_exps && !up_exps_b && !gate_exps_b && !down_exps_b && !gate_up_exps_b && !post_exp_norm && !weight_before_ffn && type_op == LLM_FFN_SILU && !llm_arch_mmid_down_bf16(arch) && il >= 0 && !(hparams.swiglu_clamp_exp[il] > 1e-6f) && n_expert_used == (int64_t) hparams.n_expert_used(il), il); if (ext_out) { cb(ext_out, "ffn_moe_out", il); return ext_out; } } // LocalAI ext:'
+
+    # H9 and H10: localai.moe.sum in place of the weighted sum of build_moe_ffn, localai.ffn.post in place of the
+    # shared-expert tail and the stream update of the feed-forward block of qwen4exp (localai-ext-ffn-post.cpp)
+    hook src/llama-graph.cpp after \
+        '        cb(experts, "ffn_moe_weighted", il);' \
+        '        { ggml_tensor * ext_sum = localai_ext_build_moe_sum(*this, experts, il); if (ext_sum) { cb(ext_sum, "ffn_moe_out", il); return ext_sum; } } // LocalAI ext: the weighted sum'
+    hook src/models/qwen4exp.cpp after \
+        '    const int64_t nt = residual->ne[2];' \
+        '    { ggml_tensor * ext_out = localai_ext_build_ffn_post(*this, residual, block_out, inject, il); if (ext_out) { cb(ext_out, "hc_combine", il); return ext_out; } } // LocalAI ext: the end of the feed-forward block'
+
     # H5: the answer of the CUDA backend to the model builder, and the row of the patch report
     hook ggml/src/ggml-cuda/ggml-cuda.cu after \
         '#include <vector>' \
@@ -53,7 +104,14 @@ localai_ext_hooks() {
         '#include "../localai-ext/localai-ext.h" // LocalAI ext:'
     hook ggml/src/ggml-cuda/localai-patch-report.cu before \
         '            // 0097: the norm of the hyper-connection mix without the normalised stream; the automatic choice runs it on GB10 and Thor.' \
-        '            localai_report_switch(out, first, "localai_ext_hc_pre", localai_ext_cuda_switch_state(id)); localai_report_switch(out, first, "localai_ext_hc_gate_mma", localai_ext_cuda_gate_mma_switch_state(id)); // LocalAI ext:'
+        '            localai_report_switch(out, first, "localai_ext_hc_pre", localai_ext_cuda_switch_state(id)); localai_report_switch(out, first, "localai_ext_hc_gate_mma", localai_ext_cuda_gate_mma_switch_state(id)); localai_report_switch(out, first, "localai_ext_hc_post", localai_ext_cuda_hc_post_switch_state(id)); localai_report_switch(out, first, "localai_ext_rows16", localai_ext_cuda_rows16_switch_state(id)); localai_report_switch(out, first, "localai_ext_moe_fp4", localai_ext_cuda_moe_fp4_switch_state(id)); localai_report_switch(out, first, "localai_ext_ffn_post", localai_ext_cuda_ffn_post_switch_state(id)); // LocalAI ext:'
+    hook ggml/src/ggml-cuda/localai-patch-report.cu after \
+        '            bool first = true;' \
+        '            localai_report_switch(out, first, "localai_ext_hc_gate_tile", localai_ext_cuda_hc_gate_tile_switch_state(id)); // LocalAI ext: hc gate tile'
+    # H7: a CUDA buffer is freed: the planes of localai.moe.fp4 that came from its weights go with it
+    hook ggml/src/ggml-cuda/ggml-cuda.cu after \
+        '    localai_int8_dense_forget(ctx->dev_ptr, ggml_backend_buffer_get_size(buffer)); // LocalAI 0122' \
+        '    localai_ext_cuda_forget(ctx->dev_ptr, ggml_backend_buffer_get_size(buffer)); // LocalAI ext:'
 }
 
 # the hooks of the test cases: not applied by prepare.sh, like the test diffs of the patches (apply-hooks.sh --tests)
@@ -64,20 +122,44 @@ localai_ext_test_hooks() {
     hook tests/test-backend-ops/other.cpp after \
         'void add_eval_cases_other(std::vector<std::unique_ptr<test_case>> & test_cases) {' \
         '    localai_ext_register_tests(test_cases); // LocalAI ext:'
+    hook tests/test-backend-ops/other.cpp after \
+        'void add_perf_cases_other(std::vector<std::unique_ptr<test_case>> & test_cases) {' \
+        '    localai_ext_register_perf(test_cases); // LocalAI ext: the perf cases'
+    hook tests/test-backend-ops/fusion.cpp before \
+        'void add_perf_cases_fusion(std::vector<std::unique_ptr<test_case>> & test_cases) {' \
+        '#include "localai-ext-perf-cases.inc" // LocalAI ext:'
+    hook tests/test-backend-ops/fusion.cpp after \
+        'void add_perf_cases_fusion(std::vector<std::unique_ptr<test_case>> & test_cases) {' \
+        '    localai_ext_register_perf_tests(test_cases); // LocalAI ext:'
 }
 
 # the files of the extension and where prepare.sh puts them, relative to the llama.cpp tree: "<source in ggml-ext/> <destination>"
 LOCALAI_EXT_FILES='
 cuda/localai-ext-hc.cu ggml/src/ggml-cuda/localai-ext-hc.cu
+cuda/localai-ext-hc-gate-tile.cu ggml/src/ggml-cuda/localai-ext-hc-gate-tile.cu
+cuda/localai-ext-hc-gate-tile.cuh ggml/src/ggml-cuda/localai-ext-hc-gate-tile.cuh
+cuda/localai-ext-rows16.cu ggml/src/ggml-cuda/localai-ext-rows16.cu
+cuda/localai-ext-rows16.cuh ggml/src/ggml-cuda/localai-ext-rows16.cuh
+cuda/localai-ext-moe-fp4.cu ggml/src/ggml-cuda/localai-ext-moe-fp4.cu
+cuda/localai-ext-moe-fp4-tma.cuh ggml/src/ggml-cuda/localai-ext-moe-fp4-tma.cuh
+cuda/localai-ext-moe-fp4.LICENSE ggml/src/ggml-cuda/localai-ext-moe-fp4.LICENSE
+core/localai-ext-moe-layout.h ggml/src/localai-ext/localai-ext-moe-layout.h
+core/localai-ext-ffn-post.h ggml/src/localai-ext/localai-ext-ffn-post.h
+cuda/localai-ext-ffn-post.cu ggml/src/ggml-cuda/localai-ext-ffn-post.cu
+builder/localai-ext-ffn-post.cpp src/models/localai-ext-ffn-post.cpp
+builder/localai-ext-moe.cpp src/models/localai-ext-moe.cpp
 adapter/localai-ext-adapter.cuh ggml/src/ggml-cuda/localai-ext-adapter.cuh
 include/localai-ext.h ggml/src/localai-ext/localai-ext.h
 core/localai-ext-ops.h ggml/src/localai-ext/localai-ext-ops.h
 core/localai-ext-switches.h ggml/src/localai-ext/localai-ext-switches.h
 builder/localai-ext-hc.cpp src/models/localai-ext-hc.cpp
+builder/localai-ext-rows16.cpp src/models/localai-ext-rows16.cpp
 builder/localai-ext-builder.h src/models/localai-ext-builder.h
 '
 
 # the test cases, copied with --tests
 LOCALAI_EXT_TEST_FILES='
 tests/localai-ext-test-cases.inc tests/test-backend-ops/localai-ext-test-cases.inc
+tests/localai-ext-perf-cases.inc tests/test-backend-ops/localai-ext-perf-cases.inc
+tests/localai-ext-ffn-post-cases.inc tests/test-backend-ops/localai-ext-ffn-post-cases.inc
 '

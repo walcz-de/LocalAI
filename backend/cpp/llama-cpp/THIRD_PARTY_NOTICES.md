@@ -23,6 +23,24 @@ patch credits the idea and this file has no entry.
   a producer that converts the value tile from FP32 to BF16, and the removal of the ragged,
   BF16-state and normalising variants.
 
+A second set of files is derived from a later commit of the same project:
+
+- Commit: `06013e643f84b02ed73b3b01a21ff26dfb3aa224`
+- Licence: Apache License 2.0. The full text is in `ggml-ext/cuda/localai-ext-moe-fp4.LICENSE` and,
+  inside the patched llama.cpp tree, in `ggml/src/ggml-cuda/localai-ext-moe-fp4.LICENSE`.
+- Used by: the ggml extension operation `localai.moe.fp4` (`ggml-ext/`).
+- Derived files: `ggml-ext/cuda/localai-ext-moe-fp4-tma.cuh` and
+  `ggml-ext/core/localai-ext-moe-layout.h`. They adapt the NVFP4 expert kernel with a pipeline of
+  TMA loads (`src/ops/moe/kernels/cuda/block_scaled/nvfp4/tma.cuh`), the grouping of the routes by
+  expert (`src/ops/moe/kernels/cuda/block_scaled/grouping.cuh`), the launch
+  (`src/ops/moe/kernels/cuda/block_scaled/clamped/launch.h`), the layout of the block scales
+  (`src/ops/common/quant/nvfp4.h`) and small helpers from `src/ops/common/cuda`. The header of each
+  file lists the changes: C++17, shapes as kernel arguments, an FP32 hidden column in place of the
+  fused product quantiser, the exact SiLU, a scale per expert and branch, router ids with a row
+  stride and unused slots, and a sum of the expert outputs that does not depend on the order of
+  the atomic adds. The quantiser of the activations and the repack of the GGUF weights
+  (`ggml-ext/cuda/localai-ext-moe-fp4.cu`) are our own code and not derived from NInfer.
+
 ## Basalt
 
 - Project: Basalt, https://github.com/jesdga95/basalt, release v0.8.0
@@ -34,3 +52,9 @@ patch credits the idea and this file has no entry.
 - Also used by: the ggml extension operation `localai.hc.pre` (`ggml-ext/`), as a source of the
   idea only: one kernel that computes the norm of a hyper-connection mix, the low-rank gate
   and the stream mix. No Basalt code is copied.
+- Also used by: the 16-bit rows of the ggml extension (`LLAMA_LOCALAI_EXT_ROWS16`, `ggml-ext/`), as a
+  source of the idea only: the residual stream of a prompt kept in 16 bits between the kernels
+  that write and read it. No Basalt code is copied.
+- Also used by: the ggml extension operation `localai.ffn.post` (`LLAMA_LOCALAI_EXT_FFN_POST`, `ggml-ext/`),
+  as a source of the idea only: the weighted sum of the routed experts folded into the next read of
+  the residual streams. No Basalt code is copied.

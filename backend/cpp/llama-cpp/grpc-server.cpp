@@ -86,6 +86,7 @@
 #include "slot_cache.h"
 #include "prompt_cache_policy.h"
 #include "load_progress.h"
+#include "prompt_chunk.h"
 #include "message_content.h"
 #include "moe_cache_option.h"
 #include "ban_scripts.h"
@@ -2652,6 +2653,24 @@ static void params_parse(server_context& /*ctx_server*/, const backend::ModelOpt
     }
 #endif
 
+    // Maximum level: a longer prompt chunk (prompt_chunk.h). Decided here, on the
+    // final batch sizes, before the memory fit sizes the compute buffer from them.
+    {
+        llama_grpc::prompt_chunk_in in;
+        in.env           = llama_grpc::prompt_chunk_env();
+        in.batch_managed = request->batchmanaged();
+        in.n_batch       = request->nbatch();
+        in.n_ubatch      = params.n_ubatch;
+        in.n_ctx         = params.n_ctx;
+        in.gpu           = params.n_gpu_layers != 0;
+        in.embedding     = params.embedding;
+        if (const int32_t chunk = llama_grpc::prompt_chunk_target(in)) {
+            SRV_INF("prompt chunk: batch and micro-batch %d -> %d (localai_prompt_chunk)\n", params.n_batch, chunk);
+            params.n_batch  = chunk;
+            params.n_ubatch = chunk;
+        }
+    }
+
     // Paged serving is on unless the model turns it off, and the prefill
     // budget follows it unless the model sets prefill_budget. Decided here,
     // after the passthrough flags, on the final kv_unified, context_shift and
@@ -2813,6 +2832,14 @@ static void params_parse(server_context& /*ctx_server*/, const backend::ModelOpt
         const bool mtp_only = !drafters.empty() && std::all_of(drafters.begin(), drafters.end(),
             [](serving_policy::drafter_kind k) { return k == serving_policy::drafter_kind::mtp; });
         const bool mtp_device = mtp_only && !mtp_fixed_env && request->ngpulayers() != 0 && (localai_on_gb10() || localai_on_thor());
+        // Wide MTP drafts (serving_policy.h mtp_auto_ceiling, patches/0311): a ceiling of 16 and the floor arm of
+        // automatic mode. Measured faster on NVIDIA Thor with the MTP head of the model file (Qwen4) and not on
+        // the GB10, so on for such a load on Thor. A separate MTP draft file (NemoChonk) was slower with wide drafts
+        // on Thor and keeps the ceiling of 6, as does every other load. localai_mtp_wide and a variable of the
+        // caller are kept.
+        if (mtp_only && request->draftmodel().empty() && request->ngpulayers() != 0 && localai_on_thor()) {
+            localai_default_env("LLAMA_LOCALAI_MTP_WIDE", "1");
+        }
         const auto mtp_policy = serving_policy::mtp_draft_default(mtp_fixed_env, mtp_device, drafters);
         const bool mtp_fixed = mtp_policy == serving_policy::mtp_draft::fixed;
         const bool device_fixed = serving_policy::device_fixed_draft(thor, draft_simple_only, drafters) || mtp_fixed;
@@ -2846,7 +2873,10 @@ static void params_parse(server_context& /*ctx_server*/, const backend::ModelOpt
         bool p_min_auto = false;
         bool mtp_fixed_many = false;
         if (mode == serving_policy::spec_mode::automatic) {
-            const auto c = serving_policy::auto_draft_ceiling(drafters);
+            const auto c = serving_policy::auto_draft_ceiling(
+                drafters, serving_policy::mtp_auto_ceiling(
+                              serving_policy::parse_mtp_ceiling_env(std::getenv("LLAMA_LOCALAI_MTP_CEILING")),
+                              serving_policy::parse_mtp_wide_env(std::getenv("LLAMA_LOCALAI_MTP_WIDE"))));
             if (!spec_n_max_set && c.n_max > 0) {
                 params.speculative.draft.n_max = c.n_max;
                 ceiling = true;

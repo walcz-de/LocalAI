@@ -100,6 +100,7 @@ need ggml/src/ggml-cuda/mma.cuh 't.x[l] = xs0[t.get_i(l)*stride + t.get_j(l)];'
 need ggml/src/ggml-cuda/mma.cuh 'return ((l / 2) * 8) + (threadIdx.x / 4);'
 need ggml/src/ggml-cuda/mma.cuh 'return ((threadIdx.x % 4) * 2) + (l % 2);'
 need ggml/src/ggml-cuda/mma.cuh 'return (l * 4) + (threadIdx.x % 4);'
+need ggml/src/ggml-cuda/cp-async.cuh 'static __device__ __forceinline__ void cp_async_cg_16(const unsigned int dst, const void * src) {' # the pipelined gate kernel
 need ggml/src/ggml-cuda/common.cuh '#define AMPERE_MMA_AVAILABLE'
 need ggml/src/ggml-cuda/common-arch.cuh 'constexpr int ggml_cuda_highest_compiled_arch(const int arch) {'
 need ggml/src/ggml-cuda/ggml-cuda.cu 'case GGML_OP_CUSTOM:'
@@ -119,6 +120,16 @@ need src/models/qwen4exp.cpp 'ggml_tensor * gated = ggml_mul(ctx0, xn, ggml_sigm
 need src/models/qwen4exp.cpp 'mixed = ggml_scale(ctx0, mixed, 1.0f / (float) hc);'
 need src/models/qwen4exp.cpp 'inject = ggml_scale(ctx0, build_lora_mm(w_inject, xn), 1.0f / (float) hc);'
 need src/models/qwen4exp.cpp 'if (cparams.fused_dsv4_hc_pre && il >= 0) {'
+# the arithmetic of build_hc_combine (localai.hc.post) and of the streams of nemochonk (localai.sm.read, localai.sm.write)
+need src/models/qwen4exp.cpp 'ggml_tensor * w = ggml_sigmoid(ctx0, inject);'
+need src/models/qwen4exp.cpp 'w = ggml_scale(ctx0, w, 2.0f);'
+need src/models/qwen4exp.cpp 'cur = ggml_dsv4_hc_post(ctx0, block_out, residual, w, nullptr);'
+need src/models/qwen4exp.cpp 'if (cparams.fused_dsv4_hc_post && il >= 0) {'
+need src/models/nemochonk.cpp 'auto * streams = ggml_repeat_4d(ctx0, ggml_reshape_2d(ctx0, x, 1, n_embd*n_tokens), n_stream, n_embd*n_tokens, 1, 1);'
+need src/models/nemochonk.cpp 'return build_norm(ggml_reshape_2d(ctx0, sum, n_embd, n_tokens), norm, nullptr, LLM_NORM_RMS, il);'
+need src/models/nemochonk.cpp 'auto * u = ggml_reshape_2d(ctx0, update, 1, n_embd*n_tokens);'
+need src/models/nemochonk.cpp 'streams = ggml_add(ctx0, build_lora_mm(mix, streams), build_lora_mm(w, u));'
+need src/models/nemochonk.cpp 'return read(model.hc_head_read, model.output_norm, -1);'
 # the members of the graph context that the builder reads
 need src/llama-graph.h 'const llama_hadamard * hdmd;'
 need src/llama-graph.h 'const llama_adapter_loras    * loras;'
@@ -126,7 +137,58 @@ need src/llama-graph.h 'const llama_prec_policy & prec_policy;'
 need src/llama-graph.h 'ggml_tensor * get_weight_scale(const ggml_tensor * w) const;'
 need src/llama-graph.h 'ggml_tensor * get_input_scale(const ggml_tensor * w) const;'
 need src/llama-cparams.h 'bool fused_dsv4_hc_pre;'
+need src/llama-cparams.h 'bool fused_dsv4_hc_post;'
+# the arithmetic that localai.moe.sum and localai.ffn.post repeat: the weighted sum of build_moe_ffn, the shared-expert
+# tail of qwen4exp (the shexp_tail family of patch 0139)
+need src/llama-graph.cpp 'experts = ggml_mul(ctx0, experts, weights);'
+need src/llama-graph.cpp 'moe_out = ggml_add(ctx0, moe_out, cur_experts[i]);'
+need ggml/src/ggml-cuda/moe-weighted-reduction.cu 'float          sum         = (ggml_cuda_cast<float>(experts[first_row * n_embd + col]) * first_scale) * weights[first_row];'
+need ggml/src/ggml-cuda/moe-weighted-reduction.cu 'sum += (ggml_cuda_cast<float>(experts[row * n_embd + col]) * scale) * weights[row];'
+need src/models/qwen4exp.cpp 'shared_gate = ggml_sigmoid(ctx0, shared_gate);'
+need src/models/qwen4exp.cpp 'ffn_shexp = ggml_mul(ctx0, ffn_shexp, shared_gate);'
+need src/models/qwen4exp.cpp 'cur = ggml_add(ctx0, moe_out, ffn_shexp);'
+need ggml/src/ggml-cuda/localai-pf-fam-shexp_tail.cu 'r.x = __fadd_rn(a.x, __fmul_rn(b.x, s));'
+need src/llama-graph.h 'const llama_adapter_cvec     * cvec;'
+need src/llama-adapter.h 'ggml_tensor * tensor_for(int il) const;'
+need ggml/include/ggml.h 'GGML_API ggml_fp16_t ggml_fp32_to_fp16(float);'
 need src/llama-model.h 'ggml_backend_dev_t dev_layer(int il) const;'
+
+# localai.moe.fp4: the nodes of build_moe_ffn that the node stands for, and the members its hook line reads
+need src/llama-graph.cpp 'cur = ggml_reshape_3d(ctx0, cur, n_embd, 1, n_tokens);'
+need src/llama-graph.cpp 'up = build_lora_mm_id(up_exps, cur, ids, mm_ids, cached, il); // [n_ff, n_expert_used, n_tokens]'
+need src/llama-graph.cpp 'cur = build_lora_mm_id(gate_exps, cur, ids, mm_ids, cached, il); // [n_ff, n_expert_used, n_tokens]'
+need src/llama-graph.cpp 'cur = ggml_swiglu_split(ctx0, cur, up);'
+need src/llama-graph.cpp 'ggml_tensor * experts = build_lora_mm_id(down_exps, cur, ids, mm_ids, cached, il); // [n_embd, n_expert_used, n_tokens]'
+need src/llama-graph.cpp 'experts = ggml_mul(ctx0, experts, weights);'
+need src/llama-graph.cpp 'cb(moe_out, "ffn_moe_out", il);'
+need src/llama-graph.cpp 'ggml_mul_mat_id_ext(ctx0, w, cur_mm, ids, w_s, x_s) :'
+need src/llama-graph.cpp '    ggml_tensor * w_s = get_weight_scale(w);'
+need src/llama-graph.cpp '    ggml_tensor * x_s = get_input_scale(w);'
+# the input scale of MUL_MAT_ID (src[4]) is read by no CUDA matmul: localai.moe.fp4 does not read it either
+for f in mmq.cu mmid.cu mm.cu quantize.cu; do
+    if grep -qF -- 'src[4]' "$TREE/ggml/src/ggml-cuda/$f" 2>/dev/null; then
+        fail "ggml/src/ggml-cuda/$f: reads src[4] now: the input scale of MUL_MAT_ID may be in use, localai.moe.fp4 must follow"
+    fi
+done
+need src/llama-graph.cpp '    ggml_tensor * cur_mm = build_hadamard_input(w, cur);'
+need src/llama-arch.h 'bool llm_arch_mmid_down_bf16(const llm_arch & arch);'
+need src/llama-hparams.h 'std::array<float, LLAMA_MAX_LAYERS> swiglu_clamp_exp;'
+need src/llama-hparams.h 'uint32_t n_expert_used(uint32_t il = 0) const;'
+need src/llama-model.h '    bool no_alloc() const;'
+need src/llama-model.h 'std::unordered_map<const ggml_tensor *, ggml_prec> prec_src1;'
+# the quantiser of the upstream NVFP4 matmul, which the node repeats (ext_moe_quantize_group, ext_moe_quantize_column)
+need ggml/src/ggml-cuda/quantize.cu 'warp_amax[0] = amax / (6.0f * 448.0f);'
+need ggml/src/ggml-cuda/quantize.cu 'static constexpr int test_offsets[5] = { 0, -1, 1, -2, 2 };'
+need ggml/src/ggml-cuda/quantize.cu 'const int first_fp8_code = (int) ggml_cuda_fp32_to_ue4m3(amax_sub / 6.0f);'
+need ggml/src/ggml-cuda/quantize.cu 'valid[i]          = i == 0 || (test_code >= 0 && test_code <= 0x7e);'
+need ggml/src/ggml-cuda/quantize.cu 'test_inv_scale[i] = test_scale[i] > 0.0f ? 0.5f / test_scale[i] : 0.0f;'
+need ggml/src/ggml-cuda/quantize.cu 'const float scale_dequant = 2.0f * scale[c];'
+need ggml/src/ggml-cuda/common-float.cuh 'static __device__ __forceinline__ uint8_t ggml_cuda_fp32_to_ue4m3(float x) {'
+need ggml/src/ggml-cuda/common-float.cuh 'static __device__ __forceinline__ float ggml_cuda_ue4m3_to_fp32(uint8_t x) {'
+need ggml/src/ggml-cuda/common.cuh '#    define BLACKWELL_MMA_AVAILABLE'
+# the driver API of the tensor maps is linked unless GGML_CUDA_NO_VMM is set (the node is compiled out then)
+need ggml/src/ggml-cuda/CMakeLists.txt 'target_link_libraries(ggml-cuda PRIVATE CUDA::cuda_driver)'
+need ggml/src/ggml-cuda/CMakeLists.txt 'add_compile_definitions(GGML_CUDA_NO_VMM)'
 
 # 3. the extension includes upstream through its adapter only
 for f in "$EXT"/cuda/*.cu "$EXT"/cuda/*.cuh "$EXT"/builder/*.cpp "$EXT"/builder/*.h "$EXT"/cpu/*.cpp "$EXT"/core/*.h "$EXT"/include/*.h; do

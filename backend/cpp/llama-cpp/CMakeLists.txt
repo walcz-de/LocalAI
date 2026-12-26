@@ -257,6 +257,12 @@ if(LLAMA_GRPC_BUILD_TESTS)
     target_compile_features(load_progress_test PRIVATE cxx_std_17)
     add_test(NAME load_progress_test COMMAND load_progress_test)
 
+    # Prompt chunk of the Maximum level of faster prompts (standard library only).
+    add_executable(prompt_chunk_test prompt_chunk_test.cpp prompt_chunk.h)
+    target_include_directories(prompt_chunk_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+    target_compile_features(prompt_chunk_test PRIVATE cxx_std_17)
+    add_test(NAME prompt_chunk_test COMMAND prompt_chunk_test)
+
     add_executable(model_load_error_test model_load_error_test.cpp model_load_error.h)
     target_include_directories(model_load_error_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
     target_compile_features(model_load_error_test PRIVATE cxx_std_17)
@@ -296,6 +302,14 @@ if(LLAMA_GRPC_BUILD_TESTS)
         file(MAKE_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/engram-fixture")
         add_test(NAME engram_metadata_check COMMAND engram_metadata_check)
         set_tests_properties(engram_metadata_check PROPERTIES WORKING_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/engram-fixture")
+
+        # Shard list of a split GGUF (patches/0325).
+        add_executable(gguf_shards_check gguf_shards_check.cpp)
+        target_include_directories(gguf_shards_check PRIVATE ${CMAKE_SOURCE_DIR}/common)
+        target_link_libraries(gguf_shards_check PRIVATE llama ggml)
+        file(MAKE_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/shards-fixture")
+        add_test(NAME gguf_shards_check COMMAND gguf_shards_check)
+        set_tests_properties(gguf_shards_check PROPERTIES WORKING_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/shards-fixture")
     endif()
 
     add_executable(fit_report_test fit_report_test.cpp fit_report.h)

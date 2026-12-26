@@ -6,6 +6,8 @@ import { apiUrl } from '../utils/basePath'
 import { useAuth } from '../context/AuthContext'
 import { useBranding, DEFAULT_BRANDING } from '../contexts/BrandingContext'
 // eslint-disable-next-line no-unused-vars
+import FadeSwap from '../components/FadeSwap'
+// eslint-disable-next-line no-unused-vars
 import ConfirmDialog from '../components/ConfirmDialog'
 // eslint-disable-next-line no-unused-vars
 import HomeConnect, { connectBaseUrl, isConnectDismissed } from '../components/HomeConnect'
@@ -754,6 +756,7 @@ export default function Home() {
   const hasModels = configuredModels === null || configuredModels.length > 0
   const firstRun = configuredModels !== null && configuredModels.length === 0
   const setupsShown = setupsOn && !firstRun && setups.available
+  const setupsPending = setupsOn && !firstRun && setups.pending
   const examplesOn = chatsOn && configuredModels !== null && !firstRun
   const homeWithheld = Array.isArray(homeFile.doc?.withheld) && homeFile.doc.withheld.includes('pageArea')
   const pageAreaOff = pageList.pageAreaOn === false || homeWithheld
@@ -877,7 +880,7 @@ export default function Home() {
         <div className="page page--medium">
           <div className="home-wizard">
             <div className="home-wizard-hero">
-              <img src={apiUrl(branding.logoUrl)} alt={branding.instanceName} className="home-logo" />
+              <img src={apiUrl(branding.logoUrl)} alt={branding.instanceName} className="home-logo" width="72" height="72" />
               <h1>{t('wizard.noModelsTitle')}</h1>
               <p>{t('wizard.noModelsBody')}</p>
             </div>
@@ -936,24 +939,24 @@ export default function Home() {
         <div className="home-col" ref={colRef}>
           <header className="home-header">
             {persona ? (ownAvatar && (
-              <div className="home-brand home-brand--persona">
+              <FadeSwap sig={`p|${identity.avatar || ''}|${identity.name || ''}`} className="home-brand home-brand--persona">
                 <AssistantAvatar avatar={identity.avatar} name={identity.name} size="md" testId="home-assistant-avatar" />
                 {identity.name && <span className="home-brand__name">{identity.name}</span>}
-              </div>
+              </FadeSwap>
             )) : (
-              <div className="home-brand" data-testid="home-brand">
+              <FadeSwap sig={`b|${branding.logoUrl}|${branding.logoHorizontalUrl}|${branding.instanceName}`} className="home-brand" data-testid="home-brand">
                 {horizontal ? (
-                  <img className="home-brand__wide" src={apiUrl(branding.logoHorizontalUrl)} alt={branding.instanceName} />
+                  <img className="home-brand__wide" width="240" height="64" src={apiUrl(branding.logoHorizontalUrl)} alt={branding.instanceName} />
                 ) : (
                   <>
-                    <img className="home-brand__mark" src={apiUrl(branding.logoUrl)} alt="" data-brand-default={branding.logoUrl === DEFAULT_BRANDING.logoUrl ? '' : undefined} />
+                    <img className="home-brand__mark" width="40" height="40" src={apiUrl(branding.logoUrl)} alt="" data-brand-default={branding.logoUrl === DEFAULT_BRANDING.logoUrl ? '' : undefined} />
                     <span className="home-brand__name"><BrandName /></span>
                   </>
                 )}
-              </div>
+              </FadeSwap>
             )}
             <div className="home-header__line" data-persona={persona ? 'true' : undefined}>
-              <h1 className="home-greeting" data-testid="home-headline">{identity.headline || t(`greeting.${greetingKey()}`)}</h1>
+              <FadeSwap as="h1" sig={identity.headline || ''} className="home-greeting" data-testid="home-headline">{identity.headline || t(`greeting.${greetingKey()}`)}</FadeSwap>
               <span className="home-date">{dateLabel}</span>
             </div>
           </header>
@@ -962,6 +965,7 @@ export default function Home() {
             {/* The notices stay above the tabs, which sit on the card. */}
             {!chatServer.persistent && <p className="cx-notice" role="note">{tc('memoryNotice')}</p>}
             {!chatServer.files && <p className="cx-notice" role="note">{chatServer.filesReason || tc('attach.off')}</p>}
+            {setupsPending && <div className="setup-tabs setup-tabs--pending" aria-hidden="true" />}
             {setupsShown && (
               <SetupTabs
                 list={setups.list}

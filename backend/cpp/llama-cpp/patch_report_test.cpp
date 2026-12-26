@@ -86,6 +86,7 @@ int main() {
         EXPECT(state_of(r, "localai_yield_park") == "off"); // off by default
         EXPECT(state_of(r, "localai_kpool_reuse") == "on");
         EXPECT(state_of(r, "localai_kv_pad") == "on");
+        EXPECT(state_of(r, "localai_mtp_wide") == "off"); // off by default
         EXPECT(state_of(r, "localai_metal_fa_gqa") == "not_used");
         EXPECT(state_of(r, "localai_mmq_stream_k_order") == "on");
         EXPECT(state_of(r, "localai_fa_ncols2") == "off");
@@ -202,6 +203,18 @@ int main() {
         EXPECT(state_of(r, "localai_fast_sample") == "on");
         EXPECT(r["devices"][0]["memory"] == "shared");
         EXPECT(!r["devices"][0].contains("generation"));
+    }
+
+    // The prompt chunk is off unless its variable asks for it, and not used without a GPU.
+    {
+        const auto off = build_engine_defaults({{"CUDA0", "CUDA", "NVIDIA GB10", true}}, gb10_report(), {}, env_of({}));
+        EXPECT(state_of(off, "localai_prompt_chunk") == "off");
+        const auto on = build_engine_defaults({{"CUDA0", "CUDA", "NVIDIA GB10", true}}, gb10_report(), {}, env_of({{"LLAMA_LOCALAI_PROMPT_CHUNK", "1"}}));
+        EXPECT(state_of(on, "localai_prompt_chunk") == "on");
+        const auto zero = build_engine_defaults({{"CUDA0", "CUDA", "NVIDIA GB10", true}}, gb10_report(), {}, env_of({{"LLAMA_LOCALAI_PROMPT_CHUNK", "0"}}));
+        EXPECT(state_of(zero, "localai_prompt_chunk") == "off");
+        const auto cpu = build_engine_defaults({}, nullptr, {}, env_of({{"LLAMA_LOCALAI_PROMPT_CHUNK", "1"}}));
+        EXPECT(state_of(cpu, "localai_prompt_chunk") == "not_used");
     }
 
     // Metal: shared memory, the Metal patches on, the CUDA ones not used.

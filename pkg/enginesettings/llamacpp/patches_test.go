@@ -78,11 +78,18 @@ var notSwitches = map[string]string{
 	"LLAMA_LOCALAI_IDLE_SAVE":                "backend-only A/B switch of the idle prompt save (0 saves a finished prompt to the RAM prompt cache when the next task takes the slot, as upstream); there is no model option",
 	"LLAMA_LOCALAI_SSM_CONV_HIST":            "backend-only A/B switch of 0140 (the prefill convolution of the rollback history layout that speculative decoding uses; 0 takes the unfused path); the switch of 0109 covers it too",
 	"LLAMA_LOCALAI_PDL_STAGE_MAX_COLS":       "the most columns of a MUL_MAT_ID or matmul step that still stage their weights before the PDL wait of 0014 (0153; 4 by default, 0 = no limit), for A/B tests; there is no model option",
-	"LLAMA_LOCALAI_CKPT_HUGEPAGES":           "backend-only A/B switch of 0145 (huge pages on the host buffer of a batched state copy from the device, the checkpoint and prompt-cache saves; 0 leaves the pages alone, as upstream); there is no model option",
+	"LLAMA_LOCALAI_CKPT_HUGEPAGES":           "backend-only A/B switch of 0145 (huge pages on the host buffer of a batched state copy from the device, the checkpoint and prompt-cache saves; 0 leaves the pages alone, as upstream, 1 gives the hint also when no huge page is free); there is no model option",
 	"LLAMA_LOCALAI_PF_TRACE":                 "logs each fire and image read of the prefill framework (0134), for debugging",
 	"LLAMA_LOCALAI_EXT_TRACE":                "prints one line per run of an extension op (localai.hc.pre) and the reason a model graph did not take it, for debugging and tests",
 	"LLAMA_LOCALAI_SOFTCAP_RELU_SQR_TRACE":   "prints one line per fused clamped squared ReLU node (0154), for debugging and tests",
+	"LLAMA_LOCALAI_EXT_MOE_FP4_MIN_T":        "the smallest prompt batch that takes the node localai.moe.fp4 (256 tokens), for tuning",
+	"LLAMA_LOCALAI_EXT_MOE_FP4_ROWS":         "0 keeps the first tile of the down kernel of localai.moe.fp4 (same bits, slower), for measurement",
+	"LLAMA_LOCALAI_EXT_MOE_FP4_FUSE":         "0 quantises the hidden columns of localai.moe.fp4 in a pass of their own, for measurement",
+	"LLAMA_LOCALAI_EXT_MOE_FP4_STEP_BITS":    "the rounding step of the sum of localai.moe.fp4 (8 to 22 bits under the bound), for measurement",
 	"LLAMA_LOCALAI_EXT_IMPL":                 "development selector of the ggml extension, hc.pre:old or hc.pre:new: new also takes the op on files that keep the down and inject weights in one tensor, old keeps the upstream nodes",
+	"LLAMA_LOCALAI_EXT_ROWS16_F32":           "development selector of the 16-bit rows of the ggml extension, read only when LLAMA_LOCALAI_EXT_ROWS16 is on: the same nodes with F32 rows, to separate the gain of the nodes from the gain of the bytes in a measurement",
+	"LLAMA_LOCALAI_GDN_HEADS_TRACE":          "prints a line on stderr the first time and every 256th time a head layout is sent to the chunked GDN kernels (0320), for debugging",
+	"LLAMA_LOCALAI_QKV_CONV_TRACE":           "prints a line per run of the in-place convolution of 0322, for debugging and tests",
 	"LLAMA_LOCALAI_MOE_CACHE_PRELOAD_TOKENS": "the size of the batch that fills the MoE cache at load (512), for tuning",
 }
 
@@ -133,19 +140,29 @@ var _ = Describe("the switches of the LocalAI llama.cpp patches", func() {
 			"localai_int8_dense":           "LLAMA_LOCALAI_INT8_DENSE",
 			"localai_glue":                 "LLAMA_LOCALAI_GLUE",
 			"localai_gdn_ninfer":           "LLAMA_LOCALAI_GDN_NINFER",
+			"localai_gdn_heads":            "LLAMA_LOCALAI_GDN_HEADS",
+			"localai_qkv_conv":             "LLAMA_LOCALAI_QKV_CONV",
+			"localai_gdn_close_split":      "LLAMA_LOCALAI_GDN_CLOSE_SPLIT",
 			"localai_prefill_fusion":       "LLAMA_LOCALAI_PREFILL_FUSION",
 			"localai_ext_hc_pre":           "LLAMA_LOCALAI_EXT_HC_PRE",
 			"localai_ext_hc_gate_mma":      "LLAMA_LOCALAI_EXT_HC_GATE_MMA",
+			"localai_ext_hc_gate_tile":     "LLAMA_LOCALAI_EXT_HC_GATE_TILE",
+			"localai_ext_moe_fp4":          "LLAMA_LOCALAI_EXT_MOE_FP4",
+			"localai_ext_hc_post":          "LLAMA_LOCALAI_EXT_HC_POST",
+			"localai_ext_ffn_post":         "LLAMA_LOCALAI_EXT_FFN_POST",
 			"localai_int8_dense_wide":      "LLAMA_LOCALAI_INT8_DENSE_WIDE",
+			"localai_ext_rows16":           "LLAMA_LOCALAI_EXT_ROWS16",
 			"localai_nvfp4_mmvq_geom":      "LLAMA_LOCALAI_NVFP4_MMVQ_GEOM",
 			"localai_mxfp4_gb10":           "LLAMA_LOCALAI_MXFP4_GB10",
 			"localai_result_batch":         "LLAMA_LOCALAI_RESULT_BATCH",
 			"localai_yield_park":           "LLAMA_LOCALAI_YIELD_PARK",
 			"localai_kpool_reuse":          "LLAMA_LOCALAI_KPOOL_REUSE",
 			"localai_kv_pad":               "LLAMA_LOCALAI_KV_PAD",
+			"localai_mtp_wide":             "LLAMA_LOCALAI_MTP_WIDE",
 			"localai_softcap_relu_sqr":     "LLAMA_LOCALAI_SOFTCAP_RELU_SQR",
 			"localai_mmq_few_dense":        "LLAMA_LOCALAI_MMQ_FEW_DENSE",
 			"localai_mmq_few_short":        "LLAMA_LOCALAI_MMQ_FEW_SHORT",
+			"localai_prompt_chunk":         "LLAMA_LOCALAI_PROMPT_CHUNK",
 		}))
 	})
 
@@ -185,6 +202,12 @@ var _ = Describe("the switches of the LocalAI llama.cpp patches", func() {
 			}
 			return nil
 		})).To(Succeed())
+		// A switch that is no patch reads its variable in a plain source file of the backend.
+		for _, name := range []string{"prompt_chunk.h"} {
+			for _, env := range envReads(readBackendFile(name)) {
+				read[env] = name
+			}
+		}
 		listed := map[string]string{}
 		for _, s := range lc.PatchSwitches {
 			listed[s.Env] = s.Patch
@@ -234,7 +257,7 @@ var _ = Describe("the switches of the LocalAI llama.cpp patches", func() {
 				auto = append(auto, s.Option)
 			}
 		}
-		Expect(auto).To(Equal([]string{"localai_mmq_stream_k_order", "localai_fa_ncols2", "localai_moe_group_small", "localai_split_gate", "localai_small_k_inclusive", "localai_mmvq_geom", "localai_li_small_tile", "localai_hc_norm", "localai_moe_prefetch", "localai_mmq_group", "localai_gdn_mma", "localai_expert_pf", "localai_moe_groups", "localai_int8_dense", "localai_glue", "localai_gdn_ninfer", "localai_prefill_fusion", "localai_ext_hc_pre", "localai_ext_hc_gate_mma", "localai_nvfp4_mmvq_geom", "localai_softcap_relu_sqr", "localai_mmq_few_short", "localai_yield_park"}))
+		Expect(auto).To(Equal([]string{"localai_mmq_stream_k_order", "localai_fa_ncols2", "localai_moe_group_small", "localai_split_gate", "localai_small_k_inclusive", "localai_mmvq_geom", "localai_li_small_tile", "localai_hc_norm", "localai_moe_prefetch", "localai_mmq_group", "localai_gdn_mma", "localai_expert_pf", "localai_moe_groups", "localai_int8_dense", "localai_glue", "localai_gdn_ninfer", "localai_gdn_heads", "localai_qkv_conv", "localai_gdn_close_split", "localai_prefill_fusion", "localai_ext_hc_pre", "localai_ext_hc_gate_mma", "localai_ext_hc_gate_tile", "localai_ext_hc_post", "localai_ext_ffn_post", "localai_int8_dense_wide", "localai_ext_rows16", "localai_nvfp4_mmvq_geom", "localai_softcap_relu_sqr", "localai_mmq_few_short", "localai_yield_park", "localai_mtp_wide"}))
 		// The editor shows a default that is on or off, or Auto.
 		for _, f := range engine.Schema().Flags {
 			if f.Group == lc.GroupPatches {
@@ -247,7 +270,7 @@ var _ = Describe("the switches of the LocalAI llama.cpp patches", func() {
 		doc := readBackendFile("PATCHES.md")
 		rows := map[string]string{}
 		for _, line := range strings.Split(doc, "\n") {
-			if strings.HasPrefix(line, "| `0") || strings.HasPrefix(line, "| `ggml-ext/") {
+			if strings.HasPrefix(line, "| `0") || strings.HasPrefix(line, "| `ggml-ext/") || strings.HasPrefix(line, "| `prompt_chunk.h`") {
 				rows[strings.SplitN(line, "`", 3)[1]] = line
 			}
 		}
@@ -257,8 +280,8 @@ var _ = Describe("the switches of the LocalAI llama.cpp patches", func() {
 				continue
 			}
 			path := filepath.Join("patches", s.Patch)
-			if strings.HasPrefix(s.Patch, "ggml-ext/") {
-				path = s.Patch // a source file of the extension, which is not a patch
+			if strings.HasPrefix(s.Patch, "ggml-ext/") || s.Patch == "prompt_chunk.h" {
+				path = s.Patch // a source file of the extension or of the backend, which is not a patch
 			}
 			src := readBackendFile(path)
 			// The patch reads the variable with getenv, or hands its name to a small helper that does.
@@ -348,13 +371,13 @@ var _ = Describe("the switches of the LocalAI llama.cpp patches", func() {
 			want := map[string][]string{
 				"prompts": {
 					"localai_mmq_stream_k_order", "localai_fa_ncols2", "localai_mmq_fused_iq", "localai_mmq_group", "localai_gdn_mma",
-					"localai_gdn_ninfer", "localai_ssm_conv_prefill", "localai_hc_norm", "localai_direct_pack", "localai_glue", "localai_int8_dense", "localai_int8_dense_wide", "localai_prefill_fusion", "localai_ext_hc_pre", "localai_ext_hc_gate_mma", "localai_softcap_relu_sqr",
+					"localai_gdn_ninfer", "localai_gdn_heads", "localai_qkv_conv", "localai_gdn_close_split", "localai_ssm_conv_prefill", "localai_hc_norm", "localai_direct_pack", "localai_glue", "localai_int8_dense", "localai_int8_dense_wide", "localai_ext_rows16", "localai_prefill_fusion", "localai_ext_hc_pre", "localai_ext_hc_gate_mma", "localai_ext_hc_gate_tile", "localai_ext_moe_fp4", "localai_ext_hc_post", "localai_ext_ffn_post", "localai_softcap_relu_sqr", "localai_prompt_chunk",
 				},
 				"replies": {
 					"localai_pdl_stage", "localai_mmq_few_start", "localai_moe_group_small", "localai_fast_sample", "localai_graph_arenas",
 					"localai_split_gate", "localai_small_k_inclusive", "localai_mmvq_geom", "localai_li_small_tile", "localai_fa_q4_0_rows",
 					"localai_ngram_auto", "localai_mtp_lookup", "localai_expert_pf", "localai_moe_groups", "localai_nvfp4_mmvq_geom",
-					"localai_result_batch", "localai_yield_park", "localai_kpool_reuse", "localai_kv_pad", "localai_mmq_few_dense", "localai_mmq_few_short",
+					"localai_result_batch", "localai_yield_park", "localai_kpool_reuse", "localai_kv_pad", "localai_mtp_wide", "localai_mmq_few_dense", "localai_mmq_few_short",
 				},
 				"larger_than_memory": {"localai_moe_stream", "localai_moe_prefetch", "localai_moe_cache_preload"},
 			}
@@ -390,12 +413,12 @@ var _ = Describe("the switches of the LocalAI llama.cpp patches", func() {
 			for _, option := range []string{
 				"localai_pdl_stage", "localai_fast_sample", "localai_graph_arenas", "localai_split_gate", "localai_small_k_inclusive",
 				"localai_hc_norm", "localai_glue", "localai_expert_pf", "localai_moe_stream", "localai_moe_prefetch", "localai_moe_cache_preload",
-				"localai_ngram_auto", "localai_mtp_lookup", "localai_mmq_group", "localai_ssm_conv_prefill", "localai_direct_pack", "localai_ext_hc_pre", "localai_ext_hc_gate_mma", "localai_nvfp4_mmvq_geom",
-				"localai_result_batch", "localai_yield_park", "localai_kpool_reuse", "localai_kv_pad", "localai_softcap_relu_sqr", "localai_mmq_few_dense",
+				"localai_ngram_auto", "localai_mtp_lookup", "localai_mmq_group", "localai_ssm_conv_prefill", "localai_direct_pack", "localai_ext_hc_pre", "localai_ext_hc_gate_mma", "localai_ext_hc_gate_tile", "localai_ext_hc_post", "localai_ext_ffn_post", "localai_nvfp4_mmvq_geom",
+				"localai_result_batch", "localai_yield_park", "localai_kpool_reuse", "localai_kv_pad", "localai_mtp_wide", "localai_softcap_relu_sqr", "localai_mmq_few_dense", "localai_qkv_conv", "localai_gdn_close_split",
 			} {
 				Expect(sw[option].ChangesOutput).To(BeFalse(), option)
 			}
-			for _, option := range []string{"localai_int8_dense", "localai_int8_dense_wide", "localai_gdn_ninfer", "localai_gdn_mma", "localai_mmq_few_start", "localai_li_small_tile", "localai_mmvq_geom", "localai_mmq_few_short"} {
+			for _, option := range []string{"localai_int8_dense", "localai_int8_dense_wide", "localai_ext_rows16", "localai_gdn_ninfer", "localai_gdn_mma", "localai_mmq_few_start", "localai_li_small_tile", "localai_mmvq_geom", "localai_mmq_few_short", "localai_ext_moe_fp4", "localai_gdn_heads"} {
 				Expect(sw[option].ChangesOutput).To(BeTrue(), option)
 			}
 		})

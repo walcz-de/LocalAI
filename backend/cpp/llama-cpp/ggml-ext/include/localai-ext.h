@@ -8,6 +8,8 @@
 
 #include "localai-ext-ops.h"
 
+#include <cstddef>
+
 struct ggml_tensor;
 struct ggml_backend_cuda_context;
 
@@ -19,16 +21,57 @@ int  localai_ext_cuda_buffer_device(const ggml_tensor * t);
 bool localai_ext_cuda_hc_pre_supported(const ggml_tensor * op);
 void localai_ext_cuda_hc_pre(ggml_backend_cuda_context & ctx, ggml_tensor * dst);
 
+// ---- CUDA (cuda/localai-ext-rows16.cu): the ops that write and read 16-bit rows
+bool localai_ext_cuda_hc_post_supported(const ggml_tensor * op);
+void localai_ext_cuda_hc_post(ggml_backend_cuda_context & ctx, ggml_tensor * dst);
+bool localai_ext_cuda_sm_read_supported(const ggml_tensor * op);
+void localai_ext_cuda_sm_read(ggml_backend_cuda_context & ctx, ggml_tensor * dst);
+bool localai_ext_cuda_sm_write_supported(const ggml_tensor * op);
+void localai_ext_cuda_sm_write(ggml_backend_cuda_context & ctx, ggml_tensor * dst);
+
+// ---- CUDA (cuda/localai-ext-moe-fp4.cu): localai.moe.fp4, and the answer to the model builder for every op
+bool localai_ext_cuda_moe_fp4_supported(const ggml_tensor * op);
+void localai_ext_cuda_moe_fp4(ggml_backend_cuda_context & ctx, ggml_tensor * dst);
+
+// ---- CUDA (cuda/localai-ext-ffn-post.cu): localai.moe.sum and localai.ffn.post
+bool localai_ext_cuda_moe_sum_supported(const ggml_tensor * op);
+void localai_ext_cuda_moe_sum(ggml_backend_cuda_context & ctx, ggml_tensor * dst);
+bool localai_ext_cuda_ffn_post_supported(const ggml_tensor * op);
+void localai_ext_cuda_ffn_post(ggml_backend_cuda_context & ctx, ggml_tensor * dst);
+bool localai_ext_cuda_ffn_post_allowed(int device, const ggml_tensor * op);
+const char * localai_ext_cuda_ffn_post_switch_state(int device);
+
 // the entries of the table of internal ops of the CUDA backend (id, supported, forward)
 #define LOCALAI_EXT_CUDA_OP_ENTRIES \
-    { LOCALAI_EXT_OP_HC_PRE, localai_ext_cuda_hc_pre_supported, localai_ext_cuda_hc_pre },
+    { LOCALAI_EXT_OP_HC_PRE,   localai_ext_cuda_hc_pre_supported,   localai_ext_cuda_hc_pre   }, \
+    { LOCALAI_EXT_OP_HC_POST,  localai_ext_cuda_hc_post_supported,  localai_ext_cuda_hc_post  }, \
+    { LOCALAI_EXT_OP_SM_READ,  localai_ext_cuda_sm_read_supported,  localai_ext_cuda_sm_read  }, \
+    { LOCALAI_EXT_OP_SM_WRITE, localai_ext_cuda_sm_write_supported, localai_ext_cuda_sm_write }, \
+    { LOCALAI_EXT_OP_MOE_FP4,  localai_ext_cuda_moe_fp4_supported,  localai_ext_cuda_moe_fp4  }, \
+    { LOCALAI_EXT_OP_MOE_SUM,  localai_ext_cuda_moe_sum_supported,  localai_ext_cuda_moe_sum  }, \
+    { LOCALAI_EXT_OP_FFN_POST, localai_ext_cuda_ffn_post_supported, localai_ext_cuda_ffn_post },
 
 // may the model builder emit this op on this device: the structure the kernels take, and the switch
-// (Automatic or forced) for the device. Reached through the proc address "ggml_backend_localai_ext_allowed".
+// (Automatic or forced) for the device. Reached through the proc address "ggml_backend_localai_ext_allowed", which
+// asks the function of the op of the node.
 bool localai_ext_cuda_allowed(int device, const ggml_tensor * op);
+bool localai_ext_cuda_hc_pre_allowed(int device, const ggml_tensor * op); // also the ops of the 16-bit rows
+bool localai_ext_cuda_moe_fp4_allowed(int device, const ggml_tensor * op);
+
+// a CUDA buffer is freed: the extension drops what it derived from the weights in it (the planes of localai.moe.fp4)
+void localai_ext_cuda_forget(const void * base, size_t size);
 
 // "on", "off" or "not_used": what the switch of the op does on this device, for the patch report
 const char * localai_ext_cuda_switch_state(int device);
 
 // the same for the switch of the tensor-core gate product of localai.hc.pre (LLAMA_LOCALAI_EXT_HC_GATE_MMA)
 const char * localai_ext_cuda_gate_mma_switch_state(int device);
+
+// the same for the switch of the pipelined gate kernel of localai.hc.pre (LLAMA_LOCALAI_EXT_HC_GATE_TILE)
+const char * localai_ext_cuda_hc_gate_tile_switch_state(int device);
+
+// the same for the switch of the 16-bit rows (LLAMA_LOCALAI_EXT_ROWS16)
+const char * localai_ext_cuda_rows16_switch_state(int device);
+const char * localai_ext_cuda_hc_post_switch_state(int device);
+// the same for the switch of localai.moe.fp4 (LLAMA_LOCALAI_EXT_MOE_FP4)
+const char * localai_ext_cuda_moe_fp4_switch_state(int device);
