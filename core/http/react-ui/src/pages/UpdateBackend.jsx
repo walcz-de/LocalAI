@@ -47,6 +47,7 @@ function Page({ updates }) {
 
 function Body({ updates, onPlan }) {
   const { t } = useTranslation('updates')
+  const { t: tc } = useTranslation('changes')
   const { name = '' } = useParams()
   const { operations } = useOperations()
   const item = useMemo(
@@ -57,7 +58,7 @@ function Body({ updates, onPlan }) {
 
   const crumbs = (
     <nav className="nu-crumbs" aria-label={t('node.breadcrumb')}>
-      <Link to="/app/updates">{t('title')}</Link>
+      <Link to="/app/changes">{tc('title')}</Link>
       <span aria-hidden="true">/</span>
       <span aria-current="page">{name}</span>
     </nav>
@@ -81,7 +82,7 @@ function Body({ updates, onPlan }) {
         <EmptyState
           title={t('node.noneTitle', { name })}
           body={t('node.noneBody')}
-          actions={<Button to="/app/updates">{t('node.back')}</Button>}
+          actions={<Button to="/app/changes">{t('node.back')}</Button>}
         />
       </div>
     )

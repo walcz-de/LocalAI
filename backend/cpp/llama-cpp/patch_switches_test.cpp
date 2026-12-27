@@ -70,6 +70,7 @@ int main() {
         { "localai_gdn_heads",            "LLAMA_LOCALAI_GDN_HEADS",            "0320" },
         { "localai_qkv_conv",             "LLAMA_LOCALAI_QKV_CONV",             "0322" },
         { "localai_gdn_close_split",      "LLAMA_LOCALAI_GDN_CLOSE_SPLIT",      "0327" },
+        { "localai_q1_mmvq",              "LLAMA_LOCALAI_Q1_MMVQ",              "0333" },
         { "localai_prefill_fusion",       "LLAMA_LOCALAI_PREFILL_FUSION",       "0134" },
         { "localai_ext_hc_pre",           "LLAMA_LOCALAI_EXT_HC_PRE",           "ggml-ext" },
         { "localai_ext_hc_gate_mma",      "LLAMA_LOCALAI_EXT_HC_GATE_MMA",      "ggml-ext" },
@@ -77,7 +78,11 @@ int main() {
         { "localai_ext_hc_post",          "LLAMA_LOCALAI_EXT_HC_POST",          "ggml-ext" },
         { "localai_ext_ffn_post",         "LLAMA_LOCALAI_EXT_FFN_POST",         "ggml-ext" },
         { "localai_ext_moe_fp4",          "LLAMA_LOCALAI_EXT_MOE_FP4",          "ggml-ext" },
+        { "localai_ext_moe_few",          "LLAMA_LOCALAI_EXT_MOE_FEW",          "ggml-ext" },
+        { "localai_ext_hc_few",           "LLAMA_LOCALAI_EXT_HC_FEW",           "ggml-ext" },
+        { "localai_ext_hc_few_pair",      "LLAMA_LOCALAI_EXT_HC_FEW_PAIR",      "ggml-ext" },
         { "localai_int8_dense_wide",      "LLAMA_LOCALAI_INT8_DENSE_WIDE",      "0146" },
+        { "localai_int8_dense_band",      "LLAMA_LOCALAI_INT8_DENSE_BAND",      "0342" },
         { "localai_ext_rows16",           "LLAMA_LOCALAI_EXT_ROWS16",           "ggml-ext" },
         { "localai_nvfp4_mmvq_geom",      "LLAMA_LOCALAI_NVFP4_MMVQ_GEOM",      "0149" },
         { "localai_mxfp4_gb10",           "LLAMA_LOCALAI_MXFP4_GB10",           "0150" },
@@ -90,6 +95,9 @@ int main() {
         { "localai_mmq_few_short",        "LLAMA_LOCALAI_MMQ_FEW_SHORT",        "0156" },
         { "localai_mtp_wide",             "LLAMA_LOCALAI_MTP_WIDE",             "0311" },
         { "localai_prompt_chunk",         "LLAMA_LOCALAI_PROMPT_CHUNK",         "grpc-server" },
+        { "localai_gpu_sample_temp",      "LLAMA_LOCALAI_GPU_SAMPLE_TEMP",      "grpc-server" },
+        { "localai_mtp_one_stream",       "LLAMA_LOCALAI_SPEC_MULTI_STREAMS",   "draft_policy.h" },
+        { "localai_mtp_vocab_paired",     "LLAMA_LOCALAI_SPEC_VOCAB_PAIRED",    "draft_vocab_policy.h" },
     };
     for (const auto & e : expected) {
         const auto * sw = find_patch_switch(e.option);
@@ -110,6 +118,15 @@ int main() {
     check(!patch_switch_value(false, "1").has_value(), "environment kept over off");
     check(!patch_switch_value(true, "0").has_value(), "environment kept over on");
     check(!patch_switch_value(true, "").has_value(), "empty environment value kept");
+
+    // A switch whose false is not 0: the option writes its own value, and
+    // every other switch keeps 0.
+    check(std::strcmp(find_patch_switch("localai_mtp_one_stream")->off, "2") == 0, "one stream: false writes 2");
+    check(std::strcmp(find_patch_switch("localai_mtp_vocab_paired")->off, "0") == 0, "paired probes: false writes 0");
+    check(std::strcmp(find_patch_switch("localai_mtp_wide")->off, "0") == 0, "an ordinary switch writes 0");
+    check(patch_switch_value(false, nullptr, "2") == std::optional<std::string>("2"), "off writes the off value");
+    check(patch_switch_value(true, nullptr, "2") == std::optional<std::string>("1"), "on writes 1 whatever the off value");
+    check(!patch_switch_value(false, "1", "2").has_value(), "environment kept over an off value");
 
     if (failures) {
         std::fprintf(stderr, "%d failure(s)\n", failures);

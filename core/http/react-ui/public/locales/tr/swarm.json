@@ -241,8 +241,8 @@
     "named_other": "{{count}} düğümde {{backend}} güncelle",
     "many_one": "{{count}} düğümde backend'leri güncelle",
     "many_other": "{{count}} düğümde backend'leri güncelle",
-    "started_one": "{{count}} düğümde backend'ler güncelleniyor. İlerleme Etkinlik bölümünde.",
-    "started_other": "{{count}} düğümde backend'ler güncelleniyor. İlerleme Etkinlik bölümünde.",
+    "started_one": "{{count}} düğümde backend'ler güncelleniyor. İlerleme Değişiklikler bölümünde.",
+    "started_other": "{{count}} düğümde backend'ler güncelleniyor. İlerleme Değişiklikler bölümünde.",
     "partial": "{{total}} güncellemeden {{failed}} tanesi başlatılamadı."
   },
   "map": {
@@ -637,14 +637,7 @@
     "noneTitle": "Düğüm veya model seçilmedi",
     "noneBefore": "Bir replikanın günlüklerini şuradan aç:",
     "noneLink": "Düğümler sayfası",
-    "backNode": "Düğüm",
-    "replica": "replika {{n}}",
-    "merged": "birleşik · {{count}} replika",
-    "supporting": "{{node}} düğümünden backend günlükleri",
-    "scope": "Replika kapsamı",
-    "replicaN": "Replika {{n}}",
-    "allMerged": "Tümü birleşik",
-    "mergedTitle": "Karşılaştırmak için tüm replikaların iç içe geçmiş bir zaman çizelgesi"
+    "supporting": "{{node}} düğümünden backend günlükleri"
   },
   "row": {
     "noHeartbeat": "Sinyal yok",

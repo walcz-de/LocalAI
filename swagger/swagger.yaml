@@ -2119,6 +2119,11 @@ definitions:
     properties:
       backends:
         type: boolean
+      locked:
+        description: |-
+          Locked is true when the deployment decides the switch, so a change of
+          the settings would not hold: a page shows the value and no control.
+        type: boolean
     type: object
   backendupdates.Item:
     properties:
@@ -3227,6 +3232,91 @@ definitions:
           host said of it.
         type: string
     type: object
+  diskreclaim.Item:
+    properties:
+      deleted:
+        description: Deleted is true when the item was removed. In a dry run it is
+          false.
+        type: boolean
+      error:
+        description: Error is why a deletion failed, when it did.
+        type: string
+      id:
+        description: |-
+          ID names the thing for people: a path relative to the directory the
+          Source owns, or a model name. It never holds an absolute path.
+        type: string
+      last_used:
+        type: string
+      reason:
+        description: Reason says why it is a candidate, for the log and the report.
+        type: string
+      size:
+        description: Size is what deleting it frees, in bytes.
+        type: integer
+      tier:
+        $ref: '#/definitions/diskreclaim.Tier'
+    type: object
+  diskreclaim.Report:
+    properties:
+      at:
+        type: string
+      dry_run:
+        type: boolean
+      free_after:
+        type: integer
+      free_before:
+        description: |-
+          FreeBefore, FreeAfter, Low and Target are bytes. Target is the free
+          space the run aims for: Low plus the margin.
+        type: integer
+      freed:
+        description: Freed is what was (or in a dry run would be) freed.
+        type: integer
+      items:
+        items:
+          $ref: '#/definitions/diskreclaim.Item'
+        type: array
+      low:
+        type: integer
+      manual:
+        type: boolean
+      met:
+        description: Met is true when the free space reached the target.
+        type: boolean
+      target:
+        type: integer
+      tiers:
+        items:
+          $ref: '#/definitions/diskreclaim.TierSummary'
+        type: array
+    type: object
+  diskreclaim.Tier:
+    enum:
+    - staging
+    - prompt_cache
+    - backends
+    - staged_models
+    type: string
+    x-enum-varnames:
+    - TierStaging
+    - TierPromptCache
+    - TierBackends
+    - TierStagedModels
+  diskreclaim.TierSummary:
+    properties:
+      bytes:
+        type: integer
+      error:
+        type: string
+      files:
+        type: integer
+      skipped:
+        description: Skipped says why the tier did not run.
+        type: string
+      tier:
+        $ref: '#/definitions/diskreclaim.Tier'
+    type: object
   enginesettings.Advice:
     properties:
       avoid:
@@ -3271,6 +3361,30 @@ definitions:
         items:
           type: string
         type: array
+    type: object
+  enginesettings.Behavior:
+    properties:
+      description:
+        type: string
+      id:
+        type: string
+      long_context:
+        description: |-
+          LongContext, when above 0, also writes the context size: the model's
+          trained context, at most this many tokens. A client that does not know
+          the trained context leaves the context alone.
+        type: integer
+      name:
+        type: string
+      picks:
+        additionalProperties:
+          type: string
+        description: |-
+          Picks maps a set to the id of one of its profiles: BatchSet for the
+          default set, a profile set name (ProfileSetConcurrency,
+          ProfileSetPromptCache), or SpeedSetPrefix and a row id to a level of
+          that row. A set it does not name is left as it is.
+        type: object
     type: object
   enginesettings.BuildResult:
     properties:
@@ -3794,7 +3908,8 @@ definitions:
       set:
         description: |-
           Set groups the profiles into independent choices. Empty is the default
-          set; ProfileSetConcurrency is the slot count, ProfileSetDrafting the
+          set; ProfileSetConcurrency is the slot count, ProfileSetPromptCache the
+          size of the prompt cache, ProfileSetDrafting the
           drafting mode and ProfileSetPlacement where the model is placed. A
           switch within a set only unsets the keys of that set's profiles.
           Profiles only.
@@ -3811,6 +3926,13 @@ definitions:
     type: object
   enginesettings.PresetMemory:
     properties:
+      min_host_memory:
+        description: |-
+          MinHostMemory is the system memory, in bytes, a value in host RAM (a
+          cache) asks for, whatever the device. A client warns below it and still
+          offers the profile: the machine it reads may not be the one that runs
+          the model. 0: any.
+        type: integer
       min_memory:
         description: |-
           MinMemory is the smallest device memory, in bytes, the profile is
@@ -3841,6 +3963,13 @@ definitions:
     properties:
       backends:
         $ref: '#/definitions/enginesettings.BackendMatch'
+      behaviors:
+        description: |-
+          Behaviors are the behavior profiles of the quick setup. Absent without
+          any.
+        items:
+          $ref: '#/definitions/enginesettings.Behavior'
+        type: array
       binary:
         type: string
       capabilities:
@@ -6168,6 +6297,39 @@ definitions:
       url:
         type: string
     type: object
+  loadoutcome.Outcome:
+    properties:
+      backend:
+        type: string
+      dismissed:
+        description: |-
+          Dismissed is set when an administrator put the failure aside. The
+          next load clears it.
+        type: boolean
+      ended_at:
+        type: string
+      error:
+        type: string
+      model:
+        type: string
+      node_id:
+        description: |-
+          NodeID and NodeName name the worker. Both are empty for a model that
+          the server itself loaded.
+        type: string
+      node_name:
+        type: string
+      replica:
+        type: integer
+      started_at:
+        description: StartedAt and EndedAt bound the load, on the clock of the server.
+        type: string
+      status:
+        enum:
+        - loaded
+        - failed
+        type: string
+    type: object
   localai.APIInstructionResponse:
     properties:
       description:
@@ -6279,6 +6441,17 @@ definitions:
         items:
           $ref: '#/definitions/localai.ReplicaView'
         type: array
+    type: object
+  localai.DismissLoadOutcomeRequest:
+    properties:
+      ended_at:
+        description: EndedAt is the ended_at of the failure that the caller saw.
+        type: string
+      model:
+        type: string
+      node_id:
+        description: NodeID is empty for a model that this server itself loaded.
+        type: string
     type: object
   localai.DrainNodeResponse:
     properties:
@@ -6544,6 +6717,15 @@ definitions:
           $ref: '#/definitions/library.Info'
         type: array
     type: object
+  localai.LoadOutcomesResponse:
+    properties:
+      outcomes:
+        description: Outcomes holds one entry for each model and worker, the newest
+          first.
+        items:
+          $ref: '#/definitions/loadoutcome.Outcome'
+        type: array
+    type: object
   localai.MintJoinTokenRequest:
     properties:
       auto_approve:
@@ -6697,6 +6879,12 @@ definitions:
     properties:
       models:
         $ref: '#/definitions/workerctl.ReclaimLimitsPatch'
+      prompt_cache:
+        allOf:
+        - $ref: '#/definitions/workerctl.PromptCacheOverridePatch'
+        description: |-
+          PromptCache sets the low free space mark of the disk prompt cache of
+          this node: low_free_mib, or null for the cluster setting.
       staging:
         $ref: '#/definitions/workerctl.ReclaimLimitsPatch'
     type: object
@@ -6712,6 +6900,14 @@ definitions:
         type: integer
       files:
         type: integer
+    type: object
+  localai.PromptCacheReclaimRequest:
+    properties:
+      dry_run:
+        description: |-
+          DryRun lists what would be deleted and deletes nothing. It defaults to
+          true: a caller must ask for a real run.
+        type: boolean
     type: object
   localai.RecommendedHardwareInfo:
     properties:
@@ -7888,6 +8084,39 @@ definitions:
       updated_at:
         type: string
     type: object
+  nodes.NodePromptCache:
+    properties:
+      bytes:
+        type: integer
+      cluster_low_free_mib:
+        description: ClusterLowFreeMiB is the cluster low mark, 0 for automatic.
+        type: integer
+      enabled:
+        type: boolean
+      error:
+        type: string
+      files:
+        type: integer
+      low_free_override_mib:
+        description: LowFreeOverrideMiB is the low mark set for this worker, 0 when
+          none.
+        type: integer
+      off_reason:
+        type: string
+      reclaim_dry_run:
+        type: boolean
+      reclaim_on:
+        type: boolean
+      reported:
+        description: |-
+          Reported is false when the worker gave no usage: it is offline, it did
+          not answer, or its version has no disk prompt cache. Error says which.
+        type: boolean
+      status:
+        allOf:
+        - $ref: '#/definitions/promptcache.Status'
+        description: Status is the state of the disk at the last sweep of the worker.
+    type: object
   nodes.NodeStorageRunView:
     properties:
       message:
@@ -7927,6 +8156,12 @@ definitions:
           runs this revision.
       override_applied:
         type: boolean
+      prompt_cache:
+        allOf:
+        - $ref: '#/definitions/nodes.NodePromptCache'
+        description: |-
+          PromptCache is the disk prompt cache of the node, absent for a node
+          that has none to manage. It does not depend on Supported.
       reachable:
         type: boolean
       reason:
@@ -9675,6 +9910,28 @@ definitions:
       token:
         type: string
     type: object
+  promptcache.Reclaimed:
+    properties:
+      at:
+        description: At is the time of the run, in Unix seconds.
+        type: integer
+      bytes:
+        type: integer
+      dry_run:
+        description: DryRun is true when nothing was deleted.
+        type: boolean
+      failed:
+        description: Failed counts the files and tiers the run could not delete or
+          list.
+        type: integer
+      files:
+        description: Files and Bytes are what the run deleted.
+        type: integer
+      short:
+        description: Short is true when the disk was still under the low mark after
+          the run.
+        type: boolean
+    type: object
   promptcache.Result:
     properties:
       bytes:
@@ -9719,6 +9976,15 @@ definitions:
           enforced: never more than the cache plus the free space over the low
           watermark, so the cache never fills the disk.
         type: integer
+      previous_bad_seconds:
+        description: |-
+          PreviousBadSeconds is, after a return to StateOn, how long the cache
+          stayed paused or disabled. 0 in any other state.
+        type: integer
+      reclaimed:
+        allOf:
+        - $ref: '#/definitions/promptcache.Reclaimed'
+        description: Reclaimed is what the last reclaim run freed before this sweep.
       removed:
         allOf:
         - $ref: '#/definitions/promptcache.Result'
@@ -9726,6 +9992,12 @@ definitions:
       shares_models_disk:
         description: SharesModelsDisk is true when the models are on the same filesystem.
         type: boolean
+      since:
+        description: |-
+          Since is the time, in Unix seconds, of the last change of State seen
+          by this process, or 0 when the state has not changed since start (a
+          node that starts paused reports its start). Alerts key on it.
+        type: integer
       state:
         $ref: '#/definitions/promptcache.State'
       total_bytes:
@@ -9749,6 +10021,11 @@ definitions:
     properties:
       bytes:
         type: integer
+      can_reclaim:
+        description: |-
+          CanReclaim is true when an administrator can run the reclaimer of the
+          node from this server ("Free space now").
+        type: boolean
       enabled:
         description: |-
           Enabled is false when the tier is off on the node; Error says why a
@@ -9766,6 +10043,9 @@ definitions:
         type: integer
       node:
         type: string
+      node_id:
+        description: NodeID is the id of the node in the cluster, empty for this server.
+        type: string
       off_reason:
         description: |-
           OffReason says why the tier is off on the node: no_path,
@@ -9773,6 +10053,17 @@ definitions:
         type: string
       status:
         $ref: '#/definitions/promptcache.Status'
+    type: object
+  promptcachesvc.ReclaimSwitches:
+    properties:
+      critical_free_mib:
+        type: integer
+      dry_run:
+        type: boolean
+      low_free_mib:
+        type: integer
+      "on":
+        type: boolean
     type: object
   promptcachesvc.StatusReport:
     properties:
@@ -9783,6 +10074,13 @@ definitions:
         items:
           $ref: '#/definitions/promptcachesvc.NodeStatus'
         type: array
+      reclaim:
+        allOf:
+        - $ref: '#/definitions/promptcachesvc.ReclaimSwitches'
+        description: |-
+          Reclaim is the switches and the marks of the disk space reclaimer, as
+          the banner and the inbox items show them next to the link to the
+          settings.
       shared:
         description: Shared is true when every user shares one namespace.
         type: boolean
@@ -10072,6 +10370,11 @@ definitions:
       max_size_bytes:
         description: MaxSizeBytes is the most the category may use.
         type: integer
+      min_free_auto:
+        description: |-
+          MinFreeAuto is true when the floor follows the low watermark of the
+          disk prompt cache. MinFreeBytes then holds the watermark of this disk.
+        type: boolean
       min_free_bytes:
         description: MinFreeBytes is the free space to keep, as an amount.
         type: integer
@@ -12424,9 +12727,14 @@ definitions:
       name:
         type: string
       network:
+        description: |-
+          Network is the network preset (see ChatsAgent). A write without it keeps
+          the stored one; "off" or an empty string turns the network off.
         type: string
       plugins:
-        description: Plugins are the install IDs of the plugins the agent may use.
+        description: |-
+          Plugins are the install IDs of the plugins the agent may use. A write
+          without them keeps the stored ones; an empty list clears them.
         items:
           type: string
         type: array
@@ -12465,7 +12773,7 @@ definitions:
         description: |-
           SandboxProfile is the sandbox profile of the agent (see ChatsAgent).
           A profile ID, or empty for the default; a value that is not a profile ID
-          is 400.
+          is 400. A write without it keeps the stored one.
         type: string
       send_to:
         description: |-
@@ -16065,6 +16373,12 @@ definitions:
         type: string
       run:
         type: integer
+      wait:
+        allOf:
+        - $ref: '#/definitions/schema.ChatsWaitMark'
+        description: |-
+          Wait is set when the line is the wake-up of a wait. A line stored by an
+          older version has none.
     type: object
   schema.ChatsLoopReport:
     properties:
@@ -19120,7 +19434,8 @@ definitions:
       checks:
         description: |-
           Checks is how many checks were made. LastCheck is when the last one
-          ended and Outcome what it found: unchanged, changed or error. LastError
+          ended and Outcome what it found: baseline (the first check of a change
+          wait), unchanged, changed, not_yet (mode all) or error. LastError
           is a short message with the URLs cut to host and path; it is set while
           the source fails.
         type: integer
@@ -19129,31 +19444,59 @@ definitions:
       deadline:
         description: Deadline is when the wait times out.
         type: string
+      earlier:
+        description: |-
+          Earlier are the times this wait ended before and the model armed it
+          again, oldest first; only the last ones are kept. EarlierChecks counts
+          the checks of all of them. Checks counts those since the last one.
+        items:
+          $ref: '#/definitions/schema.ChatsWaitRound'
+        type: array
+      earlier_checks:
+        type: integer
       end:
         description: |-
-          End says how the wait ended: condition_met, source_failing, timed_out or
+          End says how the wait ended: condition_met, condition_not_met (mode all),
+          source_failing, timed_out or
           stopped. It is set when Phase is waking or ended, and absent before.
+        type: string
+      equals:
         type: string
       errors:
         description: Errors is the number of failed checks in a row; MaxErrors ends
           the wait.
         type: integer
+      field:
+        type: string
+      idle_seconds:
+        type: integer
       last_check:
         type: string
       last_error:
         type: string
+      matched:
+        description: |-
+          Matched and Total are the counts of the last check of a wait with mode
+          all: how many of the selected items match. Both are zero in other modes.
+        type: integer
       max_errors:
         type: integer
       mode:
         description: |-
-          Mode is change, match, json_equals, exit_zero, exit or stall; Condition says it in
-          words.
+          Mode is change, match, json_equals, all, exit_zero, exit or stall; Condition says it in
+          words, in English. A client that writes the condition in another
+          language takes Mode and its arguments: Pattern (match), Field and Equals
+          (json_equals), Field and Values (all: one of the values matches; Selected
+          when the wait counts only some items of the list) and IdleSeconds
+          (stall). A long argument is cut.
         type: string
       next_check:
         description: NextCheck is when the next check is due; absent unless Phase
           is waiting.
         type: string
       outcome:
+        type: string
+      pattern:
         type: string
       phase:
         description: |-
@@ -19164,6 +19507,8 @@ definitions:
       reason:
         description: Reason is the line the model gave for the wait.
         type: string
+      selected:
+        type: boolean
       source:
         type: string
       source_kind:
@@ -19172,6 +19517,34 @@ definitions:
           name of the tool, the host and path of the URL without the query, "a
           script", the id and label of the job, or the id of the background
           sub-agent: the text of a command is never in this object.
+        type: string
+      total:
+        type: integer
+      values:
+        items:
+          type: string
+        type: array
+    type: object
+  schema.ChatsWaitMark:
+    properties:
+      checks:
+        type: integer
+      end:
+        description: |-
+          End says how it ended, as in ChatsWait. Checks is how many checks it
+          made, and Reason the line the model gave for the wait.
+        type: string
+      reason:
+        type: string
+    type: object
+  schema.ChatsWaitRound:
+    properties:
+      at:
+        type: string
+      checks:
+        type: integer
+      end:
+        description: End says how it ended, as in ChatsWait.
         type: string
     type: object
   schema.ChatsWatchEventType:
@@ -20386,6 +20759,12 @@ definitions:
         description: |-
           Drafting is the speculative decoding decision of this load. Absent
           when the model has no drafter, or the backend does not report it.
+      prompt_cache:
+        allOf:
+        - $ref: '#/definitions/schema.EnginePromptCache'
+        description: |-
+          PromptCache is the RAM prompt cache of this load. Absent when the
+          cache is off, or the backend does not report it.
       switches:
         description: |-
           Switches lists the patch switches the backend could answer for. A
@@ -20461,6 +20840,23 @@ definitions:
         items:
           type: string
         type: array
+    type: object
+  schema.EnginePromptCache:
+    properties:
+      queue_mib:
+        description: |-
+          QueueMiB is the size limit of the states waiting for the disk tier,
+          in MiB. 0 without the disk tier.
+        type: integer
+      ram_mib:
+        description: RAMMiB is the size limit of the RAM prompt cache, in MiB.
+        type: integer
+      set_by:
+        description: |-
+          SetBy is "auto" (the model file sets no cache_ram: the backend sized
+          it from the free memory after the load) or "model" (cache_ram or
+          --cache-ram).
+        type: string
     type: object
   schema.EngineSwitch:
     properties:
@@ -24422,6 +24818,16 @@ definitions:
       vramDisplay:
         type: string
     type: object
+  workerctl.PromptCacheOverride:
+    properties:
+      low_free_mib:
+        type: integer
+    type: object
+  workerctl.PromptCacheOverridePatch:
+    properties:
+      low_free_mib:
+        type: integer
+    type: object
   workerctl.ReclaimBool:
     properties:
       source:
@@ -24496,6 +24902,13 @@ definitions:
     properties:
       models:
         $ref: '#/definitions/workerctl.ReclaimLimits'
+      prompt_cache:
+        allOf:
+        - $ref: '#/definitions/workerctl.PromptCacheOverride'
+        description: |-
+          PromptCache is applied by the frontends, which send it to the worker
+          with the prompt cache settings. The storage reclaim of the worker does
+          not read it.
       revision:
         description: |-
           Revision grows with every change, also with a clear. A worker ignores a
@@ -27401,10 +27814,11 @@ paths:
       consumes:
       - application/json
       description: Replaces the pins that every account sees with the ordered list
-        in the body. At most 8 IDs are accepted (a longer list only when it adds no ID
-        to the stored one), and they do not count against a person's own pins. IDs the caller may not see are dropped, and pins that are only hidden
-        for now are kept. Needs an administrator, from a same-origin browser request
-        or a credential header.
+        in the body. At most 8 IDs are accepted (a longer list only when it adds no
+        ID to the stored one), and they do not count against a person's own pins.
+        IDs the caller may not see are dropped, and pins that are only hidden for
+        now are kept. Needs an administrator, from a same-origin browser request or
+        a credential header.
       parameters:
       - description: Ordered add-on IDs
         in: body
@@ -32770,11 +33184,12 @@ paths:
       tags:
       - chats
     put:
-      description: 'The body replaces every field but folder: a body without folder
-        or folders keeps the folders the agent has, so a client that does not know
-        the fields cannot widen the agent, and folders [] (or folder {path: ""}) clears
-        them. Chats that already run with the agent use the new definition from their
-        next turn.'
+      description: 'The body replaces the agent, but a few fields are kept when it
+        leaves them out, so a client that does not know them cannot change them. Among
+        them: folder and folders (folders [] or folder {path: ""} clears), plugins
+        ([] clears), network ("off" or "" turns it off) and sandbox_profile ("" is
+        the default). Chats that already run with the agent use the new definition
+        from their next turn.'
       parameters:
       - description: the agent's id
         in: path
@@ -34527,6 +34942,8 @@ paths:
     get:
       description: Files are served as downloads. With inline=1 an image, PDF, plain
         text, audio or video is shown by the browser instead. Ranges are supported.
+        The ETag names the content, so a client that sends it in If-None-Match gets
+        304 while the file is unchanged.
       parameters:
       - description: file inside your home
         in: query
@@ -34544,6 +34961,8 @@ paths:
           description: The file
           schema:
             type: file
+        "304":
+          description: The content matches If-None-Match
       summary: Download a file.
       tags:
       - chats
@@ -38911,8 +39330,15 @@ paths:
             additionalProperties:
               type: string
             type: object
+        "403":
+          description: 'Worker pool with authentication off: the request was not made
+            on the machine that runs LocalAI'
+          schema:
+            additionalProperties:
+              type: string
+            type: object
         "503":
-          description: Distributed mode is not enabled
+          description: Neither distributed mode nor the worker pool is enabled
           schema:
             additionalProperties:
               type: string
@@ -40113,6 +40539,53 @@ paths:
       summary: Turn a library source on or off
       tags:
       - library
+  /api/load-outcomes:
+    get:
+      description: 'Returns one entry for each model and worker: loaded or failed,
+        when, and the error. The record is in memory: it starts empty when the server
+        starts.'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: Outcomes, the newest first
+          schema:
+            $ref: '#/definitions/localai.LoadOutcomesResponse'
+      summary: List the outcome of the last load of each model
+      tags:
+      - monitoring
+  /api/load-outcomes/dismiss:
+    post:
+      consumes:
+      - application/json
+      description: Marks a failed load as dismissed for every administrator. The next
+        load of the model on that worker clears the mark. ended_at must be the value
+        from the list, so a newer failure is never dismissed unseen.
+      parameters:
+      - description: The failed load
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/localai.DismissLoadOutcomeRequest'
+      responses:
+        "204":
+          description: Dismissed
+        "400":
+          description: Bad request
+          schema:
+            $ref: '#/definitions/schema.ErrorResponse'
+        "404":
+          description: No failed load of this model
+          schema:
+            $ref: '#/definitions/schema.ErrorResponse'
+        "409":
+          description: A newer load of this model has ended
+          schema:
+            $ref: '#/definitions/schema.ErrorResponse'
+      summary: Dismiss a failed model load
+      tags:
+      - monitoring
   /api/models/{id}/load-cancel:
     post:
       consumes:
@@ -40757,7 +41230,7 @@ paths:
         update-available, edited (the update would overwrite keys a person changed;
         editedKeys lists them), unknown (reason says why), gone (no gallery lists
         the entry), held (the owner holds this version) or failed (the last upgrade
-        was rolled back; upgrade has the error). needsPerson marks what the Updates
+        was rolled back; upgrade has the error). needsPerson marks what the Changes
         page counts: models never update automatically. What the galleries offer is
         as of the last check; the hold flag, an edit and an upgrade show at once.
         Every frontend of a cluster gives the same answer.'
@@ -41310,7 +41783,7 @@ paths:
         name: id
         required: true
         type: string
-      - description: models or staging; empty clears both
+      - description: models, staging or prompt_cache; empty clears all
         in: query
         name: category
         type: string
@@ -43868,6 +44341,27 @@ paths:
       summary: Clear my cached prompts from the disk prompt cache.
       tags:
       - prompt-cache
+  /api/prompt-cache/reclaim:
+    post:
+      consumes:
+      - application/json
+      parameters:
+      - description: dry_run, true by default
+        in: body
+        name: request
+        schema:
+          $ref: '#/definitions/localai.PromptCacheReclaimRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: Response
+          schema:
+            $ref: '#/definitions/diskreclaim.Report'
+      summary: Free the space that LocalAI owns on this server, as the reclaimer does
+        when the disk runs low. Dry run by default.
+      tags:
+      - prompt-cache
   /api/quantization/status:
     get:
       description: Returns model_exports=false when this instance does not share the
@@ -44855,7 +45349,8 @@ paths:
   /api/updates/runs:
     get:
       description: The running run first, then the newest. active=1 lists only the
-        running run. Dismissed runs are left out. Administrators only.
+        running run. Dismissed runs are left out unless dismissed=1. Administrators
+        only.
       parameters:
       - description: 1 lists only the running run
         in: query
@@ -44865,6 +45360,10 @@ paths:
         in: query
         name: limit
         type: integer
+      - description: 1 lists dismissed runs too
+        in: query
+        name: dismissed
+        type: string
       produces:
       - application/json
       responses:

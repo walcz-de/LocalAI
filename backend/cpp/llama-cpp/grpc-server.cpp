@@ -85,14 +85,16 @@
 #include "draft_vocab_policy.h"
 #include "slot_cache.h"
 #include "prompt_cache_policy.h"
+#include "moe_stream_io.h" // parse_cgroup_bytes: the cgroup limits of the prompt cache size
 #include "load_progress.h"
 #include "prompt_chunk.h"
+#include "gguf_shards.h"
 #include "message_content.h"
 #include "moe_cache_option.h"
 #include "ban_scripts.h"
 #include "model_bias.h"
 #include "fit_report.h"
-#if LOCALAI_HAS_FIT_REPORT || LOCALAI_HAS_MODEL_DEVICES
+#if LOCALAI_HAS_FIT_REPORT || LOCALAI_HAS_MODEL_DEVICES || LOCALAI_HAS_MEMORY_BREAKDOWN
 #include "src/llama-ext.h" // llama_model_n_devices, llama_model_get_device
 #endif
 #include "option_parse.h"
@@ -303,10 +305,17 @@ static void configure_backend_sampling(const common_params & params) {
     for (const auto t : params.speculative.types) {
         speculative = speculative || t != COMMON_SPECULATIVE_TYPE_NONE;
     }
-    if (backend_sampling_implicit && !params.sampling.backend_sampling && localai_gpu_unified_memory() &&
-            llama_grpc::backend_sampling_default_allowed(speculative)) {
+    const bool greedy_default = localai_gpu_unified_memory() && llama_grpc::backend_sampling_default_allowed(speculative);
+    // localai_gpu_sample_temp: a plain temperature chain on the backend too.
+    // Unset, it follows the greedy default (unified-memory GPUs, no drafting); "1"
+    // asks for it on any GPU, "0" keeps every temperature request on the CPU.
+    const bool temperature_default = llama_grpc::backend_sampling_temperature_switch(
+        llama_grpc::backend_sampling_temperature_env(), greedy_default);
+    backend_sampling_auto_model.temperature_chain = temperature_default;
+    if (backend_sampling_implicit && !params.sampling.backend_sampling && (greedy_default || temperature_default)) {
         backend_sampling_option = llama_grpc::backend_sampling_mode::automatic;
         backend_sampling_auto_model.greedy_only = true;
+        backend_sampling_auto_model.greedy_requests = greedy_default;
     }
     if (backend_sampling_option == llama_grpc::backend_sampling_mode::on) {
         LOG_INF("backend_sampling: on\n");
@@ -336,11 +345,12 @@ static void configure_backend_sampling(const common_params & params) {
     }
     backend_sampling_auto_model.gpu_offload  = has_gpu && params.n_gpu_layers != 0;
     backend_sampling_auto_model.tensor_split = params.split_mode == LLAMA_SPLIT_MODE_TENSOR;
-    LOG_INF("backend_sampling: %s (GPU offload: %s, tensor split: %s, min slots: %d, greedy up to %d slots)\n",
-            backend_sampling_auto_model.greedy_only ? "greedy requests" : "auto",
+    LOG_INF("backend_sampling: %s (GPU offload: %s, tensor split: %s, min slots: %d, greedy up to %d slots%s)\n",
+            backend_sampling_auto_model.greedy_only ? (backend_sampling_auto_model.greedy_requests ? "greedy requests" : "temperature requests") : "auto",
             backend_sampling_auto_model.gpu_offload ? "yes" : "no",
             backend_sampling_auto_model.tensor_split ? "yes" : "no",
-            backend_sampling_auto_model.min_slots, backend_sampling_auto_model.greedy_max_slots);
+            backend_sampling_auto_model.min_slots, backend_sampling_auto_model.greedy_max_slots,
+            backend_sampling_auto_model.temperature_chain ? ", temperature chains too" : "");
 }
 
 // apply_backend_sampling sets the backend_sampling flag of one task under
@@ -375,6 +385,9 @@ static void apply_backend_sampling(TaskParams & p, int n_parallel) {
     chain.greedy_pick = !s.samplers.empty() &&
         ((s.samplers.back() == COMMON_SAMPLER_TYPE_TEMPERATURE && s.temp == 0.0f && s.dynatemp_range == 0.0f) ||
          (s.samplers.back() == COMMON_SAMPLER_TYPE_TOP_K && s.top_k == 1));
+    // A draw from the distribution: not greedy, a fixed temperature above 0, and
+    // temperature is one of the samplers (common_sampler_init adds dist otherwise).
+    chain.temperature_pick = !chain.greedy_pick && s.temp > 0.0f && s.dynatemp_range == 0.0f && !s.samplers.empty();
     chain.penalties     = s.penalty_last_n != 0 && (s.penalty_repeat != 1.0f || s.penalty_freq != 0.0f || s.penalty_present != 0.0f);
     chain.dry           = s.dry_multiplier != 0.0f;
     chain.xtc           = s.xtc_probability > 0.0f;
@@ -392,11 +405,12 @@ static void apply_backend_sampling(TaskParams & p, int n_parallel) {
     }
     chain.probabilities = s.n_probs > 0;
     req.greedy_chain = llama_grpc::backend_sampling_greedy_chain(chain);
+    req.temperature_chain = llama_grpc::backend_sampling_temperature_chain(chain);
     if (std::getenv("LLAMA_LOCALAI_HOSTPROF")) {
         static std::atomic<int> shown{0};
         if (shown.fetch_add(1) < 3) {
-            fprintf(stderr, "bs-decision: greedy_pick=%d pen=%d dry=%d xtc=%d typ=%d nsig=%d miro=%d adp=%d bias=%d(n=%zu) probs=%d gram=%d rb=%d preprobs=%d greedy_chain=%d active=%d temp=%g top_k=%d\n",
-                    chain.greedy_pick, chain.penalties, chain.dry, chain.xtc, chain.typical, chain.top_n_sigma, chain.mirostat,
+            fprintf(stderr, "bs-decision: temp_chain=%d greedy_pick=%d pen=%d dry=%d xtc=%d typ=%d nsig=%d miro=%d adp=%d bias=%d(n=%zu) probs=%d gram=%d rb=%d preprobs=%d greedy_chain=%d active=%d temp=%g top_k=%d\n",
+                    req.temperature_chain, chain.greedy_pick, chain.penalties, chain.dry, chain.xtc, chain.typical, chain.top_n_sigma, chain.mirostat,
                     chain.adaptive_p, chain.logit_bias, s.logit_bias.size(), chain.probabilities, req.grammar, req.reasoning_budget,
                     req.pre_sampling_probs, req.greedy_chain, completions_in_flight.load(), (double) s.temp, (int) s.top_k);
         }
@@ -892,6 +906,15 @@ static constexpr bool mtp_fixed_default = false;
 // The prefill budget entry of engine_defaults_report, filled by params_parse;
 // null when this build has no paged serving hooks.
 static nlohmann::json prefill_budget_report;
+// Whether the prompt chunk of this load is on by its rule with the variable unset (prompt_chunk.h).
+static bool prompt_chunk_auto = false;
+
+// Whether the model options of this load carry cache_ram, set by params_parse. Without it (and
+// without --cache-ram) LoadModel sizes the RAM prompt cache after the load (prompt_cache_policy.h).
+static bool cache_ram_option_set = false;
+// The prompt_cache entry of engine_defaults_report: the RAM prompt cache size of this load and who set
+// it. Null when the cache is off or this build cannot report it.
+static nlohmann::json prompt_cache_report;
 
 // Set by params_parse when the model asks for paged_kv:true together with an
 // option paged serving cannot run with; LoadModel fails with it.
@@ -978,6 +1001,171 @@ static bool localai_gpu_unified_memory() {
     return unified;
 }
 
+// The facts of the prompt chunk rule when its variable is unset (prompt_chunk.h): the bytes of the NVFP4
+// expert tensors (ffn_*_exps) and of all the tensors of the model file, every shard of a split model
+// included, and the free memory of the first GPU. Read only when LLAMA_LOCALAI_EXT_MOE_FP4 asks for the
+// node on a GB10, so other loads open no file here. The type is compared by name: forks without NVFP4 build.
+static bool localai_moe_fp4_chunk_expected(const std::string & model_path) {
+    llama_grpc::prompt_chunk_moe_fp4_in in;
+    in.env = std::getenv("LLAMA_LOCALAI_EXT_MOE_FP4");
+    if (in.env == nullptr || !strcmp(in.env, "0") || !strcmp(in.env, "false") || !localai_on_gb10()) {
+        return false;
+    }
+    in.gb10 = true;
+    for (const auto & path : localai_gguf::shard_paths({ model_path })) {
+        std::unique_ptr<gguf_context, decltype(&gguf_free)> ctx(gguf_init_from_file(path.c_str(), { true, nullptr }), gguf_free);
+        if (!ctx) {
+            return false;
+        }
+        for (int64_t i = 0; i < gguf_get_n_tensors(ctx.get()); i++) {
+            const uint64_t size = gguf_get_tensor_size(ctx.get(), i);
+            in.model_bytes += size;
+            const std::string name = gguf_get_tensor_name(ctx.get(), i);
+            if (name.find("_exps.") != std::string::npos && !strcmp(ggml_type_name(gguf_get_tensor_type(ctx.get(), i)), "nvfp4")) {
+                in.expert_bytes += size;
+            }
+        }
+    }
+    in.free_bytes = 0;
+    for (size_t i = 0; i < ggml_backend_dev_count(); i++) {
+        ggml_backend_dev_t dev = ggml_backend_dev_get(i);
+        const auto type = ggml_backend_dev_type(dev);
+        if (type == GGML_BACKEND_DEVICE_TYPE_GPU || type == GGML_BACKEND_DEVICE_TYPE_IGPU) {
+            size_t free = 0, total = 0;
+            ggml_backend_dev_memory(dev, &free, &total);
+            in.free_bytes = free;
+            break;
+        }
+    }
+    const bool on = llama_grpc::prompt_chunk_moe_fp4_expected(in);
+    SRV_INF("prompt chunk rule: NVFP4 experts %.0f MiB, model %.0f MiB, free %.0f MiB: %s\n",
+            in.expert_bytes / 1048576.0, in.model_bytes / 1048576.0, in.free_bytes / 1048576.0,
+            on ? "the localai.moe.fp4 node will run, chunk on" : "chunk off");
+    return on;
+}
+
+// What a loaded context holds, for the size of the RAM prompt cache: the weights on devices and in
+// host memory, and the KV cache and recurrent state (llama_get_memory_breakdown). known is false on
+// a tree without the breakdown.
+struct localai_load_memory {
+    bool     known        = false;
+    uint64_t device_model = 0;
+    uint64_t host_model   = 0;
+    uint64_t context      = 0;
+};
+
+static localai_load_memory localai_memory_of(const llama_context * ctx) {
+    localai_load_memory out;
+#if LOCALAI_HAS_MEMORY_BREAKDOWN
+    if (ctx == nullptr) {
+        return out;
+    }
+    out.known = true;
+    for (const auto & [buft, mb] : llama_get_memory_breakdown(ctx)) {
+        (ggml_backend_buft_is_host(buft) ? out.host_model : out.device_model) += mb.model;
+        out.context += mb.context;
+    }
+#else
+    (void) ctx;
+#endif
+    return out;
+}
+
+// The memory kind of a load for the size of the RAM prompt cache (prompt_cache_policy::memory_kind_of):
+// unified when the GPUs share the system memory, discrete when weights are in device memory, system
+// otherwise. Without the breakdown, n_gpu_layers 0 or no GPU device means system; any other value
+// (-1 asks llama.cpp to place the layers) is taken as a GPU load.
+static prompt_cache_policy::host_memory localai_host_memory(const localai_load_memory & mem, const llama_model * model, int n_gpu_layers) {
+    if (mem.known) {
+        return prompt_cache_policy::memory_kind_of(localai_gpu_unified_memory(), mem.device_model);
+    }
+    if (localai_gpu_unified_memory()) {
+        return prompt_cache_policy::host_memory::unified;
+    }
+    bool gpu = false;
+    for (size_t i = 0; i < ggml_backend_dev_count(); i++) {
+        const auto type = ggml_backend_dev_type(ggml_backend_dev_get(i));
+        gpu = gpu || type == GGML_BACKEND_DEVICE_TYPE_GPU || type == GGML_BACKEND_DEVICE_TYPE_IGPU;
+    }
+#if LOCALAI_HAS_MODEL_DEVICES
+    if (model != nullptr && llama_model_n_devices(model) == 0) {
+        gpu = false;
+    }
+#else
+    (void) model;
+#endif
+    if (!gpu || n_gpu_layers == 0) {
+        return prompt_cache_policy::host_memory::system;
+    }
+    return prompt_cache_policy::host_memory::discrete;
+}
+
+// Whether the weights in host memory are a mapping of the model file that the kernel can page out, so
+// /proc/meminfo counts them as available. A locked mapping is not available, and a read into memory
+// is already used. AUTO maps the file except on integrated GPUs (unified memory), where it reads it.
+static bool localai_weights_mapped(const common_params & params, prompt_cache_policy::host_memory kind) {
+#if LOCALAI_LEGACY_LOAD_MODE
+    (void) kind;
+    return params.use_mmap && !params.use_mlock && !params.use_direct_io;
+#else
+    switch (params.load_mode) {
+        case LLAMA_LOAD_MODE_MMAP:
+            return true;
+#if LOCALAI_HAS_LOAD_MODE_AUTO
+        case LLAMA_LOAD_MODE_AUTO:
+            return kind != prompt_cache_policy::host_memory::unified;
+#endif
+        default:
+            (void) kind;
+            return false;
+    }
+#endif
+}
+
+// A line of /proc/meminfo ("MemTotal:", "MemAvailable:") in bytes, 0 when it is missing.
+static uint64_t localai_meminfo_bytes(const std::string & text, const std::string & key) {
+    size_t p = text.find(key);
+    while (p != std::string::npos && p > 0 && text[p - 1] != '\n') {
+        p = text.find(key, p + 1);
+    }
+    if (p == std::string::npos) {
+        return 0;
+    }
+    char * end = nullptr;
+    const unsigned long long kib = std::strtoull(text.c_str() + p + key.size(), &end, 10);
+    return end == text.c_str() + p + key.size() ? 0 : (uint64_t) kib * 1024;
+}
+
+static std::string localai_read_small_file(const std::string & path) {
+    std::ifstream in(path);
+    return in ? std::string((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>()) : std::string();
+}
+
+// The memory limit and use of every cgroup v2 level of this process, its own and its ancestors'.
+static std::vector<prompt_cache_policy::cgroup_level> localai_cgroup_levels() {
+    std::vector<prompt_cache_policy::cgroup_level> out;
+    const std::string path = prompt_cache_policy::cgroup_v2_path(localai_read_small_file("/proc/self/cgroup"));
+    for (const auto & dir : prompt_cache_policy::cgroup_dirs("/sys/fs/cgroup", path)) {
+        prompt_cache_policy::cgroup_level l;
+        l.max     = localai_moe_stream::parse_cgroup_bytes(localai_read_small_file(dir + "/memory.max"));
+        l.current = localai_moe_stream::parse_cgroup_bytes(localai_read_small_file(dir + "/memory.current"));
+        if (l.max > 0) {
+            out.push_back(l);
+        }
+    }
+    return out;
+}
+
+// The free and the total host memory after the load, in bytes (prompt_cache_policy::free_after_load):
+// MemAvailable less the mapped host weights, within the limits of the cgroups. Free is 0 when it is
+// not known (no /proc/meminfo: macOS, Windows).
+static std::pair<uint64_t, uint64_t> localai_host_memory_now(uint64_t mapped_bytes) {
+    const std::string meminfo = localai_read_small_file("/proc/meminfo");
+    const auto levels = localai_cgroup_levels();
+    const uint64_t avail = prompt_cache_policy::free_after_load(localai_meminfo_bytes(meminfo, "MemAvailable:"), mapped_bytes, levels);
+    return { avail, prompt_cache_policy::host_total(localai_meminfo_bytes(meminfo, "MemTotal:"), levels) };
+}
+
 // Set a variable the caller did not set. MinGW and MSVC have no setenv.
 static void localai_default_env(const char * name, const char * value) {
     if (std::getenv(name) != nullptr) {
@@ -1030,6 +1218,8 @@ static void params_parse(server_context& /*ctx_server*/, const backend::ModelOpt
     // Who set each switch, for the patch report (patch_report.h): a variable
     // already in the environment wins over the model option.
     patch_switch_origin.clear();
+    cache_ram_option_set = false;
+    prompt_cache_report = nullptr;
     for (const auto & sw : llama_grpc::patch_switches) {
         if (std::getenv(sw.env) != nullptr) {
             patch_switch_origin[sw.option] = "environment";
@@ -1050,7 +1240,7 @@ static void params_parse(server_context& /*ctx_server*/, const backend::ModelOpt
             continue;
         }
         const char * env = std::getenv(sw->env);
-        if (const auto v = llama_grpc::patch_switch_value(on, env)) {
+        if (const auto v = llama_grpc::patch_switch_value(on, env, sw->off)) {
             patch_switch_origin[sw->option] = "model";
 #ifdef _WIN32
             // MinGW and MSVC have no setenv. _putenv_s changes the C runtime
@@ -1320,6 +1510,7 @@ static void params_parse(server_context& /*ctx_server*/, const backend::ModelOpt
             if (optval != NULL) {
                 try {
                     params.cache_ram_mib = std::stoi(optval_str);
+                    cache_ram_option_set = true;
                 } catch (const std::exception& e) {
                     // If conversion fails, keep the default value
                 }
@@ -2653,24 +2844,6 @@ static void params_parse(server_context& /*ctx_server*/, const backend::ModelOpt
     }
 #endif
 
-    // Maximum level: a longer prompt chunk (prompt_chunk.h). Decided here, on the
-    // final batch sizes, before the memory fit sizes the compute buffer from them.
-    {
-        llama_grpc::prompt_chunk_in in;
-        in.env           = llama_grpc::prompt_chunk_env();
-        in.batch_managed = request->batchmanaged();
-        in.n_batch       = request->nbatch();
-        in.n_ubatch      = params.n_ubatch;
-        in.n_ctx         = params.n_ctx;
-        in.gpu           = params.n_gpu_layers != 0;
-        in.embedding     = params.embedding;
-        if (const int32_t chunk = llama_grpc::prompt_chunk_target(in)) {
-            SRV_INF("prompt chunk: batch and micro-batch %d -> %d (localai_prompt_chunk)\n", params.n_batch, chunk);
-            params.n_batch  = chunk;
-            params.n_ubatch = chunk;
-        }
-    }
-
     // Paged serving is on unless the model turns it off, and the prefill
     // budget follows it unless the model sets prefill_budget. Decided here,
     // after the passthrough flags, on the final kv_unified, context_shift and
@@ -2730,6 +2903,36 @@ static void params_parse(server_context& /*ctx_server*/, const backend::ModelOpt
     (void) prefill_cap;
     (void) lazy_idle_save;
 #endif
+
+    // Maximum level: a longer prompt chunk (prompt_chunk.h). Decided here, on the
+    // final batch sizes and after paged serving chose the slot count (the rule
+    // with the variable unset needs one slot), before the memory fit sizes the
+    // compute buffer from them.
+    {
+        llama_grpc::prompt_chunk_in in;
+        in.env           = llama_grpc::prompt_chunk_env();
+        in.batch_managed = request->batchmanaged();
+        in.n_batch       = request->nbatch();
+        in.n_ubatch      = params.n_ubatch;
+        in.n_ctx         = params.n_ctx;
+        in.gpu           = params.n_gpu_layers != 0;
+        in.embedding     = params.embedding;
+        in.n_parallel    = params.n_parallel;
+        // Unset: on when the localai.moe.fp4 node will run (prompt_chunk.h). Asked only when the
+        // other conditions hold, so no other load reads the model file here.
+        const bool unset = in.env == nullptr || *in.env == '\0';
+        prompt_chunk_auto = false;
+        if (unset && in.n_parallel == 1 && in.batch_managed && in.n_ubatch == in.n_batch && in.gpu && !in.embedding) {
+            in.moe_fp4 = localai_moe_fp4_chunk_expected(params.model.path);
+        }
+        if (const int32_t chunk = llama_grpc::prompt_chunk_target(in)) {
+            prompt_chunk_auto = unset;
+            SRV_INF("prompt chunk: batch and micro-batch %d -> %d (localai_prompt_chunk%s)\n", params.n_batch, chunk,
+                    unset ? ", automatic with localai_ext_moe_fp4" : "");
+            params.n_batch  = chunk;
+            params.n_ubatch = chunk;
+        }
+    }
 
     // fit_stream: the model option, else the instance default LOCALAI_FIT_STREAM (off, auto
     // or on), else llama.cpp's default (auto).
@@ -2912,6 +3115,16 @@ static void params_parse(server_context& /*ctx_server*/, const backend::ModelOpt
 #else
                     setenv("LLAMA_LOCALAI_SPEC_MULTI_FEW_LEN", "3", 1);
 #endif
+                }
+                // GB10, an MTP head inside the model file: one stream takes the same fixed drafts of 3 (no
+                // arms, no rests of the drafter, no confidence cut), and the draft vocabulary guard compares
+                // the shortlist and the full head in paired probes on the same replies (draft_vocab_policy.h).
+                // Qwen4-35B-A3B NVFP4, one stream: the arms rested the drafter on 15% to 36% of the steps and
+                // the window guard kept the full head (2.7 ms a drafted token against 1.0) on about half the
+                // replies. LLAMA_LOCALAI_SPEC_MULTI_STREAMS=2 and LLAMA_LOCALAI_SPEC_VOCAB_PAIRED=0 go back.
+                if (!spec_n_max_set && localai_on_gb10() && request->draftmodel().empty()) {
+                    localai_default_env("LLAMA_LOCALAI_SPEC_MULTI_STREAMS", "1");
+                    localai_default_env("LLAMA_LOCALAI_SPEC_VOCAB_PAIRED", "1");
                 }
             }
 #endif
@@ -3937,6 +4150,62 @@ public:
         return Status::OK;
     }
 
+    // size_prompt_cache gives the RAM prompt cache of a model file without cache_ram (and without
+    // --cache-ram) a size from the free host memory after the load (prompt_cache_policy::plan_cache_ram),
+    // and records the size of the load for engine_defaults_report. With paged serving the size never
+    // falls below what the RAM stash of preempted slots can need (prompt_cache_policy::stash_floor_mib).
+    // A decision model, cache_ram:0 and a cache without a limit are left as they are.
+    void size_prompt_cache(common_params & params) {
+        prompt_cache_report = nullptr;
+#if LOCALAI_HAS_PROMPT_CACHE_RESIZE
+        prompt_cache_policy::cache_ram_input in;
+        in.cache_ram_mib = params.cache_ram_mib;
+        in.option_set    = cache_ram_option_set;
+        in.flag_set      = params.cache_ram_explicit;
+        const bool sized = in.cache_ram_mib > 0 && prompt_cache_policy::auto_cache_ram(in.option_set, in.flag_set);
+        if (sized) {
+            const auto tgt = localai_memory_of(ctx_server.get_llama_context());
+            llama_context * ctx_dft = params.speculative.draft.ctx_dft;
+            const auto dft = localai_memory_of(ctx_dft);
+            // A drafting head of the target model (MTP) has the same weights: count them once.
+            const bool own_weights = ctx_dft != nullptr && llama_get_model(ctx_dft) != ctx_server.impl->model_tgt;
+            in.kind = localai_host_memory(tgt, ctx_server.impl->model_tgt, params.n_gpu_layers);
+            const uint64_t mapped = localai_weights_mapped(params, in.kind) ? tgt.host_model + (own_weights ? dft.host_model : 0) : 0;
+            const auto mem = localai_host_memory_now(mapped);
+            in.avail = mem.first;
+            in.total = mem.second;
+#if LOCALAI_HAS_SERVING_POLICY
+            in.stash_need = params.paged_serving ? tgt.context + dft.context : 0;
+#endif
+        }
+        const auto plan = prompt_cache_policy::plan_cache_ram(in);
+        if (!plan.report) {
+            return;
+        }
+        if (plan.resize) {
+            if (!ctx_server.impl->set_prompt_cache_limit((int32_t) plan.mib)) {
+                return; // the server turned the cache off (a decision model)
+            }
+            params.cache_ram_mib = (int32_t) plan.mib;
+            SRV_INF("prompt cache: %ld MiB of RAM (automatic: %.0f MiB free of %.0f MiB, %s memory, stash floor %ld MiB); set cache_ram to choose\n",
+                    plan.mib, in.avail / 1048576.0, in.total / 1048576.0,
+                    in.kind == prompt_cache_policy::host_memory::unified ? "unified"
+                    : in.kind == prompt_cache_policy::host_memory::discrete ? "discrete GPU" : "system",
+                    prompt_cache_policy::stash_floor_mib(in.stash_need));
+        } else if (!ctx_server.impl->has_prompt_cache()) {
+            return;
+        }
+        const uint64_t queue = params.cache_disk_path.empty() || !params.cache_disk_async ? 0 : prompt_cache_policy::queue_limit((uint64_t) plan.mib << 20);
+        prompt_cache_report = {
+            { "ram_mib", plan.mib },
+            { "queue_mib", (int64_t) (queue >> 20) },
+            { "set_by", plan.set_by },
+        };
+#else
+        (void) params;
+#endif
+    }
+
     // engine_defaults_report says which devices the model just loaded is on
     // (shared or separate memory, GPU generation) and what each patch switch
     // does there. The CUDA and HIP patches answer through the function
@@ -3989,6 +4258,12 @@ public:
         }
         if (!prefill_budget_report.is_null()) {
             out["switches"].push_back(prefill_budget_report);
+        }
+        if (prompt_chunk_auto) {
+            llama_grpc::report_mark_on(out, "localai_prompt_chunk", "moe_fp4");
+        }
+        if (!prompt_cache_report.is_null() && out.is_object()) {
+            out["prompt_cache"] = prompt_cache_report;
         }
         if (out.is_object()) {
             const nlohmann::json pf = prefill_fusion_report(model);
@@ -4324,6 +4599,9 @@ public:
 #endif
         // load the model
         bool load_success = ctx_server.load_model(params);
+        if (load_success) {
+            size_prompt_cache(params);
+        }
 #if LOCALAI_HAS_PROMPT_CACHE_DISK
         if (load_success && !params.cache_disk_path.empty()) {
             namespace fs = std::filesystem;

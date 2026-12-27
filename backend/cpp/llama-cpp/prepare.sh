@@ -38,9 +38,9 @@ fi
 ## after the patches because its hooks sit next to lines the series adds.
 ## A build that carries the series (a patches directory with patches) gets the
 ## extension or stops here, loudly: a missing hook site or a moved anchor is an
-## error, never a silent skip. A build without the series is a fork tree, such
-## as the bonsai build, which removes the patches directory: it has none of the
-## hook sites, and the skip is logged. See ggml-ext/README.md.
+## error, never a silent skip. A build without the series is a fork tree
+## without the patches directory: it has none of the hook sites, and the skip is
+## logged. See ggml-ext/README.md.
 if [ -d "ggml-ext" ]; then
     if ls patches/*.patch > /dev/null 2>&1; then
         echo "Applying the LocalAI ggml extension"
@@ -99,8 +99,8 @@ cp -r engram_placement.h llama.cpp/common/
 ## INTERFACE so it travels to whoever links the static library.
 ##
 ## Guarded on the marker so a second prepare.sh over the same checkout is a no-op, and on
-## GGML_RPC_RDMA_APPLE so forks that branched before the Apple RDMA transport (such as
-## bonsai) are left alone.
+## GGML_RPC_RDMA_APPLE so forks that branched before the Apple RDMA transport are
+## left alone.
 RPC_CMAKE=llama.cpp/ggml/src/ggml-rpc/CMakeLists.txt
 if [ -f "$RPC_CMAKE" ] && grep -q "GGML_RPC_RDMA_APPLE" "$RPC_CMAKE" && ! grep -q "LOCALAI_RDMA_IFACE" "$RPC_CMAKE"; then
     echo "==> ggml-rpc carries the Apple RDMA transport, re-declaring its weak librdma link as INTERFACE"
@@ -241,8 +241,7 @@ cp -rfv llama.cpp/vendor/cpp-httplib/httplib.h llama.cpp/tools/grpc-server/
 
 ## Fork-skew probe. Upstream folded common_params::use_mmap / use_mlock /
 ## use_direct_io into a single `load_mode` enum (ggml-org/llama.cpp#20834).
-## bonsai compiles the same grpc-server.cpp against a fork
-## that branched before that change, so the field set is decided from the
+## A fork that branched before that change may compile the same grpc-server.cpp, so the field set is decided from the
 ## checkout in front of us rather than from a per-fork build flag: the flavor
 ## targets disagree on whether they forward CMAKE_ARGS or EXTRA_CMAKE_ARGS, and
 ## probing heals itself the moment a fork rebases past the refactor.
@@ -415,6 +414,13 @@ if grep -q "cache_disk_min_reuse" llama.cpp/common/common.h; then
 else
     HAS_PROMPT_CACHE_POLICY_ENV=0
 fi
+# The RAM prompt cache can be resized after the load (patches/0340): the
+# automatic size of a model file without cache_ram (prompt_cache_policy.h).
+if grep -q "set_prompt_cache_limit" llama.cpp/tools/server/server-context.cpp; then
+    HAS_PROMPT_CACHE_RESIZE=1
+else
+    HAS_PROMPT_CACHE_RESIZE=0
+fi
 # The disk prompt cache directory changes with the llama.cpp commit and the
 # patches, whose state format can change: a new build starts cold.
 LLAMA_PIN=$( (git -C llama.cpp rev-parse HEAD 2>/dev/null || echo unknown; cat patches/*.patch prompt_cache_policy.h 2>/dev/null) | sha256sum | cut -c1-16)
@@ -504,6 +510,14 @@ if grep -q "llama_model_n_devices" llama.cpp/src/llama-ext.h 2>/dev/null; then
 else
     HAS_MODEL_DEVICES=0
 fi
+# The memory each buffer type of a context holds (src/llama-ext.h:
+# llama_get_memory_breakdown): the automatic prompt cache size takes the
+# mapped weights and the KV cache of paged serving from it.
+if grep -q "llama_get_memory_breakdown" llama.cpp/src/llama-ext.h 2>/dev/null; then
+    HAS_MEMORY_BREAKDOWN=1
+else
+    HAS_MEMORY_BREAKDOWN=0
+fi
 HAS_SHORT_MTP=0
 if grep -q "bool    short_mtp " llama.cpp/common/common.h; then HAS_SHORT_MTP=1; fi
 HAS_MTP_FIT=0
@@ -549,6 +563,7 @@ cat > llama.cpp/tools/grpc-server/llama_compat.h <<EOF
 #define LOCALAI_HAS_ADMISSION_ORDER ${HAS_ADMISSION_ORDER}
 #define LOCALAI_HAS_PROMPT_CACHE_DISK ${HAS_PROMPT_CACHE_DISK}
 #define LOCALAI_HAS_PROMPT_CACHE_POLICY_ENV ${HAS_PROMPT_CACHE_POLICY_ENV}
+#define LOCALAI_HAS_PROMPT_CACHE_RESIZE ${HAS_PROMPT_CACHE_RESIZE}
 #define LOCALAI_LLAMA_PIN "${LLAMA_PIN}"
 #define LOCALAI_HAS_LLG_TEMPLATE_GRAMMARS ${HAS_LLG_TEMPLATE_GRAMMARS}
 #define LOCALAI_HAS_SPEC_ADAPTIVE ${HAS_SPEC_ADAPTIVE}
@@ -560,6 +575,7 @@ cat > llama.cpp/tools/grpc-server/llama_compat.h <<EOF
 #define LOCALAI_HAS_MOE_CACHE_HOST ${HAS_MOE_CACHE_HOST}
 #define LOCALAI_HAS_NO_HOST ${HAS_NO_HOST}
 #define LOCALAI_HAS_MODEL_DEVICES ${HAS_MODEL_DEVICES}
+#define LOCALAI_HAS_MEMORY_BREAKDOWN ${HAS_MEMORY_BREAKDOWN}
 EOF
 
 set +e

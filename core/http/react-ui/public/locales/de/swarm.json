@@ -608,8 +608,8 @@
     "named_other": "Update {{backend}} auf {{count}} Knoten",
     "many_one": "Backends auf {{count}} Knoten aktualisieren",
     "many_other": "Backends auf {{count}} Knoten aktualisieren",
-    "started_one": "Die Backends auf {{count}} Knoten werden aktualisiert. Den Fortschritt sehen Sie unter „Aktivität“.",
-    "started_other": "Die Backends auf {{count}} Knoten werden aktualisiert. Den Fortschritt sehen Sie unter „Aktivität“.",
+    "started_one": "Die Backends auf {{count}} Knoten werden aktualisiert. Den Fortschritt sehen Sie unter „Änderungen“.",
+    "started_other": "Die Backends auf {{count}} Knoten werden aktualisiert. Den Fortschritt sehen Sie unter „Änderungen“.",
     "partial": "{{failed}} von {{total}} Updates konnten nicht gestartet werden."
   },
   "map": {
@@ -805,13 +805,6 @@
     "noneTitle": "Kein Knoten oder Modell ausgewählt",
     "noneBefore": "Öffnen Sie die Protokolle eines Replikats auf der",
     "noneLink": "Knoten-Seite",
-    "backNode": "Knoten",
-    "replica": "Replikat {{n}}",
-    "merged": "zusammengeführt · {{count}} Replikate",
-    "supporting": "Backend-Logs vom Knoten {{node}}",
-    "scope": "Replikat-Umfang",
-    "replicaN": "Replika {{n}}",
-    "allMerged": "Alle zusammengeführt",
-    "mergedTitle": "Eine verschachtelte Zeitleiste aller Replikate, um sie nebeneinander zu vergleichen"
+    "supporting": "Backend-Logs vom Knoten {{node}}"
   }
 }

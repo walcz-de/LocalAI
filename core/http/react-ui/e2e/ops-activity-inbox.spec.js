@@ -123,7 +123,7 @@ test.describe('Operations in the inbox: the Activity tab', () => {
     await expect(panel).not.toContainText('failed-one')
 
     // The way to the full page.
-    await expect(panel.getByTestId('inbox-see-all')).toHaveAttribute('href', /\/app\/activity$/)
+    await expect(panel.getByTestId('inbox-see-all')).toHaveAttribute('href', /\/app\/changes\?tab=running$/)
   })
 
   test('Recent keeps at most five', async ({ page }) => {
@@ -233,12 +233,12 @@ test.describe('Operations in the inbox: the Activity tab', () => {
     await expect(panel.getByRole('progressbar', { name: 'Progress for qwen3-14b' })).toHaveAttribute('aria-valuenow', '55', { timeout: 10_000 })
   })
 
-  test('See all activity goes to the Activity page and closes the panel', async ({ page }) => {
+  test('See all activity goes to the running changes and closes the panel', async ({ page }) => {
     await stubInbox(page, unreadInbox())
     await stubOps(page, busy())
     await openPanel(page)
     await panelOf(page).getByTestId('inbox-see-all').click()
-    await expect(page).toHaveURL(/\/app\/activity$/)
+    await expect(page).toHaveURL(/\/app\/changes\?tab=running$/)
     await expect(panelOf(page)).toBeHidden()
     await expect(page.locator('.operation-card').first()).toBeVisible()
   })
@@ -467,7 +467,7 @@ test.describe('Operations in the inbox: Retry, Dismiss and Cancel', () => {
     await expect.poll(() => ops.calls).toEqual(['POST /api/operations/job-sherpa-onnx/dismiss'])
   })
 
-  test('Cancel waits for the undo window like the Activity page, then calls the cancel endpoint', async ({ page }) => {
+  test('Cancel waits for the undo window like the Running tab, then calls the cancel endpoint', async ({ page }) => {
     await stubInbox(page, unreadInbox())
     const ops = makeOps({ operations: [op('qwen3-14b')] })
     await stubOps(page, ops)

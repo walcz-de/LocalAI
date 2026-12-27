@@ -935,7 +935,7 @@
     "ops": {
       "needsAttention": "Richiede attenzione",
       "inProgress": "In corso",
-      "seeAll": "Vedi tutte le attività",
+      "seeAll": "Vedi tutte le modifiche",
       "waiting": "In attesa",
       "node": "Nodo {{current}} di {{total}}",
       "emptyTitle": "Niente in corso",
@@ -966,7 +966,7 @@
     "runStarted": "Avviata {{when}}",
     "viewProgress": "Vedi l’avanzamento",
     "seeRun": "Vedi la serie",
-    "openUpdates": "Apri Aggiornamenti",
+    "openUpdates": "Apri Modifiche",
     "updatesPending_one": "{{count}} aggiornamento disponibile",
     "updatesPending_other": "{{count}} aggiornamenti disponibili",
     "updatesNone": "Tutto è aggiornato",
@@ -1061,7 +1061,6 @@
     }
   },
   "loops": {
-    "region": "Cicli di questa chat",
     "unit": {
       "seconds_one": "{{count}} secondo",
       "seconds_other": "{{count}} secondi",
@@ -1085,7 +1084,6 @@
       "cancel": "Annulla"
     },
     "chip": {
-      "name": "Ciclo",
       "every": "ogni {{every}}",
       "selfPaced": "a ritmo del modello",
       "run_one": "esecuzione {{count}}",
@@ -1126,12 +1124,8 @@
       "stopped_other": "Fermati {{count}} cicli."
     },
     "wait": {
-      "name": "In attesa di",
       "kind": "Attesa",
-      "pending": "Attende il tuo sì",
       "paused": "Attesa in pausa",
-      "stop": "Ferma l'attesa",
-      "details": "Dettagli dell'attesa",
       "watching": "Controlla {{source}}",
       "until": "Finché {{condition}}",
       "notChecked": "Non ancora controllato",
@@ -1142,7 +1136,9 @@
       "outcome": {
         "unchanged": "nessun cambiamento",
         "changed": "cambiato",
-        "error": "fallito"
+        "error": "fallito",
+        "baseline": "riferimento registrato",
+        "not_yet": "non ancora"
       },
       "ago": "{{span}} fa",
       "justNow": "proprio ora",
@@ -1166,12 +1162,14 @@
         "failing_other": "Fermata: la fonte è fallita {{count}} volte di fila",
         "timedOut": "Tempo scaduto, la condizione non è stata soddisfatta",
         "stopped": "Attesa fermata",
-        "jobGone": "Interrotta: il job è sparito con il suo nodo"
+        "jobGone": "Interrotta: il job è sparito con il suo nodo",
+        "notMet": "Terminata: la condizione non è stata soddisfatta"
       },
       "waking": {
         "met": "La condizione è soddisfatta. Chiedo al modello cosa fare.",
         "failing": "La fonte è fallita. Chiedo al modello cosa fare.",
-        "timedOut": "Tempo scaduto, la condizione non è stata soddisfatta. Chiedo al modello cosa fare."
+        "timedOut": "Tempo scaduto, la condizione non è stata soddisfatta. Chiedo al modello cosa fare.",
+        "notMet": "La condizione non è stata soddisfatta. Chiedo al modello cosa fare."
       },
       "phase": {
         "waiting": "in attesa",
@@ -1184,25 +1182,13 @@
         "condition_met": "condizione soddisfatta",
         "source_failing": "fonte fallita",
         "timed_out": "tempo scaduto",
-        "stopped": "fermata"
+        "stopped": "fermata",
+        "condition_not_met": "condizione non soddisfatta"
       },
-      "group": {
-        "collapse": "Nascondi le attese",
-        "deadline": "Prossima scadenza {{time}} ({{when}})",
-        "expand": "Mostra le attese",
-        "lastCheck": "Ultimo controllo {{ago}}",
-        "paused_one": "{{count}} in pausa",
-        "paused_other": "{{count}} in pausa",
-        "stopAll": "Ferma tutte",
-        "title_one": "{{count}} attesa",
-        "title_other": "{{count}} attese"
-      }
+      "progress": "{{matched}} di {{total}} completati"
     },
     "job": {
       "stop": "Ferma",
-      "details": "Dettagli del job",
-      "done_one": "{{count}} job terminato",
-      "done_other": "{{count}} job terminati",
       "runTime": "in esecuzione da {{span}}",
       "ranFor": "durato {{span}}",
       "lastOutput": "ultimo output {{ago}} fa",
@@ -1236,6 +1222,45 @@
         "agent_ended": "Terminato: il suo sotto-agente ha finito",
         "shutdown": "Terminato: il server si è fermato",
         "start_failed": "Impossibile avviarlo"
+      }
+    },
+    "tray": {
+      "region": "Attività in questa chat",
+      "active": "In corso",
+      "done": "Finito",
+      "count_one": "{{count}} attività",
+      "count_other": "{{count}} attività",
+      "attention_one": "{{count}} da guardare",
+      "attention_other": "{{count}} da guardare",
+      "next": "prossimo controllo {{when}}",
+      "soon": "la prossima {{when}}",
+      "earlier_one": "{{count}} controllo precedente",
+      "earlier_other": "{{count}} controlli precedenti",
+      "finished_one": "{{count}} terminata",
+      "finished_other": "{{count}} terminate",
+      "stopWaits": "Ferma tutte le attese",
+      "clear": "Cancella tutto",
+      "data": "Dati completi",
+      "waitedFor": "In attesa di: {{reason}}",
+      "again": "di nuovo in attesa dalle {{time}}",
+      "name": {
+        "tool": "In attesa di un cambiamento",
+        "url": "Controllo una pagina web",
+        "script": "In attesa di un comando",
+        "job": "In attesa di un job in background",
+        "agent": "In attesa di un sotto-agente"
+      },
+      "until": {
+        "change": "Finché l'output non cambia",
+        "match": "Finché l'output non corrisponde a {{pattern}}",
+        "equals": "Fino a quando {{field}} è {{value}}",
+        "exitZero": "Finché il comando non riesce",
+        "jobExit": "Finché il job non termina",
+        "jobStall": "Finché il job non scrive nulla per {{span}}",
+        "agentExit": "Finché il sotto-agente non finisce",
+        "agentStall": "Finché il sotto-agente non fa progressi per {{span}}",
+        "all": "Fino a quando tutti gli elementi hanno {{field}}: {{value}}",
+        "allSelected": "Fino a quando tutti gli elementi selezionati hanno {{field}}: {{value}}"
       }
     }
   },

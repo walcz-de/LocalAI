@@ -259,7 +259,8 @@
   "message": {
     "you": "You",
     "loopRun": "Bucle, ejecución {{run}}",
-    "assistant": "Asistente"
+    "assistant": "Asistente",
+    "wake": "Una espera ha terminado"
   },
   "tools": {
     "label": "Herramientas",
@@ -603,7 +604,7 @@
       "timeout": "Reintenta o usa un modelo más pequeño o más rápido.",
       "cancelled": "Reintenta cuando quieras.",
       "model_backend_outdated": "Pide a un administrador que actualice el backend y reintenta.",
-      "model_backend_outdated_admin": "Actualiza el backend desde la página Actualizaciones y reintenta."
+      "model_backend_outdated_admin": "Actualiza el backend desde la página Cambios y reintenta."
     },
     "openBackends": "Abrir Backends",
     "titleInterrupted": "La respuesta se interrumpió",
@@ -618,7 +619,7 @@
     "updateBackendBusy": "Actualizando...",
     "updateBackendStarted": "La actualización de {{backend}} ha empezado. Reintenta cuando termine.",
     "updateBackendFailed": "No se pudo iniciar la actualización.",
-    "openUpdates": "Abrir Actualizaciones"
+    "openUpdates": "Abrir Cambios"
   },
   "allChats": {
     "search": "Buscar en todos los chats",

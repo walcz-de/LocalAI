@@ -228,6 +228,7 @@ export function normalizeSchema(raw) {
       settings: mapKeys(m?.settings),
       tight: mapKeys(m?.tight),
       minMemory: Number(m?.min_memory) || 0,
+      minHostMemory: Number(m?.min_host_memory) || 0,
       unsupported: Boolean(m?.unsupported),
       note: m?.note ? String(m.note) : '',
     }])),
@@ -254,6 +255,8 @@ export function normalizeSchema(raw) {
     // slot count), two independent choices.
     profiles: presets.filter(p => p.profile && p.set === ''),
     concurrency: presets.filter(p => p.profile && p.set === CONCURRENCY_SET),
+    // The size of the prompt cache: Off, Automatic, Large.
+    promptCache: presets.filter(p => p.profile && p.set === PROMPT_CACHE_SET),
     // The drafting setups: each picks a drafting mode (draftMode) and the
     // settings that suit one use. Only with the drafting capability.
     draftProfiles: drafting ? presets.filter(p => p.profile && p.set === DRAFTING_SET) : [],
@@ -261,6 +264,8 @@ export function normalizeSchema(raw) {
     placementProfiles: presets.filter(p => p.profile && p.set === PLACEMENT_SET),
     // The speed rows of the quick setup, each with one profile per level.
     speedRows,
+    // Named bundles of one profile of some sets (utils/behaviors.js).
+    behaviors: normalizeBehaviors(raw?.behaviors),
     memory: normalizeMemory(raw?.memory),
     // The groups drawn closed: rarely used or risky settings.
     collapsed: new Set(Array.isArray(raw?.collapsed_groups) ? raw.collapsed_groups.map(groupId) : []),
@@ -275,6 +280,10 @@ export function normalizeSchema(raw) {
 
 // The set of the concurrency profiles.
 export const CONCURRENCY_SET = 'concurrency'
+// The set of the prompt cache profiles.
+export const PROMPT_CACHE_SET = 'promptCache'
+// The key of the default set (the batch) in a behavior's picks.
+export const BATCH_SET = 'batch'
 // The set of the drafting profiles.
 export const DRAFTING_SET = 'drafting'
 // The set of the placement profiles.
@@ -322,6 +331,19 @@ function normalizeSpeedRows(raw, byName) {
     })
   }
   return rows
+}
+
+// The behaviors of the schema: { id, name, description, picks, longContext }.
+// picks maps a set (BATCH_SET, a profile set, or speed:<row>) to the id of
+// one of its profiles; the server checks that each one exists.
+function normalizeBehaviors(raw) {
+  return (Array.isArray(raw) ? raw : []).filter(b => b?.id && b.picks && typeof b.picks === 'object').map(b => ({
+    id: String(b.id),
+    name: b.name ? String(b.name) : String(b.id),
+    description: b.description ? String(b.description) : '',
+    picks: Object.fromEntries(Object.entries(b.picks).map(([k, v]) => [String(k), String(v)])),
+    longContext: Number(b.long_context) > 0 ? Number(b.long_context) : 0,
+  }))
 }
 
 // The memory kinds, in the order the editor offers them.
@@ -786,6 +808,7 @@ function profilesIn(schema, set = '') {
   if (set === DRAFTING_SET) return schema?.draftProfiles || []
   if (set === PLACEMENT_SET) return schema?.placementProfiles || []
   if (set.startsWith('speed:')) return schema?.speedRows?.find(r => r.set === set)?.profiles || []
+  if (set === PROMPT_CACHE_SET) return schema?.promptCache || []
   return set ? schema?.concurrency || [] : schema?.profiles || []
 }
 

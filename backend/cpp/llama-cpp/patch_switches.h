@@ -16,15 +16,18 @@
 // tables agree, the option and the variable in the row of the patch in
 // PATCHES.md, and one row in docs/content/models/engine-settings.md.
 //
-// The option is a bool and writes "1" or "0", so a patch variable that takes
-// more values (0014 also has "2", for test-backend-ops) keeps them for the
-// environment only.
+// The option is a bool and writes "1" for true and "0" for false, so a patch
+// variable that takes more values (0014 also has "2", for test-backend-ops)
+// keeps them for the environment only. A switch whose "false" is another
+// value gives it as `off`: localai_mtp_one_stream writes "2" (the earlier
+// behaviour), because 0 of its variable is a third mode.
 
 namespace llama_grpc {
 
 struct patch_switch {
     const char * option;
     const char * env;
+    const char * off = "0"; // what the option false writes
 };
 
 inline constexpr patch_switch patch_switches[] = {
@@ -64,6 +67,7 @@ inline constexpr patch_switch patch_switches[] = {
     { "localai_gdn_heads",            "LLAMA_LOCALAI_GDN_HEADS"            }, // patches/0320
     { "localai_qkv_conv",             "LLAMA_LOCALAI_QKV_CONV"             }, // patches/0322
     { "localai_gdn_close_split",      "LLAMA_LOCALAI_GDN_CLOSE_SPLIT"      }, // patches/0327
+    { "localai_q1_mmvq",              "LLAMA_LOCALAI_Q1_MMVQ"              }, // patches/0333
     { "localai_prefill_fusion",       "LLAMA_LOCALAI_PREFILL_FUSION"       }, // patches/0134
     { "localai_ext_hc_pre",           "LLAMA_LOCALAI_EXT_HC_PRE"           }, // ggml-ext, op localai.hc.pre
     { "localai_ext_hc_gate_mma",      "LLAMA_LOCALAI_EXT_HC_GATE_MMA"      }, // ggml-ext, the gate kernel of localai.hc.pre
@@ -71,7 +75,11 @@ inline constexpr patch_switch patch_switches[] = {
     { "localai_ext_hc_post",          "LLAMA_LOCALAI_EXT_HC_POST"          }, // ggml-ext, op localai.hc.post
     { "localai_ext_ffn_post",         "LLAMA_LOCALAI_EXT_FFN_POST"         }, // ggml-ext, ops localai.ffn.post and localai.moe.sum
     { "localai_ext_moe_fp4",          "LLAMA_LOCALAI_EXT_MOE_FP4"          }, // ggml-ext, op localai.moe.fp4
+    { "localai_ext_moe_few",          "LLAMA_LOCALAI_EXT_MOE_FEW"          }, // ggml-ext, op localai.moe.few
+    { "localai_ext_hc_few",           "LLAMA_LOCALAI_EXT_HC_FEW"           }, // ggml-ext, op localai.hc.few
+    { "localai_ext_hc_few_pair",      "LLAMA_LOCALAI_EXT_HC_FEW_PAIR"      }, // ggml-ext, the pair of localai.hc.few (0341)
     { "localai_int8_dense_wide",      "LLAMA_LOCALAI_INT8_DENSE_WIDE"      }, // patches/0146
+    { "localai_int8_dense_band",      "LLAMA_LOCALAI_INT8_DENSE_BAND"      }, // patches/0342
     { "localai_ext_rows16",           "LLAMA_LOCALAI_EXT_ROWS16"           }, // ggml-ext, 16-bit rows between the extension ops
     { "localai_nvfp4_mmvq_geom",      "LLAMA_LOCALAI_NVFP4_MMVQ_GEOM"      }, // patches/0149
     { "localai_mxfp4_gb10",           "LLAMA_LOCALAI_MXFP4_GB10"           }, // patches/0150
@@ -83,7 +91,10 @@ inline constexpr patch_switch patch_switches[] = {
     { "localai_mmq_few_dense",        "LLAMA_LOCALAI_MMQ_FEW_DENSE"        }, // patches/0155
     { "localai_mmq_few_short",        "LLAMA_LOCALAI_MMQ_FEW_SHORT"        }, // patches/0156
     { "localai_mtp_wide",             "LLAMA_LOCALAI_MTP_WIDE"             }, // patches/0311
+    { "localai_mtp_one_stream",       "LLAMA_LOCALAI_SPEC_MULTI_STREAMS", "2" }, // draft_policy.h
+    { "localai_mtp_vocab_paired",     "LLAMA_LOCALAI_SPEC_VOCAB_PAIRED"    }, // draft_vocab_policy.h
     { "localai_prompt_chunk",         "LLAMA_LOCALAI_PROMPT_CHUNK"         }, // grpc-server.cpp, prompt_chunk.h (no patch)
+    { "localai_gpu_sample_temp",      "LLAMA_LOCALAI_GPU_SAMPLE_TEMP"      }, // grpc-server.cpp, backend_sampling.h (no patch)
 };
 
 // find_patch_switch returns the switch of a model option name, or nullptr.
@@ -99,15 +110,16 @@ inline const patch_switch * find_patch_switch(const char * option) {
     return nullptr;
 }
 
-// patch_switch_value returns what to write to a switch's variable: "1" or
-// "0" for an option that is set, and nothing when the option is unset (the
-// patch default applies) or when the variable is already set in the
-// environment (the person who started the process wins).
-inline std::optional<std::string> patch_switch_value(std::optional<bool> option, const char * env) {
+// patch_switch_value returns what to write to a switch's variable: "1" for
+// true and `off` ("0" unless the switch says otherwise) for false, and
+// nothing when the option is unset (the patch default applies) or when the
+// variable is already set in the environment (the person who started the
+// process wins).
+inline std::optional<std::string> patch_switch_value(std::optional<bool> option, const char * env, const char * off = "0") {
     if (!option.has_value() || env != nullptr) {
         return std::nullopt;
     }
-    return std::string(*option ? "1" : "0");
+    return std::string(*option ? "1" : off);
 }
 
 } // namespace llama_grpc

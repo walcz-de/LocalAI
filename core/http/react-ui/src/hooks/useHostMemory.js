@@ -1,16 +1,17 @@
 import { useEffect, useState } from 'react'
 import { resourcesApi } from '../utils/api'
+import { hostMemoryFrom } from '../utils/runtimeMemory'
 
-// The memory kind of this server's GPU (unified, discrete or system) and the
-// memory a model can use, from the `memory` block of GET /api/resources:
-// { kind, device, total }. Null until it answers, or when it fails; the
-// quick setup then uses the schema's fallback kind.
+// The memory the quick setup sizes against (hostMemoryFrom): the memory kind
+// of this server's GPU, its memory and the system memory, or, in a cluster,
+// nothing of this server. Null until it answers, or when it fails; the quick
+// setup then uses the schema's fallback kind.
 export function useHostMemory() {
   const [memory, setMemory] = useState(null)
   useEffect(() => {
     let cancelled = false
     resourcesApi.get()
-      .then(r => { if (!cancelled && r?.memory?.kind) setMemory(r.memory) })
+      .then(r => { const m = hostMemoryFrom(r); if (!cancelled && m) setMemory(m) })
       .catch(() => {})
     return () => { cancelled = true }
   }, [])

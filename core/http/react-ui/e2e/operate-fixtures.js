@@ -156,6 +156,8 @@ export async function mockReadModel(page, upgrades = {}, answer = (route, body) 
 //   catalog      GET /api/backends
 //   installed    GET /backends
 //   models       GET /api/models/capabilities
+//   outcomes     GET /api/load-outcomes
+//   nodeModels   GET /api/nodes/models
 //   delayMs      holds every answer, for a loading state
 //   hold         a promise that holds every answer until it settles; a loading
 //                state tied to the test, not to the speed of the machine
@@ -173,6 +175,8 @@ export async function mockOperate(page, {
   catalog = CATALOG,
   installed = INSTALLED,
   models = MODEL_CAPS,
+  outcomes = [],
+  nodeModels = [],
   delayMs = 0,
   hold = null,
 } = {}) {
@@ -183,7 +187,7 @@ export async function mockOperate(page, {
   }
   // First, so the more specific /api/backends/... routes below win over it.
   await page.route('**/api/backends?*', route => answer(route, { backends: catalog, preferDevelopmentBackends: false }))
-  await page.route('**/api/features', route => route.fulfill({ json: { distributed, agents: true, mcp: true } }))
+  await page.route('**/api/features', route => route.fulfill({ json: { distributed, worker_pool: false, agents: true, mcp: true } }))
   // The features above leave add-ons on, and the test server has none: the
   // read would fail, which the Overview reports. mockUpdates, called later,
   // answers with its own records.
@@ -207,5 +211,8 @@ export async function mockOperate(page, {
     return route.continue()
   })
   await page.route('**/api/models/capabilities', route => answer(route, models))
+  await page.route('**/api/load-outcomes', route => answer(route, { outcomes }))
+  await page.route('**/api/nodes/models', route => answer(route, nodeModels))
+  await page.route(/\/api\/nodes\/[^/]+\/backend-logs$/, route => answer(route, []))
   await page.route('**/api/backend-logs', route => answer(route, ['qwen3-8b-instruct', 'whisper-large-v3']))
 }

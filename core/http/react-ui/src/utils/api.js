@@ -186,7 +186,7 @@ export const modelsApi = {
     body: JSON.stringify(patch),
   }),
   backendUsecases: () => fetchJSON('/api/backends/usecases'),
-  // The model read model of the Updates page. checkUpdatesNow reads the
+  // The model read model of the Changes page. checkUpdatesNow reads the
   // galleries again and waits for the check (at most 60 s).
   updates: () => fetchJSON(API_CONFIG.endpoints.modelUpdates),
   checkUpdatesNow: () => postJSON(API_CONFIG.endpoints.modelUpdatesCheck, {}),
@@ -233,7 +233,7 @@ export const backendsApi = {
   getJob: (uid) => fetchJSON(API_CONFIG.endpoints.backendJob(uid)),
   deleteInstalled: (name) => postJSON(API_CONFIG.endpoints.deleteInstalledBackend(name), {}),
   upgrade: (name) => postJSON(API_CONFIG.endpoints.upgradeBackend(name), {}),
-  // The read model of the Updates page. checkUpdates answers from the cache;
+  // The read model of the Changes page. checkUpdates answers from the cache;
   // checkUpdatesNow runs a real check and waits for it (at most 45 s).
   updates: () => fetchJSON(API_CONFIG.endpoints.backendUpdates),
   checkUpdatesNow: () => postJSON(API_CONFIG.endpoints.backendUpdatesCheck, {}),
@@ -246,8 +246,9 @@ export const updateRunsApi = {
   // A start and a retry carry the confirmation of the administrator's browser.
   start: (items) => fetchJSON(API_CONFIG.endpoints.updateRuns, confirmedPost({ items, source: 'manual' })),
   active: () => fetchJSON(buildUrl(API_CONFIG.endpoints.updateRuns, { active: 1 })),
-  // The newest runs that are not dismissed, the running one first.
-  list: (limit = 1) => fetchJSON(buildUrl(API_CONFIG.endpoints.updateRuns, { limit })),
+  // The newest runs, the running one first. A dismissed run is listed only when
+  // it is asked for: the history shows it, "Needs you" does not.
+  list: (limit = 1, { dismissed = false } = {}) => fetchJSON(buildUrl(API_CONFIG.endpoints.updateRuns, { limit, ...(dismissed ? { dismissed: 1 } : {}) })),
   get: (id) => fetchJSON(API_CONFIG.endpoints.updateRun(id)),
   cancel: (id) => postJSON(API_CONFIG.endpoints.updateRunCancel(id), {}),
   cancelItem: (id, key) => postJSON(API_CONFIG.endpoints.updateRunItemCancel(id, key), {}),
@@ -1004,7 +1005,6 @@ export const operationsApi = {
   // Replays the request stored with a failed model install; 404 when none is.
   retry: (jobID) => postJSON(API_CONFIG.endpoints.retryOperation(jobID), {}),
   history: () => fetchJSON(API_CONFIG.endpoints.operationsHistory),
-  clearHistory: () => fetchJSON(API_CONFIG.endpoints.operationsHistory, { method: 'DELETE' }),
 }
 
 // Settings API
@@ -1076,6 +1076,13 @@ export const backendLogsApi = {
   listModels: () => fetchJSON(API_CONFIG.endpoints.backendLogs),
   getLines: (modelId) => fetchJSON(API_CONFIG.endpoints.backendLogsModel(modelId)),
   clear: (modelId) => postJSON(API_CONFIG.endpoints.clearBackendLogs(modelId), {}),
+}
+
+// How the last load of each model ended. `endedAt` must be the ended_at of the
+// list, as it came: the server compares it with the failure it holds.
+export const loadOutcomesApi = {
+  list: async () => (await fetchJSON(API_CONFIG.endpoints.loadOutcomes))?.outcomes || [],
+  dismiss: ({ model, node_id, ended_at }) => postJSON(API_CONFIG.endpoints.dismissLoadOutcome, { model, node_id: node_id || '', ended_at }),
 }
 
 // Traces API
@@ -1568,6 +1575,8 @@ export const nodesApi = {
   resume: (id) => postJSON(API_CONFIG.endpoints.nodeResume(id), {}),
   approve: (id) => postJSON(API_CONFIG.endpoints.nodeApprove(id), {}),
   getModels: (id) => fetchJSON(API_CONFIG.endpoints.nodeModels(id)),
+  // The loaded replicas of every healthy worker, in one call.
+  allModels: () => fetchJSON(API_CONFIG.endpoints.nodesModels),
   // One worker's readings over a window, and day by day (optional telemetry, see nodeTelemetry.js).
   history: (id, window) => fetchJSON(nodeHistoryPath(id, window)),
   daily: (id, days) => fetchJSON(nodeDailyPath(id, days)),

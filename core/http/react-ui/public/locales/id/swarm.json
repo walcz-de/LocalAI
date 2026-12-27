@@ -608,8 +608,8 @@
     "named_other": "Perbarui {{backend}} pada {{count}} node",
     "many_one": "Perbarui backend pada {{count}} node",
     "many_other": "Perbarui backend pada {{count}} node",
-    "started_one": "Memperbarui backend pada {{count}} node. Progres ada di Aktivitas.",
-    "started_other": "Memperbarui backend pada {{count}} node. Progres ada di Aktivitas.",
+    "started_one": "Memperbarui backend pada {{count}} node. Progres ada di Perubahan.",
+    "started_other": "Memperbarui backend pada {{count}} node. Progres ada di Perubahan.",
     "partial": "{{failed}} dari {{total}} pembaruan tidak dapat dimulai."
   },
   "map": {
@@ -805,13 +805,6 @@
     "noneTitle": "Tidak ada node atau model yang dipilih",
     "noneBefore": "Buka log replika dari",
     "noneLink": "halaman Node",
-    "backNode": "Node",
-    "replica": "replika {{n}}",
-    "merged": "digabung · {{count}} replika",
-    "supporting": "Log backend dari node {{node}}",
-    "scope": "Cakupan replika",
-    "replicaN": "Replika {{n}}",
-    "allMerged": "Semua digabung",
-    "mergedTitle": "Timeline berselang-seling dari setiap replika, untuk membandingkannya secara berdampingan"
+    "supporting": "Log backend dari node {{node}}"
   }
 }

@@ -215,6 +215,40 @@ int main() {
         EXPECT(state_of(zero, "localai_prompt_chunk") == "off");
         const auto cpu = build_engine_defaults({}, nullptr, {}, env_of({{"LLAMA_LOCALAI_PROMPT_CHUNK", "1"}}));
         EXPECT(state_of(cpu, "localai_prompt_chunk") == "not_used");
+        // Unset, the load marks it on when the localai.moe.fp4 node will run.
+        auto mark = off;
+        llama_grpc::report_mark_on(mark, "localai_prompt_chunk", "moe_fp4");
+        EXPECT(state_of(mark, "localai_prompt_chunk") == "on");
+        EXPECT(state_of(mark, "localai_ext_moe_fp4") == state_of(off, "localai_ext_moe_fp4"));
+        auto none = nlohmann::json::object();
+        llama_grpc::report_mark_on(none, "localai_prompt_chunk", "moe_fp4");
+        EXPECT(none.empty());
+    }
+
+    // One stream with an MTP head: off unless the variable is "1" (the server writes it on a GB10 load, 2 goes back).
+    {
+        const auto on = build_engine_defaults({{"CUDA0", "CUDA", "NVIDIA GB10", true}}, gb10_report(), {}, env_of({{"LLAMA_LOCALAI_SPEC_MULTI_STREAMS", "1"}, {"LLAMA_LOCALAI_SPEC_VOCAB_PAIRED", "1"}}));
+        EXPECT(state_of(on, "localai_mtp_one_stream") == "on");
+        EXPECT(state_of(on, "localai_mtp_vocab_paired") == "on");
+        const auto old = build_engine_defaults({{"CUDA0", "CUDA", "NVIDIA GB10", true}}, gb10_report(), {}, env_of({{"LLAMA_LOCALAI_SPEC_MULTI_STREAMS", "2"}, {"LLAMA_LOCALAI_SPEC_VOCAB_PAIRED", "0"}}));
+        EXPECT(state_of(old, "localai_mtp_one_stream") == "off");
+        EXPECT(state_of(old, "localai_mtp_vocab_paired") == "off");
+        const auto unset = build_engine_defaults({{"CUDA0", "CUDA", "NVIDIA GB10", true}}, gb10_report(), {}, env_of({}));
+        EXPECT(state_of(unset, "localai_mtp_one_stream") == "off");
+    }
+
+    // Temperature sampling on the backend: on where the memory is shared, on elsewhere only when asked, off with "0".
+    {
+        const auto gb10 = build_engine_defaults({{"CUDA0", "CUDA", "NVIDIA GB10", true}}, gb10_report(), {}, env_of({}));
+        EXPECT(state_of(gb10, "localai_gpu_sample_temp") == "on");
+        const auto gb10_off = build_engine_defaults({{"CUDA0", "CUDA", "NVIDIA GB10", true}}, gb10_report(), {}, env_of({{"LLAMA_LOCALAI_GPU_SAMPLE_TEMP", "0"}}));
+        EXPECT(state_of(gb10_off, "localai_gpu_sample_temp") == "off");
+        const auto card = build_engine_defaults({{"CUDA0", "CUDA", "NVIDIA GeForce RTX 5090", false}}, nullptr, {}, env_of({}));
+        EXPECT(state_of(card, "localai_gpu_sample_temp") == "off");
+        const auto card_on = build_engine_defaults({{"CUDA0", "CUDA", "NVIDIA GeForce RTX 5090", false}}, nullptr, {}, env_of({{"LLAMA_LOCALAI_GPU_SAMPLE_TEMP", "1"}}));
+        EXPECT(state_of(card_on, "localai_gpu_sample_temp") == "on");
+        const auto cpu = build_engine_defaults({}, nullptr, {}, env_of({}));
+        EXPECT(state_of(cpu, "localai_gpu_sample_temp") == "not_used");
     }
 
     // Metal: shared memory, the Metal patches on, the CUDA ones not used.

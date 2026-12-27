@@ -935,7 +935,7 @@
     "ops": {
       "needsAttention": "Perlu perhatian",
       "inProgress": "Sedang berjalan",
-      "seeAll": "Lihat semua aktivitas",
+      "seeAll": "Lihat semua perubahan",
       "waiting": "Menunggu",
       "node": "Node {{current}} dari {{total}}",
       "emptyTitle": "Tidak ada yang berjalan",
@@ -966,7 +966,7 @@
     "runStarted": "Dimulai {{when}}",
     "viewProgress": "Lihat kemajuan",
     "seeRun": "Lihat rangkaian",
-    "openUpdates": "Buka Pembaruan",
+    "openUpdates": "Buka Perubahan",
     "updatesPending_one": "{{count}} pembaruan tersedia",
     "updatesPending_other": "{{count}} pembaruan tersedia",
     "updatesNone": "Semuanya sudah terbaru",
@@ -1061,7 +1061,6 @@
     }
   },
   "loops": {
-    "region": "Perulangan obrolan ini",
     "unit": {
       "seconds_one": "{{count}} detik",
       "seconds_other": "{{count}} detik",
@@ -1085,7 +1084,6 @@
       "cancel": "Batal"
     },
     "chip": {
-      "name": "Perulangan",
       "every": "setiap {{every}}",
       "selfPaced": "sesuai model",
       "run_one": "jalan ke-{{count}}",
@@ -1126,12 +1124,8 @@
       "stopped_other": "{{count}} perulangan dihentikan."
     },
     "wait": {
-      "name": "Menunggu",
       "kind": "Tunggu",
-      "pending": "Menunggu persetujuan Anda",
       "paused": "Tunggu dijeda",
-      "stop": "Hentikan tunggu",
-      "details": "Rincian tunggu",
       "watching": "Memantau {{source}}",
       "until": "Sampai {{condition}}",
       "notChecked": "Belum diperiksa",
@@ -1142,7 +1136,9 @@
       "outcome": {
         "unchanged": "tidak ada perubahan",
         "changed": "berubah",
-        "error": "gagal"
+        "error": "gagal",
+        "baseline": "acuan dicatat",
+        "not_yet": "belum"
       },
       "ago": "{{span}} lalu",
       "justNow": "baru saja",
@@ -1166,12 +1162,14 @@
         "failing_other": "Dihentikan: sumber gagal {{count}} kali berturut-turut",
         "timedOut": "Waktu habis, kondisi tidak terpenuhi",
         "stopped": "Tunggu dihentikan",
-        "jobGone": "Dihentikan: job hilang bersama node-nya"
+        "jobGone": "Dihentikan: job hilang bersama node-nya",
+        "notMet": "Berakhir: kondisi tidak terpenuhi"
       },
       "waking": {
         "met": "Kondisi terpenuhi. Menanyakan ke model apa yang harus dilakukan.",
         "failing": "Sumber gagal. Menanyakan ke model apa yang harus dilakukan.",
-        "timedOut": "Waktu habis, kondisi tidak terpenuhi. Menanyakan ke model apa yang harus dilakukan."
+        "timedOut": "Waktu habis, kondisi tidak terpenuhi. Menanyakan ke model apa yang harus dilakukan.",
+        "notMet": "Kondisi tidak terpenuhi. Menanyakan model apa yang harus dilakukan."
       },
       "phase": {
         "waiting": "menunggu",
@@ -1184,25 +1182,13 @@
         "condition_met": "kondisi terpenuhi",
         "source_failing": "sumber gagal",
         "timed_out": "waktu habis",
-        "stopped": "dihentikan"
+        "stopped": "dihentikan",
+        "condition_not_met": "kondisi tidak terpenuhi"
       },
-      "group": {
-        "collapse": "Sembunyikan penantian",
-        "deadline": "Batas waktu terdekat {{time}} ({{when}})",
-        "expand": "Tampilkan penantian",
-        "lastCheck": "Pemeriksaan terakhir {{ago}}",
-        "paused_one": "{{count}} dijeda",
-        "paused_other": "{{count}} dijeda",
-        "stopAll": "Hentikan semua",
-        "title_one": "{{count}} penantian",
-        "title_other": "{{count}} penantian"
-      }
+      "progress": "{{matched}} dari {{total}} selesai"
     },
     "job": {
       "stop": "Hentikan",
-      "details": "Detail job",
-      "done_one": "{{count}} job selesai",
-      "done_other": "{{count}} job selesai",
       "runTime": "berjalan selama {{span}}",
       "ranFor": "berjalan selama {{span}}",
       "lastOutput": "keluaran terakhir {{ago}} lalu",
@@ -1236,6 +1222,45 @@
         "agent_ended": "Berakhir: sub-agennya selesai",
         "shutdown": "Berakhir: server berhenti",
         "start_failed": "Tidak dapat dimulai"
+      }
+    },
+    "tray": {
+      "region": "Aktivitas di chat ini",
+      "active": "Berlangsung",
+      "done": "Selesai",
+      "count_one": "{{count}} tugas",
+      "count_other": "{{count}} tugas",
+      "attention_one": "{{count}} perlu dilihat",
+      "attention_other": "{{count}} perlu dilihat",
+      "next": "pemeriksaan berikutnya {{when}}",
+      "soon": "berikutnya {{when}}",
+      "earlier_one": "{{count}} pemeriksaan sebelumnya",
+      "earlier_other": "{{count}} pemeriksaan sebelumnya",
+      "finished_one": "{{count}} selesai",
+      "finished_other": "{{count}} selesai",
+      "stopWaits": "Hentikan semua penantian",
+      "clear": "Hapus semua",
+      "data": "Data lengkap",
+      "waitedFor": "Menunggu: {{reason}}",
+      "again": "menunggu lagi sejak {{time}}",
+      "name": {
+        "tool": "Menunggu perubahan",
+        "url": "Memantau halaman web",
+        "script": "Menunggu perintah",
+        "job": "Menunggu job di latar belakang",
+        "agent": "Menunggu sub-agen"
+      },
+      "until": {
+        "change": "Sampai keluaran berubah",
+        "match": "Sampai keluaran cocok dengan {{pattern}}",
+        "equals": "Sampai {{field}} bernilai {{value}}",
+        "exitZero": "Sampai perintah berhasil",
+        "jobExit": "Sampai job berakhir",
+        "jobStall": "Sampai job tidak menulis apa pun selama {{span}}",
+        "agentExit": "Sampai sub-agen selesai",
+        "agentStall": "Sampai sub-agen tidak ada kemajuan selama {{span}}",
+        "all": "Sampai semua item memiliki {{field}}: {{value}}",
+        "allSelected": "Sampai semua item yang dipilih memiliki {{field}}: {{value}}"
       }
     }
   },

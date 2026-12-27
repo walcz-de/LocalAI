@@ -196,6 +196,7 @@ What applies to a copy that the frontend runs:
 
 - A change of the model configuration stops the copy, so that the next request loads it with the new configuration. Each frontend stops its own copy.
 - Its output is on `GET /api/backend-logs` and `GET /api/backend-logs/:modelId` of that frontend. The logs of a worker stay on `/api/nodes/:id/backend-logs`.
+- How its last load ended is on `GET /api/load-outcomes`, next to the loads on the workers (see [Outcomes of model loads](#outcomes-of-model-loads)).
 - The **Workers** page shows a line "This machine" above the workers, with the number of models that the frontend runs now. The frontend is not a node: it has no row, and you cannot drain, label or remove it.
 
 Limits to know:
@@ -309,6 +310,37 @@ The router also bounds how long a single cold load may hold the per-model adviso
 While **model files are staging**, however, the deadline extends every time staging does real work, and expires only once staging has been silent for a 5-minute stall window. Real work means uploaded bytes, and also the resumable-upload verify phase: when a shard is already present on the worker from an earlier attempt, the frontend HEADs it and hashes the local copy to confirm it matches, then skips the transfer. That phase uploads nothing at all, on a 70 GB model resuming with 56 GB already staged it ran for six-plus consecutive minutes at ~45s per shard, so hashing counts as progress too. Otherwise a resumed transfer would be mistaken for a wedged one. Staging time is a function of checkpoint size and available bandwidth, not a constant: a 70 GB model at 26 MB/s needs about 45 minutes, and a 600 GB checkpoint needs hours. A fixed ceiling would therefore be a model-size cliff, every increase just moves the cliff to the next larger model. Extending on progress means a large model transfers for as long as it legitimately needs, while a worker that dies mid-transfer still releases the lock within the stall window.
 
 An absolute cap of 24h ends the hold even if progress keeps arriving, so a degenerate peer trickling a few bytes at a time, or a backend that reports a tiny load progress forever, cannot pin the lock forever. No configuration is needed for either value; both are sized well above any legitimate transfer.
+
+### Outcomes of model loads
+
+The server records how the last load of each model ended on each worker: loaded or failed, when it started and ended, and the error. `GET /api/load-outcomes` (administrators only) lists the records, the newest first:
+
+```json
+{
+  "outcomes": [
+    {
+      "model": "qwen3-8b",
+      "node_id": "6f1c...",
+      "node_name": "worker-a",
+      "replica": 0,
+      "backend": "llama-cpp",
+      "status": "failed",
+      "error": "loading model ... out of memory",
+      "started_at": "2026-12-20T09:02:01Z",
+      "ended_at": "2026-12-20T09:02:09Z"
+    }
+  ]
+}
+```
+
+A record without `node_id` is a load that the server itself ran. A single server gives the same list, with those records only. The Logs page and **Needs you** on the Overview page use the list.
+
+- The next load of the model on the same worker replaces its record. A successful load clears the failure.
+- `POST /api/load-outcomes/dismiss` with `model`, `node_id` and the `ended_at` of the record hides a failure from **Needs you** for every administrator. The server answers 409 when a newer load has ended since.
+- A load that somebody cancelled, or that a change of the configuration stopped, leaves no record. A load for which no worker was found leaves no record either: it never started on a worker.
+- The records of a deleted model or of a removed worker are not listed.
+
+The records are shared state in memory: the frontend that ran the load sends the record to the other frontends over the broadcast bus, and nothing is stored in the database. Two effects follow. A frontend that starts later lists only the loads that end after its start, so two frontends can differ until each model loads again. When the last frontend stops, the records are gone.
 
 ### Requests for a model that is still loading
 
@@ -574,8 +606,8 @@ several workers, a roll-up of how far the fan-out has got, `Node 3 of 5`.
 Per-file byte counts are not on the tab; they are in the per-node detail
 below.
 
-The per-node detail is on the **Admin → Activity** page
-([Activity]({{% relref "/administration/activity" %}})). When an install targets
+The per-node detail is on the **Running** tab of **Admin → Changes**
+([Changes]({{% relref "/administration/activity" %}})). When an install targets
 more than one worker, an **N nodes** tag appears on the operation card, with
 one row per worker showing:
 
@@ -1245,13 +1277,13 @@ When the SmartRouter needs to free capacity, it can unload models with zero in-f
 
 ### Managing nodes in the WebUI
 
-With distributed mode on, the **Cluster** group of the Administration sidebar holds the cluster: **Workers**, **Placement** (with a **Rules** view and a **Failover** view) and **Sharing**. A single-node install shows **This machine** instead and never draws the cluster pages. With P2P on, a single-node install also has **Cluster**, with **Sharing** alone.
+With distributed mode on, the **Cluster** group of the Administration sidebar holds the cluster: **Workers**, **Placement** (with a **Rules** view and a **Failover** view), **Backends**, **Logs** and **Sharing**. On a single-node install the group is named **Server**: it has **This machine** in place of the workers and never draws the cluster pages.
 
 **Nodes** lists every worker in a sortable table: name, role, state in words, GPU or system memory, loaded models, last heartbeat and version. Switch between comfortable and compact rows, between **List**, **Map** and **Running models**, and filter to **Needs attention** (waiting for approval, not answering, or low GPU memory, system memory or models disk). The **Map** draws this instance, the message bus and database, and each worker; a dashed line is a worker that gets no traffic. It is not drawn on a phone. When a backend has a newer version, an **Update** button on the page asks first, then sends the update to the nodes that differ from the rest of the cluster, or to the nodes you selected.
 
 A worker stops the running processes of a backend before it installs the new version, so every update that touches a node shows a confirmation. It lists each node, the versions, and the models that stop on it. The model list comes from the backend each model was loaded with, as the registry recorded it. It can be empty or name another backend, so an empty list for a node reads "No loaded model recorded", not "none stop". A model starts again when a request needs it. The nodes update one after another, and the dialog shows each result when it ends. A node is updated only when its operation ended without an error and a new check shows the node on the new version. A node that fails does not stop the others, and **Retry** runs only the failed ones. **Stop after this node** keeps the nodes that have not started from starting.
 
-The same confirmation opens from the **Nodes** action of a backend on the **Updates** tab (`/app/updates/backend/<name>`). That page lists every node that has the backend, with its version, the models that use it and its state. A node that differs from the rest of the cluster is shown as "Differs from the cluster", not as behind, because it can be newer. The page is for administrators and is only offered when more than one node has the backend.
+The same confirmation opens from the **Nodes** action of a backend on the **Changes** page (`/app/updates/backend/<name>`). That page lists every node that has the backend, with its version, the models that use it and its state. A node that differs from the rest of the cluster is shown as "Differs from the cluster", not as behind, because it can be newer. The page is for administrators and is only offered when more than one node has the backend.
 
 The **Running models** view groups replicas by model. Its **View logs…** action opens logs directly when there is one placement. When a model has several, it opens the row so you can choose the logs of one replica.
 
@@ -1517,6 +1549,8 @@ The [disk prompt cache]({{%relref "/models/disk-prompt-cache#distributed-mode" %
 | Usage | Each worker answers `promptcache.usage`. `GET /api/prompt-cache` lists every worker and a total. |
 
 Table `prompt_cache_node_sync` records, for each worker, the last clear it applied, the settings it runs and its process. One frontend at a time (advisory lock) checks every 30 seconds, and at once after a change of the settings, which workers are behind, and sends them what they miss. A worker that restarted gets the settings again. A clear of everything or of one model deletes only entries last used before the clear was asked for, so a clear sent twice or late deletes nothing newer. A worker older than the verbs is listed as not answering, and keeps its cache until the time to live.
+
+One setting can differ per worker: the low free space mark. Set it in the **Storage** tab of the page of the worker. The frontends send it to that worker in place of the cluster value. See [Low mark of one node]({{%relref "/models/disk-prompt-cache#low-mark-of-one-node" %}}).
 
 ### Per-node memory limits
 
