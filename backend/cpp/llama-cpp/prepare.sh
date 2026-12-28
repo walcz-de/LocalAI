@@ -76,6 +76,13 @@ cp -r hostprof.h llama.cpp/src/
 ## finds it through the include path of common); grpc-server.cpp parses the
 ## option with it.
 cp -r draft_vocab_policy.h llama.cpp/common/
+## Device rules of the automatic switch defaults (device_rules.h): the CUDA and HIP
+## patches and the ggml extension include the rules and the device properties of
+## ggml-cuda (device_props_cuda.cuh) from ggml/src/ggml-cuda/; grpc-server.cpp
+## includes the rules for the load-wide defaults. The test is device_rules_test.
+cp device_rules.h llama.cpp/ggml/src/ggml-cuda/localai-device-rules.h
+cp device_props_cuda.cuh llama.cpp/ggml/src/ggml-cuda/localai-device-props.cuh
+cp device_rules.h device_rules_test.cpp llama.cpp/tools/grpc-server/
 
 ## MoE streaming engine (patches/0082 and later). The read planning and the
 ## fit_stream policy are header-only and unit tested here (moe_stream_io_test.cpp,
@@ -84,10 +91,15 @@ cp -r moe_stream_io.h llama.cpp/src/
 cp -r moe_stream_policy.h llama.cpp/common/
 cp -r resident_expert_fit.h llama.cpp/common/
 cp -r engram_fit.h llama.cpp/common/
+## Logical batch of a model that skips its last layers (patches/0344).
+cp -r prompt_sweep.h llama.cpp/common/
 cp -r engram_metadata.h llama.cpp/common/
 ## Shard list of a split GGUF (patches/0325): the patches include it from common/.
 cp -r gguf_shards.h llama.cpp/common/
 cp -r engram_placement.h llama.cpp/common/
+## GGUF files of the ds4 engine (patches/0348): the model loader and the header readers of common/ include it.
+cp -r ds4_gguf.h ds4_chat_template.h ds4_engram_row.h llama.cpp/src/
+cp -r ds4_gguf.h ds4_chat_template.h ds4_engram_row.h llama.cpp/common/
 
 ## Apple RDMA link fixup.
 
@@ -180,6 +192,7 @@ cp -r fit_report_test.cpp llama.cpp/tools/grpc-server/
 cp engram_metadata_check.cpp llama.cpp/tools/grpc-server/
 cp engram_loader_check.cpp llama.cpp/tools/grpc-server/
 cp gguf_shards_check.cpp llama.cpp/tools/grpc-server/
+cp ds4_gguf.h ds4_chat_template.h ds4_engram_row.h ds4_gguf_check.cpp ds4_engram_row_test.cpp llama.cpp/tools/grpc-server/
 # Value parsers for the reasoning, n_cpu_ffn and speculative draft options, and their test.
 cp -r option_parse.h llama.cpp/tools/grpc-server/
 cp -r option_parse_test.cpp llama.cpp/tools/grpc-server/

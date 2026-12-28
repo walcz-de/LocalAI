@@ -4043,6 +4043,12 @@ definitions:
         items:
           type: string
         type: array
+      max_key:
+        description: |-
+          MaxKey is the key of the bool flag the max level writes true. It is
+          set exactly when the row has a max level. A client draws the flag only
+          as the max level of the row, never as a field of its own.
+        type: string
       needs:
         description: |-
           Needs says what a model must have for the row to be offered. Empty:
@@ -4072,7 +4078,9 @@ definitions:
         description: Key is the key of the flag the switch writes.
         type: string
       maximum:
-        description: Maximum is true when the max level writes true for the switch.
+        description: |-
+          Maximum is true when the max level of the row can turn the switch on.
+          The backend turns it on only on the devices where it was measured.
         type: boolean
       quality:
         description: |-
@@ -4696,6 +4704,12 @@ definitions:
         items:
           $ref: '#/definitions/galleryop.NodeProgress'
         type: array
+      pausable:
+        description: |-
+          Pausable is true for an install that a pause would keep and a resume
+          continue. Admission sets it and it holds while the operation can be
+          cancelled.
+        type: boolean
       phase:
         type: string
       processed:
@@ -6653,6 +6667,35 @@ definitions:
           $ref: '#/definitions/gallery.Variant'
         type: array
     type: object
+  localai.InstallModelFileRequest:
+    properties:
+      max_bytes:
+        description: MaxBytes caps the size of the file. Default 2 GiB, at most 8
+          GiB.
+        type: integer
+      overwrite:
+        description: Overwrite replaces an existing file.
+        type: boolean
+      path:
+        description: Path is the target, relative to the models directory.
+        type: string
+      sha256:
+        description: SHA256 is the expected hex digest of the file. Optional.
+        type: string
+      uri:
+        description: URI is an https URL of the file (a Hugging Face resolve URL is
+          one).
+        type: string
+    type: object
+  localai.InstallModelFileResponse:
+    properties:
+      bytes:
+        type: integer
+      path:
+        type: string
+      sha256:
+        type: string
+    type: object
   localai.JoinCommands:
     properties:
       docker:
@@ -7078,6 +7121,14 @@ definitions:
       last_seen:
         type: string
       version:
+        type: string
+    type: object
+  localai.ResumeOperationResponse:
+    properties:
+      jobID:
+        description: JobID is the new job of the install.
+        type: string
+      message:
         type: string
     type: object
   localai.SearchSourcesRequest:
@@ -17118,16 +17169,48 @@ definitions:
         items:
           $ref: '#/definitions/schema.ChatsAttachment'
         type: array
+      held:
+        description: |-
+          Held says that somebody edits the message now. The model takes neither it
+          nor the messages after it until the edit ends.
+        type: boolean
       id:
         type: string
       seq:
         type: integer
+      starts_after_edit:
+        description: |-
+          StartsAfterEdit says that no turn runs and one starts by itself when the
+          edit ends.
+        type: boolean
       text:
         type: string
     type: object
   schema.ChatsPendingEdit:
     properties:
+      hold:
+        description: Hold is the hold of the editor (POST .../hold). Saving ends it.
+        type: string
       text:
+        type: string
+    type: object
+  schema.ChatsPendingHold:
+    properties:
+      expires_in:
+        description: ExpiresIn is how many seconds the hold lasts from now. Renew
+          it before.
+        type: integer
+      hold:
+        type: string
+      message:
+        allOf:
+        - $ref: '#/definitions/schema.ChatsPending'
+        description: Message is the message as it is now.
+    type: object
+  schema.ChatsPendingHoldRequest:
+    properties:
+      hold:
+        description: Hold is empty for a new hold, and the hold to renew otherwise.
         type: string
     type: object
   schema.ChatsPlace:
@@ -17907,6 +17990,16 @@ definitions:
           Limited is set when the search stopped at one of its limits before it
           looked at every file below the path: a file that matches may be
           missing, so narrow the path or the query.
+        type: boolean
+    type: object
+  schema.ChatsSendNowResponse:
+    properties:
+      held:
+        description: |-
+          Held says that the first message is being edited: a turn starts from the
+          messages when that edit ends.
+        type: boolean
+      sent:
         type: boolean
     type: object
   schema.ChatsSendRequest:
@@ -20480,9 +20573,6 @@ definitions:
     type: object
   schema.DepthRequest:
     properties:
-      dst:
-        description: optional output directory for exports (glb/colmap)
-        type: string
       exports:
         description: 'requested exports: "glb", "colmap"'
         items:
@@ -20524,8 +20614,9 @@ definitions:
         items:
           type: number
         type: array
-      export_paths:
-        description: paths written for the requested exports
+      export_urls:
+        description: one URL per requested export; a data URI when content may not be
+          stored
         items:
           type: string
         type: array
@@ -20872,8 +20963,10 @@ definitions:
         type: string
       set_by:
         description: |-
-          SetBy is "default" (nothing set), "model" (the model option) or
-          "environment" (the variable was set when the backend started).
+          SetBy is "default" (nothing set), "model" (the model option),
+          "maximum" (the Maximum level of its speed row turned it on for this
+          device) or "environment" (the variable was set when the backend
+          started).
         type: string
       state:
         description: |-
@@ -24694,10 +24787,12 @@ definitions:
     enum:
     - manual
     - auto
+    - assistant
     type: string
     x-enum-varnames:
     - SourceManual
     - SourceAuto
+    - SourceAssistant
   upgraderun.StartItem:
     properties:
       expected_to:
@@ -30990,22 +31085,23 @@ paths:
   /api/chats/{id}/events:
     get:
       description: 'Server-sent events: text, reasoning, tool_start, tool_end, checkpoint,
-        turn_start, turn_end, error, pending_delivered, sub_agent_done, compacted
-        (the context was compacted, by the chat or by POST compact; before and after
-        are token counts), cleared (the context was cleared; read the transcript again),
-        paused (the tool loop reached its step limit, chats_max_iterations; steps
-        is the limit), goal (the chat''s goal changed; text is its state, empty when
-        cleared: read the chat again), files and loops (the loops of the chat changed;
-        read GET /api/chats/{id}/loops). The events of a running turn carry an id
-        ("<run>.<n>"). Send the last id back as the Last-Event-ID header or the after
-        query parameter to get the events you missed, then the live ones. A "resync"
-        event means the server cannot give them (the id is of another run, is too
-        old, or the server that runs the turn is gone or does not answer): read the
-        transcript, and go on from the id of the resync event. Without an id the stream
-        starts from now; read the transcript for what came before. The transcript
-        does not hold a tool call that still runs: such a stream (and one after a
-        resync) first gets the tool_start and the latest tool_progress of each running
-        call, with no id, so a start can arrive twice for one call_id.'
+        turn_start, turn_end, error, pending_delivered, pending (a waiting message
+        is being edited, was edited or was removed: read the chat again), sub_agent_done,
+        compacted (the context was compacted, by the chat or by POST compact; before
+        and after are token counts), cleared (the context was cleared; read the transcript
+        again), paused (the tool loop reached its step limit, chats_max_iterations;
+        steps is the limit), goal (the chat''s goal changed; text is its state, empty
+        when cleared: read the chat again), files and loops (the loops of the chat
+        changed; read GET /api/chats/{id}/loops). The events of a running turn carry
+        an id ("<run>.<n>"). Send the last id back as the Last-Event-ID header or
+        the after query parameter to get the events you missed, then the live ones.
+        A "resync" event means the server cannot give them (the id is of another run,
+        is too old, or the server that runs the turn is gone or does not answer):
+        read the transcript, and go on from the id of the resync event. Without an
+        id the stream starts from now; read the transcript for what came before. The
+        transcript does not hold a tool call that still runs: such a stream (and one
+        after a resync) first gets the tool_start and the latest tool_progress of
+        each running call, with no id, so a start can arrive twice for one call_id.'
       parameters:
       - description: conversation id
         in: path
@@ -31813,6 +31909,8 @@ paths:
       tags:
       - chats
     patch:
+      description: With hold (from POST .../hold) the change also ends that hold,
+        and a turn that the edit kept back starts.
       parameters:
       - description: conversation id
         in: path
@@ -31845,7 +31943,91 @@ paths:
           description: No such conversation, or it is another user's
           schema:
             $ref: '#/definitions/schema.ErrorResponse'
+        "409":
+          description: The model has the message already, or it is being edited somewhere
+            else (message_held)
+          schema:
+            $ref: '#/definitions/schema.ErrorResponse'
       summary: Edit a message that waits for the model.
+      tags:
+      - chats
+  /api/chats/{id}/pending/{pid}/hold:
+    delete:
+      description: Nothing happens when the hold ended already.
+      parameters:
+      - description: conversation id
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: pending message id
+        in: path
+        name: pid
+        required: true
+        type: string
+      - description: the hold to end
+        in: query
+        name: hold
+        required: true
+        type: string
+      responses:
+        "200":
+          description: released
+          schema:
+            additionalProperties:
+              type: boolean
+            type: object
+        "400":
+          description: The request is not valid
+          schema:
+            $ref: '#/definitions/schema.ErrorResponse'
+        "404":
+          description: No such conversation, or it is another user's
+          schema:
+            $ref: '#/definitions/schema.ErrorResponse'
+      summary: Release a message held for an edit.
+      tags:
+      - chats
+    post:
+      description: 'The model takes neither the message nor the ones sent after it
+        until the hold ends: save the edit with PATCH and the hold, or release it.
+        The hold lapses by itself after expires_in seconds; send its value again to
+        renew it. If the turn ends meanwhile, the next one starts when the hold ends.'
+      parameters:
+      - description: conversation id
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: pending message id
+        in: path
+        name: pid
+        required: true
+        type: string
+      - description: the hold to renew
+        in: body
+        name: request
+        schema:
+          $ref: '#/definitions/schema.ChatsPendingHoldRequest'
+      responses:
+        "200":
+          description: The hold and the message as it is now
+          schema:
+            $ref: '#/definitions/schema.ChatsPendingHold'
+        "400":
+          description: The request is not valid
+          schema:
+            $ref: '#/definitions/schema.ErrorResponse'
+        "404":
+          description: No such conversation or message, or it is another user's
+          schema:
+            $ref: '#/definitions/schema.ErrorResponse'
+        "409":
+          description: The model has the message already, or it is being edited somewhere
+            else (message_held)
+          schema:
+            $ref: '#/definitions/schema.ErrorResponse'
+      summary: Hold a message that waits for the model while you edit it.
       tags:
       - chats
   /api/chats/{id}/plugins:
@@ -32129,8 +32311,9 @@ paths:
       - chats
   /api/chats/{id}/send-now:
     post:
-      description: After a stop or a failed turn the waiting messages stay put. This
-        starts a turn from them.
+      description: 'After a stop or a failed turn the waiting messages stay put. This
+        starts a turn from them. While the first of them is being edited (POST .../hold)
+        the answer is held: the turn starts when the edit ends.'
       parameters:
       - description: conversation id
         in: path
@@ -32139,11 +32322,9 @@ paths:
         type: string
       responses:
         "200":
-          description: sent
+          description: Whether they went, or wait for an edit
           schema:
-            additionalProperties:
-              type: boolean
-            type: object
+            $ref: '#/definitions/schema.ChatsSendNowResponse'
         "404":
           description: No such conversation, or it is another user's
           schema:
@@ -40947,6 +41128,50 @@ paths:
       summary: 'Removed: rewrite a model config from the gallery'
       tags:
       - models
+  /api/models/files:
+    post:
+      description: Fetches a file such as a LoRA adapter (.safetensors) from an https
+        URL on a public host into a path under the models directory. The path must
+        be relative, must not contain "..", and must end in a weight extension (.safetensors,
+        .gguf, .bin, .pt, .pth, .ckpt, .onnx). An existing file is not replaced unless
+        overwrite is true. The size is checked against max_bytes (default 2 GiB, at
+        most 8 GiB) before and after the download. The call returns when the download
+        ends.
+      parameters:
+      - description: Source and target
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/localai.InstallModelFileRequest'
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/localai.InstallModelFileResponse'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/schema.ErrorResponse'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/schema.ErrorResponse'
+        "409":
+          description: Conflict
+          schema:
+            $ref: '#/definitions/schema.ErrorResponse'
+        "413":
+          description: Request Entity Too Large
+          schema:
+            $ref: '#/definitions/schema.ErrorResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/schema.ErrorResponse'
+      summary: Download one weight file into the models directory
+      tags:
+      - models
   /api/models/recommended:
     get:
       description: Returns the curated models for the hardware tier of the machine,
@@ -42281,6 +42506,34 @@ paths:
       summary: Mark notifications read.
       tags:
       - notifications
+  /api/operations/{jobID}/resume:
+    post:
+      description: Starts a paused install again under a new job, with the request
+        it was started with. The download goes on from the part that is still on the
+        disk of the frontend that runs it, or starts again when there is none. Paused
+        installs are in the "paused" list of GET /api/operations. Administrators only.
+      parameters:
+      - description: jobID of the paused install
+        in: path
+        name: jobID
+        required: true
+        type: string
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/localai.ResumeOperationResponse'
+        "409":
+          description: the install is not paused (any more)
+          schema:
+            $ref: '#/definitions/schema.ErrorResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/schema.ErrorResponse'
+      summary: Resume a paused model install.
+      tags:
+      - operations
   /api/p2p/device/session:
     post:
       consumes:

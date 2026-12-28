@@ -16939,7 +16939,7 @@ const docTemplate = `{
         },
         "/api/chats/{id}/events": {
             "get": {
-                "description": "Server-sent events: text, reasoning, tool_start, tool_end, checkpoint, turn_start, turn_end, error, pending_delivered, sub_agent_done, compacted (the context was compacted, by the chat or by POST compact; before and after are token counts), cleared (the context was cleared; read the transcript again), paused (the tool loop reached its step limit, chats_max_iterations; steps is the limit), goal (the chat's goal changed; text is its state, empty when cleared: read the chat again), files and loops (the loops of the chat changed; read GET /api/chats/{id}/loops). The events of a running turn carry an id (\"\u003crun\u003e.\u003cn\u003e\"). Send the last id back as the Last-Event-ID header or the after query parameter to get the events you missed, then the live ones. A \"resync\" event means the server cannot give them (the id is of another run, is too old, or the server that runs the turn is gone or does not answer): read the transcript, and go on from the id of the resync event. Without an id the stream starts from now; read the transcript for what came before. The transcript does not hold a tool call that still runs: such a stream (and one after a resync) first gets the tool_start and the latest tool_progress of each running call, with no id, so a start can arrive twice for one call_id.",
+                "description": "Server-sent events: text, reasoning, tool_start, tool_end, checkpoint, turn_start, turn_end, error, pending_delivered, pending (a waiting message is being edited, was edited or was removed: read the chat again), sub_agent_done, compacted (the context was compacted, by the chat or by POST compact; before and after are token counts), cleared (the context was cleared; read the transcript again), paused (the tool loop reached its step limit, chats_max_iterations; steps is the limit), goal (the chat's goal changed; text is its state, empty when cleared: read the chat again), files and loops (the loops of the chat changed; read GET /api/chats/{id}/loops). The events of a running turn carry an id (\"\u003crun\u003e.\u003cn\u003e\"). Send the last id back as the Last-Event-ID header or the after query parameter to get the events you missed, then the live ones. A \"resync\" event means the server cannot give them (the id is of another run, is too old, or the server that runs the turn is gone or does not answer): read the transcript, and go on from the id of the resync event. Without an id the stream starts from now; read the transcript for what came before. The transcript does not hold a tool call that still runs: such a stream (and one after a resync) first gets the tool_start and the latest tool_progress of each running call, with no id, so a start can arrive twice for one call_id.",
                 "produces": [
                     "text/event-stream"
                 ],
@@ -18042,6 +18042,7 @@ const docTemplate = `{
                 }
             },
             "patch": {
+                "description": "With hold (from POST .../hold) the change also ends that hold, and a turn that the edit kept back starts.",
                 "tags": [
                     "chats"
                 ],
@@ -18074,6 +18075,124 @@ const docTemplate = `{
                 "responses": {
                     "200": {
                         "description": "updated",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "type": "boolean"
+                            }
+                        }
+                    },
+                    "400": {
+                        "description": "The request is not valid",
+                        "schema": {
+                            "$ref": "#/definitions/schema.ErrorResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "No such conversation, or it is another user's",
+                        "schema": {
+                            "$ref": "#/definitions/schema.ErrorResponse"
+                        }
+                    },
+                    "409": {
+                        "description": "The model has the message already, or it is being edited somewhere else (message_held)",
+                        "schema": {
+                            "$ref": "#/definitions/schema.ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/api/chats/{id}/pending/{pid}/hold": {
+            "post": {
+                "description": "The model takes neither the message nor the ones sent after it until the hold ends: save the edit with PATCH and the hold, or release it. The hold lapses by itself after expires_in seconds; send its value again to renew it. If the turn ends meanwhile, the next one starts when the hold ends.",
+                "tags": [
+                    "chats"
+                ],
+                "summary": "Hold a message that waits for the model while you edit it.",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "conversation id",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "pending message id",
+                        "name": "pid",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "the hold to renew",
+                        "name": "request",
+                        "in": "body",
+                        "schema": {
+                            "$ref": "#/definitions/schema.ChatsPendingHoldRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "The hold and the message as it is now",
+                        "schema": {
+                            "$ref": "#/definitions/schema.ChatsPendingHold"
+                        }
+                    },
+                    "400": {
+                        "description": "The request is not valid",
+                        "schema": {
+                            "$ref": "#/definitions/schema.ErrorResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "No such conversation or message, or it is another user's",
+                        "schema": {
+                            "$ref": "#/definitions/schema.ErrorResponse"
+                        }
+                    },
+                    "409": {
+                        "description": "The model has the message already, or it is being edited somewhere else (message_held)",
+                        "schema": {
+                            "$ref": "#/definitions/schema.ErrorResponse"
+                        }
+                    }
+                }
+            },
+            "delete": {
+                "description": "Nothing happens when the hold ended already.",
+                "tags": [
+                    "chats"
+                ],
+                "summary": "Release a message held for an edit.",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "conversation id",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "pending message id",
+                        "name": "pid",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "the hold to end",
+                        "name": "hold",
+                        "in": "query",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "released",
                         "schema": {
                             "type": "object",
                             "additionalProperties": {
@@ -18454,7 +18573,7 @@ const docTemplate = `{
         },
         "/api/chats/{id}/send-now": {
             "post": {
-                "description": "After a stop or a failed turn the waiting messages stay put. This starts a turn from them.",
+                "description": "After a stop or a failed turn the waiting messages stay put. This starts a turn from them. While the first of them is being edited (POST .../hold) the answer is held: the turn starts when the edit ends.",
                 "tags": [
                     "chats"
                 ],
@@ -18470,12 +18589,9 @@ const docTemplate = `{
                 ],
                 "responses": {
                     "200": {
-                        "description": "sent",
+                        "description": "Whether they went, or wait for an edit",
                         "schema": {
-                            "type": "object",
-                            "additionalProperties": {
-                                "type": "boolean"
-                            }
+                            "$ref": "#/definitions/schema.ChatsSendNowResponse"
                         }
                     },
                     "404": {
@@ -20581,6 +20697,64 @@ const docTemplate = `{
                         "description": "Removed",
                         "schema": {
                             "$ref": "#/definitions/schema.RemovedRouteResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/api/models/files": {
+            "post": {
+                "description": "Fetches a file such as a LoRA adapter (.safetensors) from an https URL on a public host into a path under the models directory. The path must be relative, must not contain \"..\", and must end in a weight extension (.safetensors, .gguf, .bin, .pt, .pth, .ckpt, .onnx). An existing file is not replaced unless overwrite is true. The size is checked against max_bytes (default 2 GiB, at most 8 GiB) before and after the download. The call returns when the download ends.",
+                "tags": [
+                    "models"
+                ],
+                "summary": "Download one weight file into the models directory",
+                "parameters": [
+                    {
+                        "description": "Source and target",
+                        "name": "request",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/localai.InstallModelFileRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/localai.InstallModelFileResponse"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/schema.ErrorResponse"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/schema.ErrorResponse"
+                        }
+                    },
+                    "409": {
+                        "description": "Conflict",
+                        "schema": {
+                            "$ref": "#/definitions/schema.ErrorResponse"
+                        }
+                    },
+                    "413": {
+                        "description": "Request Entity Too Large",
+                        "schema": {
+                            "$ref": "#/definitions/schema.ErrorResponse"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/schema.ErrorResponse"
                         }
                     }
                 }
@@ -22716,6 +22890,44 @@ const docTemplate = `{
                     },
                     "400": {
                         "description": "The request is not valid",
+                        "schema": {
+                            "$ref": "#/definitions/schema.ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/api/operations/{jobID}/resume": {
+            "post": {
+                "description": "Starts a paused install again under a new job, with the request it was started with. The download goes on from the part that is still on the disk of the frontend that runs it, or starts again when there is none. Paused installs are in the \"paused\" list of GET /api/operations. Administrators only.",
+                "tags": [
+                    "operations"
+                ],
+                "summary": "Resume a paused model install.",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "jobID of the paused install",
+                        "name": "jobID",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/localai.ResumeOperationResponse"
+                        }
+                    },
+                    "409": {
+                        "description": "the install is not paused (any more)",
+                        "schema": {
+                            "$ref": "#/definitions/schema.ErrorResponse"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
                         "schema": {
                             "$ref": "#/definitions/schema.ErrorResponse"
                         }
@@ -35079,6 +35291,10 @@ const docTemplate = `{
                         "type": "string"
                     }
                 },
+                "max_key": {
+                    "description": "MaxKey is the key of the bool flag the max level writes true. It is\nset exactly when the row has a max level. A client draws the flag only\nas the max level of the row, never as a field of its own.",
+                    "type": "string"
+                },
                 "needs": {
                     "description": "Needs says what a model must have for the row to be offered. Empty:\nevery model. NeedsDisk: a model that runs partly from disk or has a MoE\ncache.",
                     "type": "string"
@@ -35108,7 +35324,7 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "maximum": {
-                    "description": "Maximum is true when the max level writes true for the switch.",
+                    "description": "Maximum is true when the max level of the row can turn the switch on.\nThe backend turns it on only on the devices where it was measured.",
                     "type": "boolean"
                 },
                 "quality": {
@@ -35926,6 +36142,10 @@ const docTemplate = `{
                     "items": {
                         "$ref": "#/definitions/galleryop.NodeProgress"
                     }
+                },
+                "pausable": {
+                    "description": "Pausable is true for an install that a pause would keep and a resume\ncontinue. Admission sets it and it holds while the operation can be\ncancelled.",
+                    "type": "boolean"
                 },
                 "phase": {
                     "type": "string"
@@ -38483,6 +38703,45 @@ const docTemplate = `{
                 }
             }
         },
+        "localai.InstallModelFileRequest": {
+            "type": "object",
+            "properties": {
+                "max_bytes": {
+                    "description": "MaxBytes caps the size of the file. Default 2 GiB, at most 8 GiB.",
+                    "type": "integer"
+                },
+                "overwrite": {
+                    "description": "Overwrite replaces an existing file.",
+                    "type": "boolean"
+                },
+                "path": {
+                    "description": "Path is the target, relative to the models directory.",
+                    "type": "string"
+                },
+                "sha256": {
+                    "description": "SHA256 is the expected hex digest of the file. Optional.",
+                    "type": "string"
+                },
+                "uri": {
+                    "description": "URI is an https URL of the file (a Hugging Face resolve URL is one).",
+                    "type": "string"
+                }
+            }
+        },
+        "localai.InstallModelFileResponse": {
+            "type": "object",
+            "properties": {
+                "bytes": {
+                    "type": "integer"
+                },
+                "path": {
+                    "type": "string"
+                },
+                "sha256": {
+                    "type": "string"
+                }
+            }
+        },
         "localai.JoinCommands": {
             "type": "object",
             "properties": {
@@ -39071,6 +39330,18 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "version": {
+                    "type": "string"
+                }
+            }
+        },
+        "localai.ResumeOperationResponse": {
+            "type": "object",
+            "properties": {
+                "jobID": {
+                    "description": "JobID is the new job of the install.",
+                    "type": "string"
+                },
+                "message": {
                     "type": "string"
                 }
             }
@@ -51791,11 +52062,19 @@ const docTemplate = `{
                         "$ref": "#/definitions/schema.ChatsAttachment"
                     }
                 },
+                "held": {
+                    "description": "Held says that somebody edits the message now. The model takes neither it\nnor the messages after it until the edit ends.",
+                    "type": "boolean"
+                },
                 "id": {
                     "type": "string"
                 },
                 "seq": {
                     "type": "integer"
+                },
+                "starts_after_edit": {
+                    "description": "StartsAfterEdit says that no turn runs and one starts by itself when the\nedit ends.",
+                    "type": "boolean"
                 },
                 "text": {
                     "type": "string"
@@ -51805,7 +52084,40 @@ const docTemplate = `{
         "schema.ChatsPendingEdit": {
             "type": "object",
             "properties": {
+                "hold": {
+                    "description": "Hold is the hold of the editor (POST .../hold). Saving ends it.",
+                    "type": "string"
+                },
                 "text": {
+                    "type": "string"
+                }
+            }
+        },
+        "schema.ChatsPendingHold": {
+            "type": "object",
+            "properties": {
+                "expires_in": {
+                    "description": "ExpiresIn is how many seconds the hold lasts from now. Renew it before.",
+                    "type": "integer"
+                },
+                "hold": {
+                    "type": "string"
+                },
+                "message": {
+                    "description": "Message is the message as it is now.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/schema.ChatsPending"
+                        }
+                    ]
+                }
+            }
+        },
+        "schema.ChatsPendingHoldRequest": {
+            "type": "object",
+            "properties": {
+                "hold": {
+                    "description": "Hold is empty for a new hold, and the hold to renew otherwise.",
                     "type": "string"
                 }
             }
@@ -52792,6 +53104,18 @@ const docTemplate = `{
                 },
                 "limited": {
                     "description": "Limited is set when the search stopped at one of its limits before it\nlooked at every file below the path: a file that matches may be\nmissing, so narrow the path or the query.",
+                    "type": "boolean"
+                }
+            }
+        },
+        "schema.ChatsSendNowResponse": {
+            "type": "object",
+            "properties": {
+                "held": {
+                    "description": "Held says that the first message is being edited: a turn starts from the\nmessages when that edit ends.",
+                    "type": "boolean"
+                },
+                "sent": {
                     "type": "boolean"
                 }
             }
@@ -56162,10 +56486,6 @@ const docTemplate = `{
         "schema.DepthRequest": {
             "type": "object",
             "properties": {
-                "dst": {
-                    "description": "optional output directory for exports (glb/colmap)",
-                    "type": "string"
-                },
                 "exports": {
                     "description": "requested exports: \"glb\", \"colmap\"",
                     "type": "array",
@@ -56223,8 +56543,8 @@ const docTemplate = `{
                         "type": "number"
                     }
                 },
-                "export_paths": {
-                    "description": "paths written for the requested exports",
+                "export_urls": {
+                    "description": "one URL per requested export; a data URI when content may not be stored",
                     "type": "array",
                     "items": {
                         "type": "string"
@@ -56667,7 +56987,7 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "set_by": {
-                    "description": "SetBy is \"default\" (nothing set), \"model\" (the model option) or\n\"environment\" (the variable was set when the backend started).",
+                    "description": "SetBy is \"default\" (nothing set), \"model\" (the model option),\n\"maximum\" (the Maximum level of its speed row turned it on for this\ndevice) or \"environment\" (the variable was set when the backend\nstarted).",
                     "type": "string"
                 },
                 "state": {
@@ -61779,11 +62099,13 @@ const docTemplate = `{
             "type": "string",
             "enum": [
                 "manual",
-                "auto"
+                "auto",
+                "assistant"
             ],
             "x-enum-varnames": [
                 "SourceManual",
-                "SourceAuto"
+                "SourceAuto",
+                "SourceAssistant"
             ]
         },
         "upgraderun.StartItem": {

@@ -46,7 +46,7 @@ var _ = Describe("a trigger from a chat in Studio that reports to a connection",
 		gate.set(contract.CapTalkbackChannels, true)
 		chatB = r.bind(studio.ConnectorInput{Kind: "chatty", Name: "Team chat", Token: "secret-token-1", Allow: []string{"11"}, Channels: channels})
 		sb, err := r.conns.CreateConnector(ctx, alice, studio.ConnectorInput{Kind: "servicey", Name: "Code host", Token: "secret-token-2",
-			ConfirmDuplicate: studio.DuplicateConfirmation})
+			ConfirmDuplicate: studio.DuplicateConfirmation, Resources: []string{"acme/widgets"}})
 		Expect(err).NotTo(HaveOccurred())
 		svcB = sb.Binding
 		agB, err := r.svc.SaveAgent(ctx, bob, agents.Agent{Name: "Other", Model: "m"})
@@ -68,6 +68,12 @@ var _ = Describe("a trigger from a chat in Studio that reports to a connection",
 	}
 
 	Describe("list_connections", func() {
+		It("tells the model which field to read for a connection that holds only a login", func() {
+			setup()
+			c.call(r.trigRig, chat, "list_triggers", `{}`)
+			Expect(r.h.LastToolDescription("list_connections")).To(And(ContainSubstring("status"), ContainSubstring("not enabled"), ContainSubstring("can_receive_reports")))
+		})
+
 		It("lists the connections of the owner with their approved channels, and says which can receive reports", func() {
 			setup()
 			res := c.call(r.trigRig, chat, "list_connections", `{}`)
@@ -76,6 +82,10 @@ var _ = Describe("a trigger from a chat in Studio that reports to a connection",
 				Connections []struct {
 					ID, Kind, Name  string
 					Enabled         bool
+					Listening       bool
+					CredentialsOnly bool `json:"credentials_only"`
+					Status          string
+					Resources       []string
 					CanReceive      bool `json:"can_receive_reports"`
 					TalkbackAllowed bool `json:"talkback_allowed"`
 					Channels        []map[string]string
@@ -98,6 +108,17 @@ var _ = Describe("a trigger from a chat in Studio that reports to a connection",
 			Expect(chatty.Channels).To(Equal([]map[string]string{{"id": "G1", "label": "General"}}), "only the approved channel is offered")
 			service := out.Connections[byID[svcB.ID]]
 			Expect(service.CanReceive).To(BeFalse())
+			// A connection that only holds a login for tools is never enabled and
+			// is not off; the model must be able to tell the two apart.
+			Expect(service.Enabled).To(BeFalse(), "the old field keeps its meaning")
+			Expect(service.Listening).To(BeFalse())
+			Expect(service.CredentialsOnly).To(BeTrue())
+			Expect(service.Status).To(ContainSubstring("not switched off"))
+			Expect(service.Resources).To(Equal([]string{"acme/widgets"}), "the resources the owner listed")
+			Expect(chatty.Listening).To(BeTrue())
+			Expect(chatty.CredentialsOnly).To(BeFalse())
+			Expect(chatty.Status).To(HavePrefix("on:"))
+			Expect(chatty.Resources).To(BeEmpty())
 			Expect(service.Channels).To(BeEmpty())
 			Expect(service.Why).To(ContainSubstring("tool"))
 			Expect(out.Kinds).To(Equal([]string{"chatty"}))

@@ -100,6 +100,7 @@
 #include "option_parse.h"
 #include "patch_switches.h"
 #include "patch_report.h"
+#include "device_rules.h"
 #include "prefill_recipes.h"
 #include "passthrough_options.h"
 #include "cached_tokens.h"
@@ -248,6 +249,7 @@ static bool                    loop_exited = false;
 static llama_grpc::backend_sampling_mode backend_sampling_option = llama_grpc::backend_sampling_mode::off;
 static bool backend_sampling_option_set = false;
 static bool localai_gpu_unified_memory(); // defined below, with the other hardware tests
+static const std::vector<localai_dev::props> & localai_load_gpus(); // the same
 // The option is unset: the default policy is automatic, for greedy requests only.
 static bool backend_sampling_implicit = false;
 static llama_grpc::backend_sampling_model backend_sampling_auto_model;
@@ -310,7 +312,8 @@ static void configure_backend_sampling(const common_params & params) {
     // Unset, it follows the greedy default (unified-memory GPUs, no drafting); "1"
     // asks for it on any GPU, "0" keeps every temperature request on the CPU.
     const bool temperature_default = llama_grpc::backend_sampling_temperature_switch(
-        llama_grpc::backend_sampling_temperature_env(), greedy_default);
+        llama_grpc::backend_sampling_temperature_env(),
+        localai_dev::auto_gpu_sample_temp(localai_load_gpus()) && llama_grpc::backend_sampling_default_allowed(speculative));
     backend_sampling_auto_model.temperature_chain = temperature_default;
     if (backend_sampling_implicit && !params.sampling.backend_sampling && (greedy_default || temperature_default)) {
         backend_sampling_option = llama_grpc::backend_sampling_mode::automatic;
@@ -978,26 +981,60 @@ static bool localai_on_gb10() {
     return gb10;
 }
 
-// Whether the GPUs of this load share the memory of the CPU: the NVIDIA GB10, or only integrated GPU
-// devices (Thor and the other Jetson boards). False for a discrete card (RTX, A100, H100) and for a CPU load.
-static bool localai_gpu_unified_memory() {
-    static const bool unified = [] {
-        if (localai_on_gb10()) {
-            return true;
-        }
+// The GPU devices of this process for the load rules of device_rules.h: one entry for each ggml device of type
+// GPU or IGPU, with memory shared with the CPU (type IGPU). When the CUDA or HIP patch report (patches/0090) lists
+// as many devices as there are GPUs, each entry also gets the vendor and the compute capability of its "arch"
+// ("sm_121" = NVIDIA 1210, "gfx1151" = AMD 0x1151). Otherwise the vendor stays "other" and a rule that asks for one
+// does not admit the load.
+static const std::vector<localai_dev::props> & localai_load_gpus() {
+    static const std::vector<localai_dev::props> gpus = [] {
         if (!ggml_backend_reg_count()) {
             ggml_backend_load_all();
         }
-        bool igpu = false;
+        std::vector<localai_dev::props> out;
         for (size_t i = 0; i < ggml_backend_dev_count(); i++) {
             const auto type = ggml_backend_dev_type(ggml_backend_dev_get(i));
-            if (type == GGML_BACKEND_DEVICE_TYPE_GPU) {
-                return false;
+            if (type == GGML_BACKEND_DEVICE_TYPE_GPU || type == GGML_BACKEND_DEVICE_TYPE_IGPU) {
+                localai_dev::props p;
+                p.v = localai_dev::vendor::other;
+                p.shares_cpu_memory = type == GGML_BACKEND_DEVICE_TYPE_IGPU;
+                out.push_back(p);
             }
-            igpu = igpu || type == GGML_BACKEND_DEVICE_TYPE_IGPU;
         }
-        return igpu;
+        for (size_t i = 0; i < ggml_backend_reg_count(); i++) {
+            using report_fn = const char * (*)(void);
+            auto fn = (report_fn) ggml_backend_reg_get_proc_address(ggml_backend_reg_get(i), "ggml_backend_localai_patch_report");
+            if (fn == nullptr || fn() == nullptr) {
+                continue;
+            }
+            const nlohmann::json r = nlohmann::json::parse(fn(), nullptr, false);
+            if (r.is_discarded() || !r.contains("devices") || !r["devices"].is_array() || r["devices"].size() != out.size()) {
+                break;
+            }
+            for (size_t k = 0; k < out.size(); k++) {
+                const auto & d = r["devices"][k];
+                const std::string arch = d.is_object() ? d.value("arch", std::string()) : std::string();
+                if (arch.rfind("sm_", 0) == 0 && arch.size() > 4) {
+                    const int n = std::atoi(arch.c_str() + 3); // 121 = 12.1, 87 = 8.7
+                    out[k].v  = localai_dev::vendor::nvidia;
+                    out[k].cc = n * 10;
+                } else if (arch.rfind("gfx", 0) == 0) {
+                    out[k].v  = localai_dev::vendor::amd;
+                    out[k].cc = (int) std::strtol(arch.c_str() + 3, nullptr, 16);
+                }
+            }
+            break;
+        }
+        return out;
     }();
+    return gpus;
+}
+
+// Whether the GPUs of this load share the memory of the CPU (device_rules.h): every GPU device is integrated
+// (ggml device type IGPU: GB10, the Jetson boards, AMD and Intel APUs). False for a discrete card, for a load
+// with a discrete card and for a CPU load. Metal reports type GPU, so an Apple load is false.
+static bool localai_gpu_unified_memory() {
+    static const bool unified = localai_dev::load_shares_cpu_memory(localai_load_gpus());
     return unified;
 }
 
@@ -1254,6 +1291,42 @@ static void params_parse(server_context& /*ctx_server*/, const backend::ModelOpt
         }
     }
 
+    // The Maximum level of a speed row of the model editor (localai_maximum_prompts, localai_maximum_replies): turn on
+    // each switch of the row whose Maximum class (device_rules.h) admits every GPU of this load. A switch the model
+    // or the environment set keeps that value.
+    for (int i = 0; i < request->options_size(); i++) {
+        const std::string & opt = request->options(i);
+        const auto colon = opt.find(':');
+        const std::string name = opt.substr(0, colon);
+        localai_dev::speed_row row;
+        if (name == "localai_maximum_prompts") {
+            row = localai_dev::speed_row::prompts;
+        } else if (name == "localai_maximum_replies") {
+            row = localai_dev::speed_row::replies;
+        } else {
+            continue;
+        }
+        const auto on = llama_grpc::parse_switch(colon == std::string::npos ? "true" : opt.substr(colon + 1));
+        if (!on || !*on) {
+            continue;
+        }
+        for (const auto & m : localai_dev::max_rules()) {
+            const auto * sw = llama_grpc::find_patch_switch(m.option);
+            if (m.row != row || sw == nullptr || patch_switch_origin.count(sw->option) || std::getenv(sw->env) != nullptr) {
+                continue;
+            }
+            if (!localai_dev::max_admits(m, localai_load_gpus())) {
+                continue;
+            }
+            patch_switch_origin[sw->option] = "maximum";
+#ifdef _WIN32
+            _putenv_s(sw->env, "1");
+#else
+            setenv(sw->env, "1", 1);
+#endif
+        }
+    }
+
     // Defaults that were measured on unified-memory GPUs only (GB10, Thor). A discrete card keeps the
     // behaviour of the stock library until they are measured there: the greedy token IDs on the device
     // for 4 to 8 rows only (0108), a wait on the device in every output getter (0231), no cap on the
@@ -1271,7 +1344,7 @@ static void params_parse(server_context& /*ctx_server*/, const backend::ModelOpt
     // 0251 (no wait for an idle queue worker between two decode steps) is off in the library. It was
     // measured faster on unified-memory GPUs (GB10, Thor), so it is on there. localai_yield_park and a
     // variable of the caller are kept; every other load keeps the upstream hand-over until it is measured.
-    if (localai_gpu_unified_memory()) {
+    if (localai_dev::auto_yield_park(localai_load_gpus())) {
         localai_default_env("LLAMA_LOCALAI_YIELD_PARK", "1");
     }
 
@@ -2918,17 +2991,28 @@ static void params_parse(server_context& /*ctx_server*/, const backend::ModelOpt
         in.gpu           = params.n_gpu_layers != 0;
         in.embedding     = params.embedding;
         in.n_parallel    = params.n_parallel;
+#if LOCALAI_HAS_SERVING_POLICY
+        // With several slots a step holds the whole chunk only while no slot decodes (localai_prompt_chunk_slots).
+        in.step_cap      = llama_grpc::prompt_chunk_slots_on(llama_grpc::prompt_chunk_slots_env());
+#endif
         // Unset: on when the localai.moe.fp4 node will run (prompt_chunk.h). Asked only when the
         // other conditions hold, so no other load reads the model file here.
         const bool unset = in.env == nullptr || *in.env == '\0';
         prompt_chunk_auto = false;
-        if (unset && in.n_parallel == 1 && in.batch_managed && in.n_ubatch == in.n_batch && in.gpu && !in.embedding) {
+        if (unset && (in.n_parallel == 1 || in.step_cap) && in.batch_managed && in.n_ubatch == in.n_batch && in.gpu && !in.embedding) {
             in.moe_fp4 = localai_moe_fp4_chunk_expected(params.model.path);
         }
         if (const int32_t chunk = llama_grpc::prompt_chunk_target(in)) {
             prompt_chunk_auto = unset;
             SRV_INF("prompt chunk: batch and micro-batch %d -> %d (localai_prompt_chunk%s)\n", params.n_batch, chunk,
                     unset ? ", automatic with localai_ext_moe_fp4" : "");
+#if LOCALAI_HAS_SERVING_POLICY
+            params.prefill_step_cap = llama_grpc::prompt_chunk_step_cap(in, chunk);
+            if (params.prefill_step_cap > 0) {
+                SRV_INF("prompt chunk: %d slots, a step holds %d tokens while a slot decodes (localai_prompt_chunk_slots)\n",
+                        params.n_parallel, params.prefill_step_cap);
+            }
+#endif
             params.n_batch  = chunk;
             params.n_ubatch = chunk;
         }
@@ -3125,6 +3209,25 @@ static void params_parse(server_context& /*ctx_server*/, const backend::ModelOpt
                 if (!spec_n_max_set && localai_on_gb10() && request->draftmodel().empty()) {
                     localai_default_env("LLAMA_LOCALAI_SPEC_MULTI_STREAMS", "1");
                     localai_default_env("LLAMA_LOCALAI_SPEC_VOCAB_PAIRED", "1");
+                }
+            }
+            // MTP head, a discrete NVIDIA card: the draft length is measured on the machine (draft_policy.h,
+            // mode_params::len_tune) and one stream takes the same path as several, a drafter that never rests.
+            // The unified-memory parts keep the fixed lengths measured on them (mtp_policy above). A length the
+            // user set (spec_n_max, a flag) stays, and so does a value of the caller or of localai_mtp_len_tune; so does
+            // LLAMA_LOCALAI_MTP_FIXED, which names the policy for every device.
+            if (mtp_only && by_default && request->ngpulayers() != 0 && request->draftmodel().empty()) {
+                if (spec_n_max_set) {
+                    localai_default_env("LLAMA_LOCALAI_SPEC_LEN_TUNE", "0");
+                } else if (!mtp_fixed_env && mtp_policy == serving_policy::mtp_draft::controller && localai_dev::auto_mtp_len_tune(localai_load_gpus())) {
+                    localai_default_env("LLAMA_LOCALAI_SPEC_LEN_TUNE", "1");
+                }
+                const char * lt = std::getenv("LLAMA_LOCALAI_SPEC_LEN_TUNE");
+                if (lt != nullptr && !strcmp(lt, "1")) {
+                    localai_default_env("LLAMA_LOCALAI_SPEC_MULTI_STREAMS", "1");
+                    // the guard of the draft vocabulary compares the shortlist and the full head on the same replies
+                    localai_default_env("LLAMA_LOCALAI_SPEC_VOCAB_PAIRED", "1");
+                    SRV_INF("%s", "spec_mode: the draft length of the MTP head is measured on this machine (localai_mtp_len_tune)\n");
                 }
             }
 #endif

@@ -93,6 +93,7 @@ int main() {
         EXPECT(state_of(r, "localai_moe_stream") == "on");
         EXPECT(state_of(r, "localai_moe_prefetch") == "on");
         EXPECT(state_of(r, "localai_moe_cache_preload") == "on");
+        EXPECT(state_of(r, "localai_prompt_sweep") == "on");
         EXPECT(state_of(r, "localai_mmq_fused_iq") == "on");
         EXPECT(state_of(r, "localai_fa_q4_0_rows") == "on");
         EXPECT(state_of(r, "localai_ngram_auto") == "on");
@@ -225,6 +226,16 @@ int main() {
         EXPECT(none.empty());
     }
 
+    // The slots switch is on unless its variable is "0", and not used without a GPU.
+    {
+        const auto on = build_engine_defaults({{"CUDA0", "CUDA", "NVIDIA GB10", true}}, gb10_report(), {}, env_of({}));
+        EXPECT(state_of(on, "localai_prompt_chunk_slots") == "on");
+        const auto zero = build_engine_defaults({{"CUDA0", "CUDA", "NVIDIA GB10", true}}, gb10_report(), {}, env_of({{"LLAMA_LOCALAI_PROMPT_CHUNK_SLOTS", "0"}}));
+        EXPECT(state_of(zero, "localai_prompt_chunk_slots") == "off");
+        const auto cpu = build_engine_defaults({}, nullptr, {}, env_of({}));
+        EXPECT(state_of(cpu, "localai_prompt_chunk_slots") == "not_used");
+    }
+
     // One stream with an MTP head: off unless the variable is "1" (the server writes it on a GB10 load, 2 goes back).
     {
         const auto on = build_engine_defaults({{"CUDA0", "CUDA", "NVIDIA GB10", true}}, gb10_report(), {}, env_of({{"LLAMA_LOCALAI_SPEC_MULTI_STREAMS", "1"}, {"LLAMA_LOCALAI_SPEC_VOCAB_PAIRED", "1"}}));
@@ -235,6 +246,16 @@ int main() {
         EXPECT(state_of(old, "localai_mtp_vocab_paired") == "off");
         const auto unset = build_engine_defaults({{"CUDA0", "CUDA", "NVIDIA GB10", true}}, gb10_report(), {}, env_of({}));
         EXPECT(state_of(unset, "localai_mtp_one_stream") == "off");
+    }
+
+    // The measured MTP draft length: off unless the variable is "1" (the server writes it for a discrete NVIDIA MTP load).
+    {
+        const auto on = build_engine_defaults({{"CUDA0", "CUDA", "NVIDIA GeForce RTX 5090", false}}, gb10_report(), {}, env_of({{"LLAMA_LOCALAI_SPEC_LEN_TUNE", "1"}}));
+        EXPECT(state_of(on, "localai_mtp_len_tune") == "on");
+        const auto off = build_engine_defaults({{"CUDA0", "CUDA", "NVIDIA GeForce RTX 5090", false}}, gb10_report(), {}, env_of({{"LLAMA_LOCALAI_SPEC_LEN_TUNE", "0"}}));
+        EXPECT(state_of(off, "localai_mtp_len_tune") == "off");
+        const auto unset = build_engine_defaults({{"CUDA0", "CUDA", "NVIDIA GeForce RTX 5090", false}}, gb10_report(), {}, env_of({}));
+        EXPECT(state_of(unset, "localai_mtp_len_tune") == "off");
     }
 
     // Temperature sampling on the backend: on where the memory is shared, on elsewhere only when asked, off with "0".
@@ -272,6 +293,7 @@ int main() {
         EXPECT(state_of(r, "localai_moe_stream") == "not_used");
         EXPECT(state_of(r, "localai_moe_prefetch") == "not_used");
         EXPECT(state_of(r, "localai_moe_cache_preload") == "not_used");
+        EXPECT(state_of(r, "localai_prompt_sweep") == "not_used");
         EXPECT(state_of(r, "localai_drop_page_cache") == "not_used");
     }
 

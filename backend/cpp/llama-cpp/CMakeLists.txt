@@ -257,11 +257,23 @@ if(LLAMA_GRPC_BUILD_TESTS)
     target_compile_features(load_progress_test PRIVATE cxx_std_17)
     add_test(NAME load_progress_test COMMAND load_progress_test)
 
+    # Device rules of the automatic switch defaults and the table of device classes (standard library only).
+    add_executable(device_rules_test device_rules_test.cpp device_rules.h)
+    target_include_directories(device_rules_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+    target_compile_features(device_rules_test PRIVATE cxx_std_17)
+    add_test(NAME device_rules_test COMMAND device_rules_test)
+
     # Prompt chunk of the Maximum level of faster prompts (standard library only).
     add_executable(prompt_chunk_test prompt_chunk_test.cpp prompt_chunk.h)
     target_include_directories(prompt_chunk_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
     target_compile_features(prompt_chunk_test PRIVATE cxx_std_17)
     add_test(NAME prompt_chunk_test COMMAND prompt_chunk_test)
+
+    # Prompt sweep of patches/0344 (standard library only).
+    add_executable(prompt_sweep_test prompt_sweep_test.cpp prompt_sweep.h)
+    target_include_directories(prompt_sweep_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+    target_compile_features(prompt_sweep_test PRIVATE cxx_std_17)
+    add_test(NAME prompt_sweep_test COMMAND prompt_sweep_test)
 
     add_executable(model_load_error_test model_load_error_test.cpp model_load_error.h)
     target_include_directories(model_load_error_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
@@ -278,6 +290,15 @@ if(LLAMA_GRPC_BUILD_TESTS)
     target_link_libraries(stream_replies_test PRIVATE ${_LLAMA_COMMON_TARGET})
     target_compile_features(stream_replies_test PRIVATE cxx_std_17)
     add_test(NAME stream_replies_test COMMAND stream_replies_test)
+
+    # GGUF files of the ds4 engine: the Engram row decode and the metadata (patches/0348).
+    add_executable(ds4_engram_row_test ds4_engram_row_test.cpp ds4_engram_row.h)
+    target_compile_features(ds4_engram_row_test PRIVATE cxx_std_17)
+    add_test(NAME ds4_engram_row_test COMMAND ds4_engram_row_test)
+    add_executable(ds4_gguf_check ds4_gguf_check.cpp ds4_gguf.h ds4_chat_template.h)
+    target_link_libraries(ds4_gguf_check PRIVATE ggml)
+    target_compile_features(ds4_gguf_check PRIVATE cxx_std_17)
+    add_test(NAME ds4_gguf_check COMMAND ds4_gguf_check)
 
     # The memory fit report and the gpu_layers mapping (nlohmann/json only).
     if (EXISTS "${CMAKE_SOURCE_DIR}/common/engram_placement.h")

@@ -53,6 +53,53 @@ void localai_ext_cuda_hc_few(ggml_backend_cuda_context & ctx, ggml_tensor * dst)
 bool localai_ext_cuda_hc_few_allowed(int device, const ggml_tensor * op);
 const char * localai_ext_cuda_hc_few_switch_state(int device);
 const char * localai_ext_cuda_hc_few_pair_switch_state(int device); // the pair of localai.hc.few (patch 0341)
+const char * localai_ext_cuda_hc_few_tr_switch_state(int device);   // the gate kernel of localai.hc.few, its warp sums reduced together
+
+// ---- CUDA (cuda/localai-ext-gdn.cu): localai.gdn, the prompt chain of a gated delta net layer
+bool localai_ext_cuda_gdn_supported(const ggml_tensor * op);
+void localai_ext_cuda_gdn(ggml_backend_cuda_context & ctx, ggml_tensor * dst);
+bool localai_ext_cuda_gdn_allowed(int device, const ggml_tensor * op);
+const char * localai_ext_cuda_gdn_switch_state(int device);
+// ---- CUDA (cuda/localai-ext-qsa.cu): localai.qsa.pick and localai.qsa.mask, the block selection of the sparse attention
+bool localai_ext_cuda_qsa_pick_supported(const ggml_tensor * op);
+void localai_ext_cuda_qsa_pick(ggml_backend_cuda_context & ctx, ggml_tensor * dst);
+bool localai_ext_cuda_qsa_mask_supported(const ggml_tensor * op);
+void localai_ext_cuda_qsa_mask(ggml_backend_cuda_context & ctx, ggml_tensor * dst);
+bool localai_ext_cuda_qsa_allowed(int device, const ggml_tensor * op);
+const char * localai_ext_cuda_qsa_pick_switch_state(int device);
+const char * localai_ext_cuda_qsa_kv_max_switch_state(int device);
+// localai_ext_cuda_qsa_kv_max and localai_ext_cuda_qsa_kv_max_fill: hook H15 in fattn-common.cuh declares them (they
+// take a CUDA stream, which this header does not know)
+// ---- CUDA (cuda/localai-ext-qsa-score.cu): localai.qsa.score, the block scores of the sparse attention
+bool localai_ext_cuda_qsa_score_supported(const ggml_tensor * op);
+void localai_ext_cuda_qsa_score(ggml_backend_cuda_context & ctx, ggml_tensor * dst);
+bool localai_ext_cuda_qsa_score_allowed(int device, const ggml_tensor * op);
+const char * localai_ext_cuda_qsa_score_switch_state(int device);
+
+// ---- CUDA (cuda/localai-ext-hc-link.cu): the linked form of localai.hc.post and localai.ffn.post (localai-ext-hc-link.h)
+bool localai_ext_link_check(const ggml_tensor * op);  // true for a plain node; for a linked one, what the kernel needs
+bool localai_ext_link_device_ok(int device);           // the switch LLAMA_LOCALAI_EXT_HC_LINK for this device
+void localai_ext_cuda_link_run(ggml_backend_cuda_context & ctx, ggml_tensor * dst);
+const char * localai_ext_cuda_hc_link_switch_state(int device);
+// ---- CUDA (cuda/localai-ext-q8-few.cu): one q8_1 image of an input for the matmuls of a short step that read it. Called
+// by hook lines where mmvq.cu and mmq-few.cu quantise src1: the slot with the image (written now, or by an earlier matmul
+// of this graph), or nullptr for the upstream path. layout is the mmq_q8_1_ds_layout of the few-row image.
+const void * localai_ext_q8_few_mmvq(ggml_backend_cuda_context & ctx, const ggml_tensor * src1, int64_t ne10_padded);
+const void * localai_ext_q8_few_mmq(ggml_backend_cuda_context & ctx, const ggml_tensor * src1, int layout, size_t nbytes);
+void localai_ext_q8_few_graph_begin(ggml_backend_cuda_context * ctx); // forget the images of the last graph
+void localai_ext_q8_few_free(ggml_backend_cuda_context * ctx);        // the context goes
+const char * localai_ext_cuda_q8_few_switch_state(int device);
+
+// ---- CUDA (cuda/localai-ext-moe-down.cu): localai.moe.down, the activation and the down product of the routed experts
+bool localai_ext_cuda_moe_down_supported(const ggml_tensor * op);
+void localai_ext_cuda_moe_down(ggml_backend_cuda_context & ctx, ggml_tensor * dst);
+bool localai_ext_cuda_moe_down_allowed(int device, const ggml_tensor * op);
+const char * localai_ext_cuda_moe_down_switch_state(int device);
+// Called by the hook line where MUL_MAT_ID in mmq.cu quantises its gathered src1 (ids_src1): when src1 is the input of a
+// running localai.moe.down, writes the tiles of the activated values into dst and returns true; else false (the upstream
+// quantise runs). ds_layout is the mmq_q8_1_ds_layout of the q8_1 tiles; native_fp4 asks for the FP4 tiles instead.
+bool localai_ext_moe_down_quantize(ggml_backend_cuda_context & ctx, const ggml_tensor * src1, const int32_t * ids_src1, bool scatter,
+        bool native_fp4, int ds_layout, ggml_type type_src0, void * dst, int64_t ne10, int64_t ne10_padded, int64_t ne11_flat);
 
 // the entries of the table of internal ops of the CUDA backend (id, supported, forward)
 #define LOCALAI_EXT_CUDA_OP_ENTRIES \
@@ -64,7 +111,12 @@ const char * localai_ext_cuda_hc_few_pair_switch_state(int device); // the pair 
     { LOCALAI_EXT_OP_MOE_SUM,  localai_ext_cuda_moe_sum_supported,  localai_ext_cuda_moe_sum  }, \
     { LOCALAI_EXT_OP_FFN_POST, localai_ext_cuda_ffn_post_supported, localai_ext_cuda_ffn_post }, \
     { LOCALAI_EXT_OP_MOE_FEW,  localai_ext_cuda_moe_few_supported,  localai_ext_cuda_moe_few  }, \
-    { LOCALAI_EXT_OP_HC_FEW,   localai_ext_cuda_hc_few_supported,   localai_ext_cuda_hc_few   },
+    { LOCALAI_EXT_OP_HC_FEW,   localai_ext_cuda_hc_few_supported,   localai_ext_cuda_hc_few   }, \
+    { LOCALAI_EXT_OP_GDN,      localai_ext_cuda_gdn_supported,      localai_ext_cuda_gdn      }, \
+    { LOCALAI_EXT_OP_QSA_PICK, localai_ext_cuda_qsa_pick_supported, localai_ext_cuda_qsa_pick }, \
+    { LOCALAI_EXT_OP_QSA_MASK, localai_ext_cuda_qsa_mask_supported, localai_ext_cuda_qsa_mask }, \
+    { LOCALAI_EXT_OP_QSA_SCORE, localai_ext_cuda_qsa_score_supported, localai_ext_cuda_qsa_score }, \
+    { LOCALAI_EXT_OP_MOE_DOWN, localai_ext_cuda_moe_down_supported, localai_ext_cuda_moe_down },
 
 // may the model builder emit this op on this device: the structure the kernels take, and the switch
 // (Automatic or forced) for the device. Reached through the proc address "ggml_backend_localai_ext_allowed", which

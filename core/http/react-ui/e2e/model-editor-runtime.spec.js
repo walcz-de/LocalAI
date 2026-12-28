@@ -267,6 +267,12 @@ const openSwitches = async (page) => {
 }
 const level = (page, row, id) => page.getByTestId(`rt-speed-${row}-${id}`)
 const rowOptions = (rowId) => SCHEMA.speed_rows.find(r => r.id === rowId).switches.map(s => s.key)
+const maxOptions = (rowId) => SCHEMA.speed_rows.find(r => r.id === rowId).switches.filter(s => s.maximum).map(s => s.key)
+// A report in which the Maximum level of the rows turned their steps on (Jetson Thor, GB10).
+const withMaximum = (defaults, rows) => ({
+  ...defaults,
+  switches: defaults.switches.map(s => (rows.some(r => maxOptions(r).includes(s.option)) ? { ...s, state: 'on', set_by: 'maximum' } : s)),
+})
 const MEMORY_FIT = { status: 'unchanged', auto_layers: false, gpu_layers: 20, total_layers: 40, expert_host_layers: 0, fit_stream: 'auto', streaming: true, moe_cache_mib: 2048 }
 
 test.describe('Runtime tuning: speed rows', () => {
@@ -283,8 +289,8 @@ test.describe('Runtime tuning: speed rows', () => {
       await expect(level(page, row, 'auto')).toHaveAttribute('aria-checked', 'true')
     }
     // Nothing is loaded: the lines count the steps of the schema, and one line says how to learn more.
-    await expect(page.getByTestId('rt-speed-prompts-line')).toHaveText('Automatic: up to 26 steps, each on the hardware where it measured faster.')
-    await expect(page.getByTestId('rt-speed-replies-line')).toHaveText('Automatic: up to 29 steps, each on the hardware where it measured faster.')
+    await expect(page.getByTestId('rt-speed-prompts-line')).toHaveText('Automatic: up to 33 steps, each on the hardware where it measured faster.')
+    await expect(page.getByTestId('rt-speed-replies-line')).toHaveText('Automatic: up to 32 steps, each on the hardware where it measured faster.')
     await expect(page.getByTestId('rt-not-loaded')).toHaveText('Load the model to see what applies to this GPU.')
     // The row for models that run partly from disk waits for a model that does.
     await expect(page.getByTestId('rt-speed-larger_than_memory')).toHaveCount(0)
@@ -292,7 +298,7 @@ test.describe('Runtime tuning: speed rows', () => {
     for (const row of ['prompts', 'replies']) await expect(page.getByTestId(`rt-speed-${row}-set`)).not.toContainText(/patch|kernel|fusion/i)
     // The 42 switches are in one fold, closed, and the old group is gone.
     await expect(page.getByTestId('rt-group-localai_patches')).toHaveCount(0)
-    await expect(page.getByTestId('rt-switches-toggle')).toHaveText('Advanced: individual switches (64)')
+    await expect(page.getByTestId('rt-switches-toggle')).toHaveText('Advanced: individual switches (75)')
     await expect(field(page, 'options-localai_pdl_stage-field')).toBeHidden()
   })
 
@@ -302,7 +308,7 @@ test.describe('Runtime tuning: speed rows', () => {
     await level(page, 'prompts', 'off').click()
     await expect(level(page, 'prompts', 'off')).toHaveAttribute('aria-checked', 'true')
     await expect(page.getByTestId('rt-speed-prompts-line')).toHaveText('Off: every step of this row is off, as in plain llama.cpp.')
-    await expect(page.getByTestId('rt-applied')).toContainText('Faster prompts: Off: 26 settings changed')
+    await expect(page.getByTestId('rt-applied')).toContainText('Faster prompts: Off: 33 settings changed')
     await expect(level(page, 'replies', 'auto')).toHaveAttribute('aria-checked', 'true')
     await save(page).click()
     await expect.poll(() => state.patches.length).toBe(1)
@@ -314,18 +320,36 @@ test.describe('Runtime tuning: speed rows', () => {
     expect(lastPatch(state).options).toEqual(['keep_me:true'])
   })
 
-  test('Maximum writes only the steps that take part and shows the measured line', async ({ page }) => {
+  test('Maximum writes the option of its row, no switch, and shows the measured line', async ({ page }) => {
     const state = await open(page)
     await ready(page)
     await level(page, 'prompts', 'max').click()
+    await expect(page.getByTestId('rt-speed-prompts-line')).toContainText('Maximum turns its steps on only on the devices where they were measured')
     await expect(page.getByTestId('rt-speed-prompts-line')).toContainText('Output differs slightly: mean KL 0.006 to 0.014')
     await level(page, 'replies', 'max').click()
     await expect(page.getByTestId('rt-speed-replies-line')).toContainText('Output can differ in the last bits')
     await save(page).click()
     await expect.poll(() => state.patches.length).toBe(1)
-    expect([...lastPatch(state).options].sort()).toEqual([
-      'keep_me:true', 'localai_ext_moe_fp4:true', 'localai_ext_rows16:true', 'localai_gdn_heads:true', 'localai_gdn_ninfer:true', 'localai_int8_dense:true', 'localai_int8_dense_wide:true', 'localai_li_small_tile:true', 'localai_mmvq_geom:true', 'localai_moe_groups:true', 'localai_prompt_chunk:true',
-    ])
+    expect([...lastPatch(state).options].sort()).toEqual(['keep_me:true', 'localai_maximum_prompts:true', 'localai_maximum_replies:true'])
+    // The options of Maximum are never fields of their own.
+    await openSwitches(page)
+    await expect(field(page, 'options-localai_maximum_prompts-field')).toHaveCount(0)
+    await expect(field(page, 'options-localai_maximum_replies-field')).toHaveCount(0)
+  })
+
+  test('a file in the older form of Maximum reads as Maximum and keeps its values until another level is picked', async ({ page }) => {
+    const legacy = maxOptions('prompts').map(o => `  - ${o}:true\n`).join('')
+    const state = await open(page, MODEL, { configs: { [MODEL]: `${CONFIGS[MODEL]}${legacy}` } })
+    await ready(page)
+    await expect(level(page, 'prompts', 'max')).toHaveAttribute('aria-checked', 'true')
+    await expect(level(page, 'replies', 'auto')).toHaveAttribute('aria-checked', 'true')
+    await expect(save(page)).toBeDisabled()
+    // Another level writes the new form.
+    await level(page, 'prompts', 'auto').click()
+    await level(page, 'prompts', 'max').click()
+    await save(page).click()
+    await expect.poll(() => state.patches.length).toBe(1)
+    expect([...lastPatch(state).options].sort()).toEqual(['keep_me:true', 'localai_maximum_prompts:true'])
   })
 
   test('the plain upstream link sets every row to Off, and is off once they are', async ({ page }) => {
@@ -338,7 +362,7 @@ test.describe('Runtime tuning: speed rows', () => {
     await save(page).click()
     await expect.poll(() => state.patches.length).toBe(1)
     const written = lastPatch(state).options
-    expect(written).toHaveLength(1 + 26 + 29 + 3)
+    expect(written).toHaveLength(1 + 33 + 32 + 4)
     // The steps for one kind of hardware are not written.
     expect(written).not.toContain('localai_metal_fa_gqa:false')
   })
@@ -393,10 +417,10 @@ test.describe('Runtime tuning: speed rows', () => {
       localai_fast_sample: 'Every backend',
       localai_graph_arenas: 'Every backend',
       localai_split_gate: 'NVIDIA CUDA and AMD ROCm (not RDNA)',
-      localai_small_k_inclusive: 'NVIDIA CUDA and AMD ROCm (not RDNA)',
-      localai_mmvq_geom: 'NVIDIA CUDA',
-      localai_li_small_tile: 'NVIDIA CUDA and AMD ROCm',
-      localai_hc_norm: 'NVIDIA CUDA and AMD ROCm, RDNA3.5',
+      localai_small_k_inclusive: 'NVIDIA CUDA and AMD ROCm (not RDNA); Automatic: Jetson Thor only',
+      localai_mmvq_geom: 'NVIDIA CUDA; Automatic: Jetson Thor only',
+      localai_li_small_tile: 'NVIDIA CUDA and AMD ROCm; Automatic: NVIDIA with shared memory, 11.0 or newer',
+      localai_hc_norm: 'NVIDIA CUDA and AMD ROCm, RDNA3.5; Automatic: NVIDIA with shared memory, 11.0 or newer, and RDNA3.5',
       localai_rdna35_q6k_mmq: 'AMD ROCm, RDNA3.5',
       localai_rdna35_fa_wmma_nogqa: 'AMD ROCm, RDNA3.5',
       localai_metal_moe_fewrow: 'Apple Metal',
@@ -404,6 +428,7 @@ test.describe('Runtime tuning: speed rows', () => {
       localai_moe_stream: 'Any GPU, for mixture-of-experts models that run partly from disk',
       localai_moe_prefetch: 'Any GPU, for mixture-of-experts models that run partly from disk',
       localai_moe_cache_preload: 'Any GPU, for mixture-of-experts models with a MoE cache',
+      localai_prompt_sweep: 'Any GPU, for DeepSeek V4.1 models with a MoE cache',
       localai_mmq_fused_iq: 'NVIDIA CUDA, Turing and newer',
       localai_fa_q4_0_rows: 'NVIDIA CUDA',
       localai_ngram_auto: 'Every backend, for models with no draft model and no MTP',
@@ -417,25 +442,34 @@ test.describe('Runtime tuning: speed rows', () => {
       localai_int8_dense: 'NVIDIA CUDA',
       localai_glue: 'NVIDIA CUDA',
       localai_gdn_ninfer: 'NVIDIA CUDA',
-      localai_gdn_heads: 'NVIDIA GB10 and Thor',
-      localai_qkv_conv: 'NVIDIA GB10 and Thor',
-      localai_gdn_close_split: 'NVIDIA GB10 and Thor',
-      localai_prefill_fusion: 'NVIDIA CUDA',
-      localai_ext_hc_pre: 'NVIDIA CUDA',
+      localai_gdn_heads: 'NVIDIA CUDA; Automatic: NVIDIA with shared memory, 11.0 or newer',
+      localai_qkv_conv: 'NVIDIA CUDA; Automatic: NVIDIA with shared memory, 8.0 or newer',
+      localai_gdn_close_split: 'NVIDIA CUDA; Automatic: NVIDIA with shared memory, 11.0 or newer',
+      localai_prefill_fusion: 'NVIDIA CUDA; Automatic: NVIDIA with shared memory, 8.0 or newer',
+      localai_ext_hc_pre: 'NVIDIA CUDA; Automatic: NVIDIA with shared memory, 8.0 or newer',
       localai_ext_hc_gate_mma: 'NVIDIA CUDA',
-      localai_ext_hc_gate_tile: 'NVIDIA CUDA',
+      localai_ext_hc_gate_tile: 'NVIDIA CUDA; Automatic: NVIDIA with shared memory, 8.0 or newer',
       localai_ext_moe_fp4: 'NVIDIA CUDA',
       localai_ext_hc_post: 'NVIDIA CUDA',
-      localai_ext_ffn_post: 'NVIDIA CUDA',
+      localai_ext_ffn_post: 'NVIDIA CUDA; Automatic: NVIDIA with shared memory, 8.0 or newer',
       localai_int8_dense_wide: 'NVIDIA CUDA',
       localai_int8_dense_band: 'NVIDIA CUDA',
-      localai_ext_rows16: 'NVIDIA CUDA',
+      localai_ext_rows16: 'NVIDIA CUDA; Automatic: NVIDIA with shared memory, 11.0 or newer',
       localai_prompt_chunk: 'GPU',
+      localai_prompt_chunk_slots: 'GPU',
       localai_nvfp4_mmvq_geom: 'NVIDIA CUDA',
       localai_ext_moe_few: 'NVIDIA CUDA',
-      localai_ext_hc_few: 'NVIDIA CUDA',
+      localai_ext_hc_few: 'NVIDIA CUDA; Automatic: NVIDIA with shared memory, 8.0 or newer',
+      localai_ext_gdn: 'NVIDIA CUDA; Automatic: NVIDIA with shared memory, 11.0 or newer',
+      localai_ext_hc_link: 'NVIDIA CUDA; Automatic: NVIDIA with shared memory, 11.0 or newer',
       localai_q1_mmvq: 'NVIDIA CUDA',
       localai_ext_hc_few_pair: 'NVIDIA GB10',
+      localai_ext_qsa_pick: 'NVIDIA CUDA; Automatic: NVIDIA with shared memory, 11.0 or newer',
+      localai_ext_qsa_score: 'NVIDIA CUDA; Automatic: NVIDIA with shared memory, 11.0 or newer',
+      localai_ext_qsa_kv_max: 'NVIDIA CUDA; Automatic: NVIDIA with shared memory, 11.0 or newer',
+      localai_ext_q8_few: 'NVIDIA CUDA; Automatic: NVIDIA with shared memory, 11.0 or newer',
+      localai_ext_hc_few_tr: 'NVIDIA CUDA; Automatic: NVIDIA with shared memory, 11.0 or newer',
+      localai_ext_moe_down: 'NVIDIA CUDA; Automatic: NVIDIA with shared memory, 11.0 or newer',
       localai_result_batch: 'Every backend',
       localai_yield_park: 'GPU that shares memory with the CPU',
       localai_gpu_sample_temp: 'GPU that shares memory with the CPU',
@@ -444,7 +478,8 @@ test.describe('Runtime tuning: speed rows', () => {
       localai_mtp_wide: 'Every backend with native MTP',
       localai_mtp_one_stream: 'DGX Spark (GB10), a model with its MTP head inside the file',
       localai_mtp_vocab_paired: 'DGX Spark (GB10) and Jetson Thor, a model with its MTP head inside the file',
-      localai_softcap_relu_sqr: 'NVIDIA CUDA',
+      localai_mtp_len_tune: 'NVIDIA GPU with its own memory, a model with its MTP head inside the file',
+      localai_softcap_relu_sqr: 'NVIDIA CUDA; Automatic: NVIDIA with shared memory, 8.0 or newer',
       localai_mxfp4_gb10: 'NVIDIA GB10',
       localai_mmq_few_dense: 'NVIDIA Thor',
       localai_mmq_few_short: 'NVIDIA GB10 and Thor',
@@ -457,7 +492,7 @@ test.describe('Runtime tuning: speed rows', () => {
     for (const option of ['localai_mmq_group', 'localai_gdn_mma', 'localai_mmq_stream_k_order', 'localai_fa_ncols2', 'localai_moe_group_small', 'localai_split_gate', 'localai_mmvq_geom']) {
       await expect(field(page, `options-${option}-`), option).toHaveText('Default (Auto)')
     }
-    await expect(field(page, 'options-localai_split_gate-field')).toContainText('NVIDIA Ampere')
+    await expect(field(page, 'options-localai_split_gate-field')).toContainText('No effect any more')
     await expect(field(page, 'options-localai_moe_group_small-field')).toContainText('MXFP4')
     // The variable shows with the other technical names.
     await expect(field(page, 'options-localai_metal_moe_fewrow-env')).toBeHidden()
@@ -502,7 +537,9 @@ test.describe('Runtime tuning: what the loaded model detected', () => {
   const stepsOn = (page, row) => page.getByTestId(`rt-speed-${row}-line`)
 
   test('each detected GPU reports every patch switch exactly once', () => {
-    const options = SCHEMA.flags.filter(flag => flag.group === 'localai_patches').map(flag => flag.option).sort()
+    // The options of Maximum are no switches: the report lists the switches they turn on.
+    const maxKeys = SCHEMA.speed_rows.map(r => r.max_key).filter(Boolean)
+    const options = SCHEMA.flags.filter(flag => flag.group === 'localai_patches' && !maxKeys.includes(flag.key)).map(flag => flag.option).sort()
     for (const report of [GB10_DEFAULTS, DISCRETE_DEFAULTS, NVIDIA_DEFAULTS, THOR_DEFAULTS]) {
       expect(report.switches.map(s => s.option).sort(), report.devices[0].name).toEqual(options)
     }
@@ -522,12 +559,34 @@ test.describe('Runtime tuning: what the loaded model detected', () => {
     await expect(page.getByTestId('rt-speed-larger_than_memory')).toHaveCount(0)
   })
 
+  test('on Maximum the line says how many of its steps apply on the loaded device', async ({ page }) => {
+    const config = `${CONFIGS[MODEL]}  - localai_maximum_prompts:true\n  - localai_maximum_replies:true\n`
+    await open(page, MODEL, { configs: { [MODEL]: config }, loaded: loadedModel(withMaximum(GB10_DEFAULTS, ['prompts', 'replies'])) })
+    await ready(page)
+    await expect(level(page, 'prompts', 'max')).toHaveAttribute('aria-checked', 'true')
+    const all = (row) => maxOptions(row).length
+    await expect(stepsOn(page, 'prompts')).toContainText(`Maximum: ${all('prompts')} of ${all('prompts')} steps apply on this device.`)
+    await expect(stepsOn(page, 'prompts')).toContainText('Output differs slightly')
+    await expect(stepsOn(page, 'replies')).toContainText(`Maximum: ${all('replies')} of ${all('replies')} steps apply on this device.`)
+    // A switch the Maximum level turned on says so in the fold.
+    await openSwitches(page)
+    await expect(label(page, 'int8_dense')).toHaveText('Maximum: on for this hardware')
+  })
+
+  test('on Maximum a device of no measured class gets none of its steps', async ({ page }) => {
+    const config = `${CONFIGS[MODEL]}  - localai_maximum_prompts:true\n`
+    await open(page, MODEL, { configs: { [MODEL]: config }, loaded: loadedModel(DISCRETE_DEFAULTS) })
+    await ready(page)
+    await expect(level(page, 'prompts', 'max')).toHaveAttribute('aria-checked', 'true')
+    await expect(stepsOn(page, 'prompts')).toHaveText(`Maximum: 0 of ${maxOptions('prompts').length} steps apply on this device.`)
+  })
+
   test('a model that streams from disk gets the larger than memory row', async ({ page }) => {
     await open(page, MODEL, { loaded: loadedModel(GB10_DEFAULTS, { memory_fit: MEMORY_FIT }) })
     await ready(page)
     await expect(page.getByTestId('rt-speed-larger_than_memory-set')).toContainText('Larger than memory')
     await expect(level(page, 'larger_than_memory', 'max')).toHaveCount(0)
-    await expect(stepsOn(page, 'larger_than_memory')).toHaveText('Automatic: 3 steps on for this hardware.')
+    await expect(stepsOn(page, 'larger_than_memory')).toHaveText('Automatic: 4 steps on for this hardware.')
   })
 
   test('a card keeps the prompts row for the longer prompt chunk, the one step that is not tied to a vendor', async ({ page }) => {
@@ -643,7 +702,7 @@ test.describe('Runtime tuning: what the loaded model detected', () => {
     await ready(page)
     await openSwitches(page)
     await expect(label(page, 'pdl_stage')).toHaveText('Default (On)')
-    await expect(page.getByTestId('rt-speed-prompts-line')).toContainText('up to 26 steps')
+    await expect(page.getByTestId('rt-speed-prompts-line')).toContainText('up to 33 steps')
     await expect(page.getByTestId('rt-detected')).toHaveCount(0)
   })
 })

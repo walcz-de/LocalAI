@@ -237,5 +237,13 @@ static inline ggml_tensor * localai_ext_moe_fp4_new(ggml_context * ctx, ggml_ten
 
 #include "localai-ext-ffn-post.h" // localai.moe.sum and localai.ffn.post
 #include "localai-ext-moe-few.h"  // localai.moe.few
+#include "localai-ext-moe-down.h" // localai.moe.down
 #include "localai-ext-hc-few.h"   // localai.hc.few
 #include "localai-ext-hc-few-pair.h" // the pair of localai.hc.few
+#include "localai-ext-gdn.h"      // localai.gdn
+#include "localai-ext-hc-link.h"  // the linked form of localai.hc.post and localai.ffn.post
+#include "localai-ext-qsa.h"     // localai.qsa.pick, localai.qsa.mask
+#include "localai-ext-qsa-score.h" // localai.qsa.score
+#include "localai-ext-qsa-kv-max.h" // the end of the mask of localai.qsa.mask
+#include "localai-ext-q8-few.h"   // one q8_1 image of an input for the matmuls of a short step
+#include "localai-ext-hc-few-tr.h"  // the gate kernel of localai.hc.few, its warp sums reduced together

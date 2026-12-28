@@ -103,6 +103,7 @@ var _ = Describe("Chats with authentication", Ordered, func() {
 		for _, r := range []struct{ method, path string }{
 			{http.MethodGet, ""}, {http.MethodDelete, ""}, {http.MethodGet, "/messages"}, {http.MethodPost, "/stop"},
 			{http.MethodPost, "/send-now"}, {http.MethodGet, "/events"}, {http.MethodDelete, "/pending/p1"},
+			{http.MethodPost, "/pending/p1/hold"}, {http.MethodDelete, "/pending/p1/hold?hold=h1"},
 			{http.MethodGet, "/tools"}, {http.MethodGet, "/addons"},
 		} {
 			code, raw := bob.do(r.method, "/api/chats/"+mine.ID+r.path, nil)
@@ -207,8 +208,11 @@ var _ = Describe("Chats with authentication", Ordered, func() {
 		llm.Reset()
 		in.Start("--auth-enabled")
 
+		// The database can be shared with another process, so the server does
+		// not take every claim as dead when it starts. A turn is ended when it
+		// has had no heartbeat for a minute, and the check runs every 30 s.
+		Eventually(func() bool { return bob.info(ch.ID).Running }, 2*time.Minute, time.Second).Should(BeFalse())
 		i := bob.info(ch.ID)
-		Expect(i.Running).To(BeFalse())
 		Expect(i.LastTurn).To(Equal("interrupted"))
 		Expect(i.Pending).To(HaveLen(1), "the message sent during the turn is waiting again")
 		llm.Handle(func(fakeReq) fakeStep { return fakeStep{Text: "back"} })

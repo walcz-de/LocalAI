@@ -48,6 +48,7 @@ func envReads(src string) []string {
 // notSwitches are LLAMA_LOCALAI variables that have no model option or
 // editor control. Each entry explains why the variable is omitted.
 var notSwitches = map[string]string{
+	"LLAMA_LOCALAI_EXT_HC_LINK_INJECT":       "backend-only numerics test of localai_ext_hc_link: the linked step also computes the inject rows in F32 before the 8-bit rounding, so the output changes; off unless 1; its KLD against the exact build (0.013 at 4K, 0.015 at 16K) is too high for a gain under 1%, so it has no model option",
 	"LLAMA_LOCALAI_GLUE_TRACE":               "prints a count of the glue fusions that ran, for debugging and tests",
 	"LLAMA_LOCALAI_GREEDY_ROWS_MIN":          "raises the lowest row count of the greedy token IDs on the device (0220, 1 to 8; 9 turns them off), for A/B tests; the switch of 0021 and 0108 turns the path off",
 	"LLAMA_LOCALAI_SYNC_ONCE":                "backend-only A/B switch of 0231 (0 waits on the device in every getter of the outputs, as upstream, not once per decode); there is no model option",
@@ -69,6 +70,7 @@ var notSwitches = map[string]string{
 	"LLAMA_LOCALAI_MOE_STREAM_UBATCH_FIRST":  "whether fit_stream lets the prompt ubatch take up to 1 GiB of the device tier before it lowers the ubatch (auto: on Apple silicon), for A/B tests",
 	"LLAMA_LOCALAI_MOE_PREFETCH_MIB":         "the memory of the read-ahead slots of MoE streaming, which fit_stream takes from the device tier, for tuning",
 	"LLAMA_LOCALAI_MOE_PREFETCH_THREADS":     "the number of read-ahead threads of MoE streaming, for tuning",
+	"LLAMA_LOCALAI_MOE_PREFETCH_RECENT":      "picks the experts to read ahead as 0084 did (0345: 0), for A/B tests; the switch of 0084 turns the read-ahead off",
 	"LLAMA_LOCALAI_DISK_ASYNC_READ":          "backend-only switch of 0100 (0 reads the disk prompt cache on the server loop again); there is no model option",
 	"LLAMA_LOCALAI_HC_POST":                  "backend-only A/B switch of 0116 (the gated residual update with the norm of the next mix); unset follows localai_hc_norm (0097)",
 	"LLAMA_LOCALAI_HC_GATE":                  "backend-only A/B switch of 0117 (the gate of a mix computed inside the DSV4_HC_PRE); unset follows localai_hc_norm (0097)",
@@ -130,6 +132,7 @@ var _ = Describe("the switches of the LocalAI llama.cpp patches", func() {
 			"localai_moe_stream":           "LLAMA_LOCALAI_MOE_STREAM",
 			"localai_moe_prefetch":         "LLAMA_LOCALAI_MOE_PREFETCH",
 			"localai_moe_cache_preload":    "LLAMA_LOCALAI_MOE_CACHE_PRELOAD",
+			"localai_prompt_sweep":         "LLAMA_LOCALAI_PROMPT_SWEEP",
 			"localai_mmq_fused_iq":         "LLAMA_LOCALAI_MMQ_FUSED_IQ",
 			"localai_fa_q4_0_rows":         "LLAMA_LOCALAI_FA_Q4_0_ROWS",
 			"localai_ngram_auto":           "LLAMA_LOCALAI_NGRAM_AUTO",
@@ -159,8 +162,16 @@ var _ = Describe("the switches of the LocalAI llama.cpp patches", func() {
 			"localai_nvfp4_mmvq_geom":      "LLAMA_LOCALAI_NVFP4_MMVQ_GEOM",
 			"localai_ext_moe_few":          "LLAMA_LOCALAI_EXT_MOE_FEW",
 			"localai_ext_hc_few":           "LLAMA_LOCALAI_EXT_HC_FEW",
+			"localai_ext_gdn":              "LLAMA_LOCALAI_EXT_GDN",
+			"localai_ext_hc_link":          "LLAMA_LOCALAI_EXT_HC_LINK",
 			"localai_q1_mmvq":              "LLAMA_LOCALAI_Q1_MMVQ",
 			"localai_ext_hc_few_pair":      "LLAMA_LOCALAI_EXT_HC_FEW_PAIR",
+			"localai_ext_qsa_pick":         "LLAMA_LOCALAI_EXT_QSA_PICK",
+			"localai_ext_qsa_score":        "LLAMA_LOCALAI_EXT_QSA_SCORE",
+			"localai_ext_qsa_kv_max":       "LLAMA_LOCALAI_EXT_QSA_KV_MAX",
+			"localai_ext_q8_few":           "LLAMA_LOCALAI_EXT_Q8_FEW",
+			"localai_ext_hc_few_tr":        "LLAMA_LOCALAI_EXT_HC_FEW_TR",
+			"localai_ext_moe_down":         "LLAMA_LOCALAI_EXT_MOE_DOWN",
 			"localai_mxfp4_gb10":           "LLAMA_LOCALAI_MXFP4_GB10",
 			"localai_result_batch":         "LLAMA_LOCALAI_RESULT_BATCH",
 			"localai_yield_park":           "LLAMA_LOCALAI_YIELD_PARK",
@@ -169,10 +180,12 @@ var _ = Describe("the switches of the LocalAI llama.cpp patches", func() {
 			"localai_mtp_wide":             "LLAMA_LOCALAI_MTP_WIDE",
 			"localai_mtp_one_stream":       "LLAMA_LOCALAI_SPEC_MULTI_STREAMS",
 			"localai_mtp_vocab_paired":     "LLAMA_LOCALAI_SPEC_VOCAB_PAIRED",
+			"localai_mtp_len_tune":         "LLAMA_LOCALAI_SPEC_LEN_TUNE",
 			"localai_softcap_relu_sqr":     "LLAMA_LOCALAI_SOFTCAP_RELU_SQR",
 			"localai_mmq_few_dense":        "LLAMA_LOCALAI_MMQ_FEW_DENSE",
 			"localai_mmq_few_short":        "LLAMA_LOCALAI_MMQ_FEW_SHORT",
 			"localai_prompt_chunk":         "LLAMA_LOCALAI_PROMPT_CHUNK",
+			"localai_prompt_chunk_slots":   "LLAMA_LOCALAI_PROMPT_CHUNK_SLOTS",
 			"localai_gpu_sample_temp":      "LLAMA_LOCALAI_GPU_SAMPLE_TEMP",
 		}))
 	})
@@ -219,9 +232,9 @@ var _ = Describe("the switches of the LocalAI llama.cpp patches", func() {
 				read[env] = name
 			}
 		}
-		// The drafting policy files read many test variables; only the two that are switches count here.
+		// The drafting policy files read many test variables; only the ones that are switches count here.
 		for name, envs := range map[string][]string{
-			"draft_policy.h":       {"LLAMA_LOCALAI_SPEC_MULTI_STREAMS"},
+			"draft_policy.h":       {"LLAMA_LOCALAI_SPEC_MULTI_STREAMS", "LLAMA_LOCALAI_SPEC_LEN_TUNE"},
 			"draft_vocab_policy.h": {"LLAMA_LOCALAI_SPEC_VOCAB_PAIRED"},
 		} {
 			src := readBackendFile(name)
@@ -279,7 +292,7 @@ var _ = Describe("the switches of the LocalAI llama.cpp patches", func() {
 				auto = append(auto, s.Option)
 			}
 		}
-		Expect(auto).To(Equal([]string{"localai_mmq_stream_k_order", "localai_fa_ncols2", "localai_moe_group_small", "localai_split_gate", "localai_small_k_inclusive", "localai_mmvq_geom", "localai_li_small_tile", "localai_hc_norm", "localai_moe_prefetch", "localai_mmq_group", "localai_gdn_mma", "localai_expert_pf", "localai_moe_groups", "localai_int8_dense", "localai_glue", "localai_gdn_ninfer", "localai_gdn_heads", "localai_qkv_conv", "localai_gdn_close_split", "localai_prefill_fusion", "localai_ext_hc_pre", "localai_ext_hc_gate_mma", "localai_ext_hc_gate_tile", "localai_ext_hc_post", "localai_ext_ffn_post", "localai_int8_dense_wide", "localai_int8_dense_band", "localai_ext_rows16", "localai_nvfp4_mmvq_geom", "localai_ext_moe_few", "localai_ext_hc_few", "localai_q1_mmvq", "localai_ext_hc_few_pair", "localai_softcap_relu_sqr", "localai_mmq_few_short", "localai_yield_park", "localai_mtp_wide", "localai_mtp_one_stream", "localai_mtp_vocab_paired", "localai_prompt_chunk", "localai_gpu_sample_temp"}))
+		Expect(auto).To(Equal([]string{"localai_mmq_stream_k_order", "localai_fa_ncols2", "localai_moe_group_small", "localai_split_gate", "localai_small_k_inclusive", "localai_mmvq_geom", "localai_li_small_tile", "localai_hc_norm", "localai_moe_prefetch", "localai_mmq_group", "localai_gdn_mma", "localai_expert_pf", "localai_moe_groups", "localai_int8_dense", "localai_glue", "localai_gdn_ninfer", "localai_gdn_heads", "localai_qkv_conv", "localai_gdn_close_split", "localai_prefill_fusion", "localai_ext_hc_pre", "localai_ext_hc_gate_mma", "localai_ext_hc_gate_tile", "localai_ext_hc_post", "localai_ext_ffn_post", "localai_int8_dense_wide", "localai_int8_dense_band", "localai_ext_rows16", "localai_nvfp4_mmvq_geom", "localai_ext_moe_few", "localai_ext_hc_few", "localai_ext_gdn", "localai_ext_hc_link", "localai_q1_mmvq", "localai_ext_hc_few_pair", "localai_ext_qsa_pick", "localai_ext_qsa_score", "localai_ext_qsa_kv_max", "localai_ext_q8_few", "localai_ext_hc_few_tr", "localai_ext_moe_down", "localai_softcap_relu_sqr", "localai_mmq_few_short", "localai_yield_park", "localai_mtp_wide", "localai_mtp_one_stream", "localai_mtp_vocab_paired", "localai_mtp_len_tune", "localai_prompt_chunk", "localai_prompt_chunk_slots", "localai_gpu_sample_temp"}))
 		// The prompt chunk is Auto only with the NVFP4 expert node and one slot, and its text says so.
 		for _, s := range lc.PatchSwitches {
 			if s.Option == "localai_prompt_chunk" {
@@ -410,15 +423,15 @@ var _ = Describe("the switches of the LocalAI llama.cpp patches", func() {
 			want := map[string][]string{
 				"prompts": {
 					"localai_mmq_stream_k_order", "localai_fa_ncols2", "localai_mmq_fused_iq", "localai_mmq_group", "localai_gdn_mma",
-					"localai_gdn_ninfer", "localai_gdn_heads", "localai_qkv_conv", "localai_gdn_close_split", "localai_ssm_conv_prefill", "localai_hc_norm", "localai_direct_pack", "localai_glue", "localai_int8_dense", "localai_int8_dense_wide", "localai_int8_dense_band", "localai_ext_rows16", "localai_prefill_fusion", "localai_ext_hc_pre", "localai_ext_hc_gate_mma", "localai_ext_hc_gate_tile", "localai_ext_moe_fp4", "localai_ext_hc_post", "localai_ext_ffn_post", "localai_softcap_relu_sqr", "localai_prompt_chunk",
+					"localai_gdn_ninfer", "localai_gdn_heads", "localai_qkv_conv", "localai_gdn_close_split", "localai_ssm_conv_prefill", "localai_ext_gdn", "localai_ext_hc_link", "localai_hc_norm", "localai_direct_pack", "localai_glue", "localai_int8_dense", "localai_int8_dense_wide", "localai_int8_dense_band", "localai_ext_rows16", "localai_prefill_fusion", "localai_ext_hc_pre", "localai_ext_hc_gate_mma", "localai_ext_hc_gate_tile", "localai_ext_moe_fp4", "localai_ext_hc_post", "localai_ext_ffn_post", "localai_ext_qsa_pick", "localai_ext_qsa_score", "localai_ext_qsa_kv_max", "localai_ext_moe_down", "localai_softcap_relu_sqr", "localai_prompt_chunk", "localai_prompt_chunk_slots",
 				},
 				"replies": {
 					"localai_pdl_stage", "localai_mmq_few_start", "localai_moe_group_small", "localai_fast_sample", "localai_graph_arenas",
 					"localai_split_gate", "localai_small_k_inclusive", "localai_mmvq_geom", "localai_li_small_tile", "localai_fa_q4_0_rows",
-					"localai_ngram_auto", "localai_mtp_lookup", "localai_expert_pf", "localai_moe_groups", "localai_nvfp4_mmvq_geom", "localai_ext_moe_few", "localai_ext_hc_few", "localai_q1_mmvq", "localai_ext_hc_few_pair",
-					"localai_result_batch", "localai_yield_park", "localai_kpool_reuse", "localai_kv_pad", "localai_mtp_wide", "localai_mmq_few_dense", "localai_mmq_few_short", "localai_mtp_one_stream", "localai_mtp_vocab_paired", "localai_gpu_sample_temp",
+					"localai_ngram_auto", "localai_mtp_lookup", "localai_expert_pf", "localai_moe_groups", "localai_nvfp4_mmvq_geom", "localai_ext_moe_few", "localai_ext_hc_few", "localai_q1_mmvq", "localai_ext_hc_few_pair", "localai_ext_q8_few", "localai_ext_hc_few_tr",
+					"localai_result_batch", "localai_yield_park", "localai_kpool_reuse", "localai_kv_pad", "localai_mtp_wide", "localai_mmq_few_dense", "localai_mmq_few_short", "localai_mtp_one_stream", "localai_mtp_vocab_paired", "localai_mtp_len_tune", "localai_gpu_sample_temp",
 				},
-				"larger_than_memory": {"localai_moe_stream", "localai_moe_prefetch", "localai_moe_cache_preload"},
+				"larger_than_memory": {"localai_moe_stream", "localai_moe_prefetch", "localai_moe_cache_preload", "localai_prompt_sweep"},
 			}
 			for id, options := range want {
 				got := []string{}
@@ -451,9 +464,10 @@ var _ = Describe("the switches of the LocalAI llama.cpp patches", func() {
 		It("keeps the switches the notes show as exact marked exact", func() {
 			for _, option := range []string{
 				"localai_pdl_stage", "localai_fast_sample", "localai_graph_arenas", "localai_split_gate", "localai_small_k_inclusive",
-				"localai_hc_norm", "localai_glue", "localai_expert_pf", "localai_moe_stream", "localai_moe_prefetch", "localai_moe_cache_preload",
-				"localai_ngram_auto", "localai_mtp_lookup", "localai_mmq_group", "localai_ssm_conv_prefill", "localai_direct_pack", "localai_ext_hc_pre", "localai_ext_hc_gate_mma", "localai_ext_hc_gate_tile", "localai_ext_hc_post", "localai_ext_ffn_post", "localai_nvfp4_mmvq_geom", "localai_ext_moe_few", "localai_ext_hc_few", "localai_ext_hc_few_pair",
-				"localai_result_batch", "localai_yield_park", "localai_kpool_reuse", "localai_kv_pad", "localai_mtp_wide", "localai_mtp_one_stream", "localai_mtp_vocab_paired", "localai_softcap_relu_sqr", "localai_mmq_few_dense", "localai_qkv_conv", "localai_gdn_close_split", "localai_int8_dense_band",
+				"localai_hc_norm", "localai_glue", "localai_expert_pf", "localai_moe_stream", "localai_moe_prefetch", "localai_moe_cache_preload", "localai_prompt_sweep",
+				"localai_ngram_auto", "localai_mtp_lookup", "localai_mmq_group", "localai_ssm_conv_prefill", "localai_direct_pack", "localai_ext_hc_pre", "localai_ext_hc_gate_mma", "localai_ext_hc_gate_tile", "localai_ext_hc_post", "localai_ext_ffn_post", "localai_nvfp4_mmvq_geom", "localai_ext_moe_few", "localai_ext_hc_few", "localai_ext_gdn", "localai_ext_hc_link", "localai_ext_hc_few_pair", "localai_ext_qsa_pick", "localai_ext_qsa_score", "localai_ext_qsa_kv_max", "localai_ext_q8_few", "localai_ext_hc_few_tr",
+				"localai_ext_moe_down",
+				"localai_result_batch", "localai_yield_park", "localai_kpool_reuse", "localai_kv_pad", "localai_mtp_wide", "localai_mtp_one_stream", "localai_mtp_vocab_paired", "localai_mtp_len_tune", "localai_softcap_relu_sqr", "localai_mmq_few_dense", "localai_qkv_conv", "localai_gdn_close_split", "localai_int8_dense_band",
 			} {
 				Expect(sw[option].ChangesOutput).To(BeFalse(), option)
 			}
@@ -524,6 +538,8 @@ var _ = Describe("the switches of the LocalAI llama.cpp patches", func() {
 			Expect(back.Rows[0]).To(HaveKeyWithValue("id", "prompts"))
 			Expect(back.Rows[0]["levels"]).To(Equal([]any{"off", "auto", "max"}))
 			Expect(back.Rows[0]["quality"]).To(ContainSubstring("Output differs slightly"))
+			Expect(back.Rows[0]).To(HaveKeyWithValue("max_key", "localai_maximum_prompts"))
+			Expect(back.Rows[2]).ToNot(HaveKey("max_key"))
 		})
 
 		It("is no profile of the patches any more", func() {
@@ -531,6 +547,83 @@ var _ = Describe("the switches of the LocalAI llama.cpp patches", func() {
 				Expect(p.ID).ToNot(HavePrefix("patches"))
 				Expect(p.Settings).ToNot(HaveKey("localai_pdl_stage"), p.ID)
 			}
+		})
+
+		It("names the option of each Maximum level, which is a LocalAI-only bool and no switch", func() {
+			Expect(rows["prompts"].MaxKey).To(Equal("localai_maximum_prompts"))
+			Expect(rows["replies"].MaxKey).To(Equal("localai_maximum_replies"))
+			Expect(rows["larger_than_memory"].MaxKey).To(BeEmpty())
+			byKey := map[string]es.Flag{}
+			for _, f := range engine.Schema().Flags {
+				byKey[f.Key] = f
+			}
+			for _, id := range []string{"prompts", "replies"} {
+				f, ok := byKey[rows[id].MaxKey]
+				Expect(ok).To(BeTrue(), id)
+				Expect(f.Target).To(Equal(es.TargetOption))
+				Expect(f.Path).To(Equal("options"))
+				Expect(f.Option).To(Equal(rows[id].MaxKey))
+				Expect(f.Type).To(Equal(es.TypeBool))
+				Expect(f.LocalAIOnly).To(BeTrue())
+				Expect(f.CLI).To(BeEmpty())
+				Expect(f.Env).To(BeEmpty(), "the backend reads the option itself; it sets the variables of the switches")
+				Expect(f.Doc).To(ContainSubstring("only on devices where they were measured"))
+				Expect(rowOf).ToNot(HaveKey(f.Key))
+				for _, s := range lc.PatchSwitches {
+					Expect(s.Option).ToNot(Equal(f.Key))
+				}
+			}
+		})
+
+		It("says in the Maximum line where Maximum applies", func() {
+			for _, id := range []string{"prompts", "replies"} {
+				Expect(rows[id].Quality).To(HavePrefix("Maximum turns its steps on only on the devices where they were measured: Jetson Thor and GB10 today."), id)
+			}
+		})
+
+		It("reads the Maximum options in the backend, with a device rule for every Maximum switch of the row", func() {
+			src := readBackendFile("grpc-server.cpp")
+			Expect(src).To(ContainSubstring(`name == "localai_maximum_prompts"`))
+			Expect(src).To(ContainSubstring(`name == "localai_maximum_replies"`))
+			rules := map[string][]string{}
+			for _, m := range regexp.MustCompile(`\{ "(localai_[a-z0-9_]+)",\s+speed_row::([a-z]+),`).FindAllStringSubmatch(readBackendFile("device_rules.h"), -1) {
+				rules[m[2]] = append(rules[m[2]], m[1])
+			}
+			for _, id := range []string{"prompts", "replies"} {
+				var want []string
+				for _, s := range rows[id].Switches {
+					if s.Maximum {
+						want = append(want, s.Key)
+					}
+				}
+				Expect(rules[id]).To(ConsistOf(want), "max_rules() in device_rules.h and the Maximum switches of the %s row differ", id)
+			}
+		})
+
+		It("refuses a max key that is missing, unknown, not a bool, a switch or on a row with no maximum", func() {
+			e := lc.Engine()
+			e.SpeedRows[0].MaxKey = ""
+			Expect(e.Validate()).To(MatchError(ContainSubstring("speed row prompts has a maximum level exactly when it has a max key")))
+
+			e = lc.Engine()
+			e.SpeedRows[0].MaxKey = "no_such_key"
+			Expect(e.Validate()).To(MatchError(ContainSubstring("unknown max key no_such_key")))
+
+			e = lc.Engine()
+			e.SpeedRows[0].MaxKey = "context_size"
+			Expect(e.Validate()).To(MatchError(ContainSubstring("the max key context_size is not a bool")))
+
+			e = lc.Engine()
+			e.SpeedRows[0].MaxKey = "localai_pdl_stage"
+			Expect(e.Validate()).To(MatchError(ContainSubstring("the max key localai_pdl_stage of the speed row prompts is a switch of the speed row replies")))
+
+			e = lc.Engine()
+			e.SpeedRows[1].MaxKey = "localai_maximum_prompts"
+			Expect(e.Validate()).To(MatchError(ContainSubstring("localai_maximum_prompts is the max key of the speed rows prompts and replies")))
+
+			e = lc.Engine()
+			e.SpeedRows[2].MaxKey = "localai_maximum_replies"
+			Expect(e.Validate()).To(MatchError(ContainSubstring("speed row larger_than_memory has a maximum level exactly when it has a max key")))
 		})
 
 		It("refuses a row that names an unknown key, repeats a switch or misses its quality line", func() {

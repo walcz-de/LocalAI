@@ -5,6 +5,7 @@ export const API_CONFIG = {
     operationsHistory: '/api/operations/history',
     cancelOperation: (jobID) => `/api/operations/${jobID}/cancel`,
     pauseOperation: (jobID) => `/api/operations/${jobID}/pause`,
+    resumeOperation: (jobID) => `/api/operations/${jobID}/resume`,
     dismissOperation: (jobID) => `/api/operations/${jobID}/dismiss`,
     retryOperation: (jobID) => `/api/operations/${jobID}/retry`,
 
@@ -124,6 +125,7 @@ export const API_CONFIG = {
     chat: (id) => `/api/chats/${encodeURIComponent(id)}`,
     chatMessages: (id) => `/api/chats/${encodeURIComponent(id)}/messages`,
     chatPending: (id, pid) => `/api/chats/${encodeURIComponent(id)}/pending/${encodeURIComponent(pid)}`,
+    chatPendingHold: (id, pid) => `/api/chats/${encodeURIComponent(id)}/pending/${encodeURIComponent(pid)}/hold`,
     chatSendNow: (id) => `/api/chats/${encodeURIComponent(id)}/send-now`,
     chatStopWaiting: (id) => `/api/chats/${encodeURIComponent(id)}/stop-waiting`,
     chatStop: (id) => `/api/chats/${encodeURIComponent(id)}/stop`,

@@ -10,6 +10,7 @@ import { createFolderSharesApi } from './folderSharesApi'
 import { createPageSharesApi } from './pageSharesApi'
 import { reportUnauthorized } from './sessionEvents'
 import { INCOGNITO_HEADER, forgetIncognitoChat, incognitoChatLevel, incognitoHeaders } from './incognito'
+import { languageHeaders } from './requestLanguage'
 
 const enc = encodeURIComponent
 // The mark of words a person typed (TypedHeader of the chat routes).
@@ -63,7 +64,7 @@ async function fetchJSON(endpoint, options = {}) {
     ...options,
   }
   // While an incognito chat is open, every request carries its level.
-  init.headers = incognitoHeaders(init.headers)
+  init.headers = languageHeaders(incognitoHeaders(init.headers))
   const response = await fetch(apiUrl(endpoint), init)
   return handleResponse(response)
 }
@@ -338,12 +339,17 @@ export const chatsApi = {
     form.append('text', text)
     Object.entries(cmd).forEach(([k, v]) => form.append(k, v))
     files.forEach(f => form.append('files', f, f.name))
-    const res = await fetch(apiUrl(API_CONFIG.endpoints.chatMessages(id)), { method: 'POST', body: form, headers: incognitoHeaders(mark) })
+    const res = await fetch(apiUrl(API_CONFIG.endpoints.chatMessages(id)), { method: 'POST', body: form, headers: languageHeaders(incognitoHeaders(mark)) })
     return handleResponse(res)
   },
   // A waiting message is edited in a text field, so the words are typed.
-  editPending: (id, pid, text) => fetchJSON(API_CONFIG.endpoints.chatPending(id, pid), { method: 'PATCH', body: JSON.stringify({ text }), headers: { 'Content-Type': 'application/json', ...TYPED } }),
+  // hold: the hold of the editor (holdPending), which the change ends.
+  editPending: (id, pid, text, hold) => fetchJSON(API_CONFIG.endpoints.chatPending(id, pid), { method: 'PATCH', body: JSON.stringify({ text, hold: hold || undefined }), headers: { 'Content-Type': 'application/json', ...TYPED } }),
   cancelPending: (id, pid) => fetchJSON(API_CONFIG.endpoints.chatPending(id, pid), { method: 'DELETE' }),
+  // Keeps a waiting message from the model while it is edited. Answers
+  // { hold, expires_in, message }; the same hold again renews it.
+  holdPending: (id, pid, hold) => postJSON(API_CONFIG.endpoints.chatPendingHold(id, pid), { hold: hold || undefined }, { headers: { 'Content-Type': 'application/json', ...TYPED } }),
+  releasePending: (id, pid, hold, { keepalive = false } = {}) => fetchJSON(API_CONFIG.endpoints.chatPendingHold(id, pid) + q({ hold }), { method: 'DELETE', keepalive }),
   sendNow: (id) => postJSON(API_CONFIG.endpoints.chatSendNow(id), {}),
   // Takes a chat out of the line of its agent, which has no free place.
   stopWaiting: (id) => postJSON(API_CONFIG.endpoints.chatStopWaiting(id), {}),
@@ -1001,6 +1007,7 @@ export const operationsApi = {
   list: () => fetchJSON(API_CONFIG.endpoints.operations),
   cancel: (jobID) => postJSON(API_CONFIG.endpoints.cancelOperation(jobID), {}),
   pause: (jobID) => postJSON(API_CONFIG.endpoints.pauseOperation(jobID), {}),
+  resume: (jobID) => postJSON(API_CONFIG.endpoints.resumeOperation(jobID), {}),
   dismiss: (jobID) => postJSON(API_CONFIG.endpoints.dismissOperation(jobID), {}),
   // Replays the request stored with a failed model install; 404 when none is.
   retry: (jobID) => postJSON(API_CONFIG.endpoints.retryOperation(jobID), {}),

@@ -51,6 +51,7 @@ inline constexpr patch_switch patch_switches[] = {
     { "localai_moe_stream",           "LLAMA_LOCALAI_MOE_STREAM"           }, // patches/0082 and 0083
     { "localai_moe_prefetch",         "LLAMA_LOCALAI_MOE_PREFETCH"         }, // patches/0084
     { "localai_moe_cache_preload",    "LLAMA_LOCALAI_MOE_CACHE_PRELOAD"    }, // patches/0091
+    { "localai_prompt_sweep",         "LLAMA_LOCALAI_PROMPT_SWEEP"         }, // patches/0344
     { "localai_mmq_fused_iq",         "LLAMA_LOCALAI_MMQ_FUSED_IQ"         }, // patches/0092
     { "localai_fa_q4_0_rows",        "LLAMA_LOCALAI_FA_Q4_0_ROWS"        }, // patches/0094
     { "localai_ngram_auto",           "LLAMA_LOCALAI_NGRAM_AUTO"           }, // patches/0093
@@ -78,6 +79,14 @@ inline constexpr patch_switch patch_switches[] = {
     { "localai_ext_moe_few",          "LLAMA_LOCALAI_EXT_MOE_FEW"          }, // ggml-ext, op localai.moe.few
     { "localai_ext_hc_few",           "LLAMA_LOCALAI_EXT_HC_FEW"           }, // ggml-ext, op localai.hc.few
     { "localai_ext_hc_few_pair",      "LLAMA_LOCALAI_EXT_HC_FEW_PAIR"      }, // ggml-ext, the pair of localai.hc.few (0341)
+    { "localai_ext_q8_few",           "LLAMA_LOCALAI_EXT_Q8_FEW"            }, // ggml-ext
+    { "localai_ext_hc_few_tr",        "LLAMA_LOCALAI_EXT_HC_FEW_TR"         }, // ggml-ext
+    { "localai_ext_moe_down",         "LLAMA_LOCALAI_EXT_MOE_DOWN"          }, // ggml-ext, op localai.moe.down
+    { "localai_ext_gdn",              "LLAMA_LOCALAI_EXT_GDN"              }, // ggml-ext, op localai.gdn
+    { "localai_ext_hc_link",          "LLAMA_LOCALAI_EXT_HC_LINK"          }, // ggml-ext, linked localai.hc.post / localai.ffn.post
+    { "localai_ext_qsa_pick",         "LLAMA_LOCALAI_EXT_QSA_PICK"         }, // ggml-ext, ops localai.qsa.pick and localai.qsa.mask
+    { "localai_ext_qsa_score",        "LLAMA_LOCALAI_EXT_QSA_SCORE"        }, // ggml-ext, op localai.qsa.score
+    { "localai_ext_qsa_kv_max",       "LLAMA_LOCALAI_EXT_QSA_KV_MAX"       }, // ggml-ext, kv_max of localai.qsa.mask to flash attention
     { "localai_int8_dense_wide",      "LLAMA_LOCALAI_INT8_DENSE_WIDE"      }, // patches/0146
     { "localai_int8_dense_band",      "LLAMA_LOCALAI_INT8_DENSE_BAND"      }, // patches/0342
     { "localai_ext_rows16",           "LLAMA_LOCALAI_EXT_ROWS16"           }, // ggml-ext, 16-bit rows between the extension ops
@@ -93,7 +102,9 @@ inline constexpr patch_switch patch_switches[] = {
     { "localai_mtp_wide",             "LLAMA_LOCALAI_MTP_WIDE"             }, // patches/0311
     { "localai_mtp_one_stream",       "LLAMA_LOCALAI_SPEC_MULTI_STREAMS", "2" }, // draft_policy.h
     { "localai_mtp_vocab_paired",     "LLAMA_LOCALAI_SPEC_VOCAB_PAIRED"    }, // draft_vocab_policy.h
+    { "localai_mtp_len_tune",         "LLAMA_LOCALAI_SPEC_LEN_TUNE"        }, // draft_policy.h
     { "localai_prompt_chunk",         "LLAMA_LOCALAI_PROMPT_CHUNK"         }, // grpc-server.cpp, prompt_chunk.h (no patch)
+    { "localai_prompt_chunk_slots",   "LLAMA_LOCALAI_PROMPT_CHUNK_SLOTS"   }, // grpc-server.cpp, prompt_chunk.h (no patch)
     { "localai_gpu_sample_temp",      "LLAMA_LOCALAI_GPU_SAMPLE_TEMP"      }, // grpc-server.cpp, backend_sampling.h (no patch)
 };
 

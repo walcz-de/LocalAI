@@ -21,7 +21,10 @@ patch credits the idea and this file has no entry.
   `src/ops/common`. The header of the `.cu` file lists every change: one merged file, FP32
   inputs and outputs with ggml strides, the head order remap, a sequence index in the grid,
   a producer that converts the value tile from FP32 to BF16, and the removal of the ragged,
-  BF16-state and normalising variants.
+  BF16-state and normalising variants. LocalAI also added a chain kernel for the ggml extension
+  operation `localai.gdn` (the convolution, the norm of q and k and the prepare packets in one
+  kernel, our own code around the shared prepare part) and a BF16 value input of the recurrence;
+  the header lists these changes too.
 
 A second set of files is derived from a later commit of the same project:
 
@@ -66,6 +69,20 @@ A second set of files is derived from a later commit of the same project:
   as a source of the idea only (release v0.11.0, its fused hyper-connection path): one quantised image
   of the input for every projection that reads it, and the gate and the stream mix in the epilogue of
   the gate product. No Basalt code is copied.
+- Also used by: the ggml extension operation `localai.gdn` (`LLAMA_LOCALAI_EXT_GDN`, `ggml-ext/`), as a
+  source of the idea only (release v0.11.0, its prompt kernels for GDN layers): the convolution, the norm
+  of q and k and the prepare packets of a gated delta net layer in one kernel, with no F32 rows between
+  them. No Basalt code is copied.
+- Also used by: the linked stream update of the ggml extension (`LLAMA_LOCALAI_EXT_HC_LINK`, `ggml-ext/`),
+  as a source of the idea only (release v0.11.0): the input of the next hyper-connection mix written in
+  the epilogue of the step that updates the streams. No Basalt code is copied.
+- Also used by: the ggml extension operations `localai.qsa.pick` and `localai.qsa.mask` (`LLAMA_LOCALAI_EXT_QSA_PICK`,
+  `ggml-ext/`), as a source of the idea only (release v0.11.0, its per-partition select and union kernels): each
+  row of block scores read once and selected in shared memory, and the kept blocks emitted in block order through a
+  mark per block. No Basalt code is copied.
+- Also used by: the ggml extension operation `localai.qsa.score` (`LLAMA_LOCALAI_EXT_QSA_SCORE`, `ggml-ext/`), as a
+  source of the idea only (release v0.11.0, its windowed block scores): the scores that the causal mask hides are not
+  computed. No Basalt code is copied.
 
 ## PrismML llama.cpp fork
 
@@ -124,6 +141,73 @@ SOFTWARE.
 MIT License
 
 Copyright (c) 2026 GumbiiDigital
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+```
+
+## ds4
+
+- Project: ds4, https://github.com/antirez/ds4
+- Commit: `d8d7f5e12b2577042f584db5a46c390a43c2b366`
+- Licence: MIT. The text is below.
+- Used by: patch `0348-ds4-gguf.patch`.
+- Derived files: `ds4_engram_row_test.cpp`, whose reference functions follow `e4m3()` and `init_engram_bf16()` of
+  `ds4_engram.c`. `ds4_engram_row.h` and `ds4_gguf.h` read the same file format; their code is our own.
+
+```
+MIT License
+
+Copyright (c) 2026 The ds4.c authors
+Copyright (c) 2023-2026 The ggml authors
+Copyright (c) 2023 DeepSeek
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+```
+
+## DeepSeek V4.1 Flash chat template
+
+- Project: https://huggingface.co/deepseek-ai/DeepSeek-V4.1-Flash-1214
+- Revision: `8108c1f477ea07125394e8be834696f6f9b13cfe`
+- Licence: MIT. The text is below.
+- Used by: patch `0348-ds4-gguf.patch`.
+- Copied file: `ds4_chat_template.h` holds `chat_template.jinja` without changes.
+
+```
+MIT License
+
+Copyright (c) 2023 DeepSeek
 
 Permission is hereby granted, free of charge, to any person obtaining a copy
 of this software and associated documentation files (the "Software"), to deal
