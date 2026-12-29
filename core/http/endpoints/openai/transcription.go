@@ -84,6 +84,11 @@ func TranscriptEndpoint(cl *config.ModelConfigLoader, ml *model.ModelLoader, app
 		diarize := c.FormValue("diarize") != "false"
 		prompt := c.FormValue("prompt")
 		responseFormat := schema.TranscriptionResponseFormatType(c.FormValue("response_format"))
+		// OpenAI and the docs call the plain-text format "text"; "txt" is
+		// still accepted for existing clients.
+		if responseFormat == "text" {
+			responseFormat = schema.TranscriptionResponseFormatText
+		}
 
 		// OpenAI accepts `temperature` as a string in multipart form. Tolerate
 		// missing/invalid values rather than failing the whole request.
@@ -217,20 +222,22 @@ func TranscriptEndpoint(cl *config.ModelConfigLoader, ml *model.ModelLoader, app
 			}
 			for _, word := range tr.Words {
 				trs.Words = append(trs.Words, schema.TranscriptionWordSeconds{
-					Start:   word.Start.Seconds(),
-					End:     word.End.Seconds(),
-					Text:    word.Text,
-					Speaker: word.Speaker,
+					Start:      word.Start.Seconds(),
+					End:        word.End.Seconds(),
+					Text:       word.Text,
+					Speaker:    word.Speaker,
+					Confidence: word.Confidence,
 				})
 			}
 			for _, seg := range tr.Segments {
 				segWords := []schema.TranscriptionWordSeconds{}
 				for _, word := range seg.Words {
 					segWords = append(segWords, schema.TranscriptionWordSeconds{
-						Start:   word.Start.Seconds(),
-						End:     word.End.Seconds(),
-						Text:    word.Text,
-						Speaker: word.Speaker,
+						Start:      word.Start.Seconds(),
+						End:        word.End.Seconds(),
+						Text:       word.Text,
+						Speaker:    word.Speaker,
+						Confidence: word.Confidence,
 					})
 				}
 				trs.Segments = append(trs.Segments, schema.TranscriptionSegmentSeconds{

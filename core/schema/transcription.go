@@ -1,6 +1,9 @@
 package schema
 
-import "time"
+import (
+	"encoding/json"
+	"time"
+)
 
 type TranscriptionSegment struct {
 	Id      int                 `json:"id"`
@@ -17,6 +20,9 @@ type TranscriptionWord struct {
 	End     time.Duration `json:"end"`
 	Text    string        `json:"text"`
 	Speaker string        `json:"speaker,omitempty"`
+	// Confidence is the recognizer's confidence in (0,1]. Zero means the
+	// backend does not report one, so the field is left out of the JSON.
+	Confidence float32 `json:"confidence,omitempty"`
 }
 
 type TranscriptionResult struct {
@@ -47,6 +53,19 @@ type TranscriptionWordSeconds struct {
 	End     float64 `json:"end"`
 	Text    string  `json:"text"`
 	Speaker string  `json:"speaker,omitempty"`
+	// Confidence: see TranscriptionWord.
+	Confidence float32 `json:"confidence,omitempty"`
+}
+
+// MarshalJSON also writes the word under "word", the key OpenAI uses for
+// verbose_json words and the one its SDKs read. "text" stays for existing
+// clients.
+func (w TranscriptionWordSeconds) MarshalJSON() ([]byte, error) {
+	type plain TranscriptionWordSeconds
+	return json.Marshal(struct {
+		plain
+		Word string `json:"word"`
+	}{plain(w), w.Text})
 }
 
 type TranscriptionResultSeconds struct {

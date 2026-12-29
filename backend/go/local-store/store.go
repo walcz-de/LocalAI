@@ -84,24 +84,43 @@ func (s *Store) StoresSet(opts *pb.StoresSetOptions) error {
 		return fmt.Errorf("local-store: Set: len(keys) = %d, len(values) = %d", len(keys), len(values))
 	}
 
-	if s.keyLen == -1 {
-		s.keyLen = len(keys[0])
-	} else if len(keys[0]) != s.keyLen {
-		return fmt.Errorf("local-store: Set: key length %d does not match existing %d", len(keys[0]), s.keyLen)
+	keyLen := s.keyLen
+	if keyLen == -1 {
+		keyLen = len(keys[0])
+	} else if len(keys[0]) != keyLen {
+		return fmt.Errorf("local-store: Set: key length %d does not match existing %d", len(keys[0]), keyLen)
 	}
 
+	// Validate the whole batch before touching the store, so a rejected
+	// Set leaves the dimension and normalization state unchanged.
 	kvs := make([]incomingPair, len(keys))
+	normalized := true
 	for i, k := range keys {
-		if len(k) != s.keyLen {
-			return fmt.Errorf("local-store: Set: key %d length %d does not match existing %d", i, len(k), s.keyLen)
+		if len(k) != keyLen {
+			return fmt.Errorf("local-store: Set: key %d length %d does not match existing %d", i, len(k), keyLen)
 		}
-		if s.keysAreNormalized && !isNormalized(k) {
-			s.keysAreNormalized = false
+		if normalized && !isNormalized(k) {
+			normalized = false
 		}
 		kvs[i] = incomingPair{key: k, value: values[i]}
 	}
+	s.keyLen = keyLen
+	if !normalized {
+		s.keysAreNormalized = false
+	}
 
-	slices.SortFunc(kvs, func(a, b incomingPair) int { return slices.Compare(a.key, b.key) })
+	// Stable sort, then keep only the last value of a key repeated within
+	// the batch, so Set stays an upsert and never stores duplicate keys.
+	slices.SortStableFunc(kvs, func(a, b incomingPair) int { return slices.Compare(a.key, b.key) })
+	deduped := kvs[:0]
+	for _, kv := range kvs {
+		if n := len(deduped); n > 0 && slices.Compare(deduped[n-1].key, kv.key) == 0 {
+			deduped[n-1] = kv
+			continue
+		}
+		deduped = append(deduped, kv)
+	}
+	kvs = deduped
 
 	merged := mergeSortedPairs(s.keys, s.values, kvs)
 	s.keys = merged.keys

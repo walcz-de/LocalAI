@@ -170,9 +170,10 @@ type transcriptionSegment struct {
 	Tokens  []int32 `json:"tokens"`
 	Speaker string  `json:"speaker"`
 	Words   []struct {
-		Start float64 `json:"start"`
-		End   float64 `json:"end"`
-		Text  string  `json:"text"`
+		Start      float64 `json:"start"`
+		End        float64 `json:"end"`
+		Text       string  `json:"text"`
+		Confidence float32 `json:"confidence"`
 	} `json:"words"`
 }
 
@@ -185,7 +186,9 @@ func (r transcriptionResult) toProto() *pb.TranscriptResult {
 			Tokens: s.Tokens, Speaker: s.Speaker,
 		}
 		for _, w := range s.Words {
-			seg.Words = append(seg.Words, &pb.TranscriptWord{Start: nanos(w.Start), End: nanos(w.End), Text: w.Text})
+			seg.Words = append(seg.Words, &pb.TranscriptWord{
+				Start: nanos(w.Start), End: nanos(w.End), Text: w.Text, Confidence: w.Confidence,
+			})
 		}
 		out.Segments = append(out.Segments, seg)
 	}
@@ -354,9 +357,20 @@ func (p *LocalAIProxy) VAD(req *pb.VADRequest) (pb.VADResponse, error) {
 			End   float32 `json:"end"`
 		} `json:"segments"`
 	}
-	body := map[string]any{"model": p.model(""), "audio": req.GetAudio()}
-	if err := p.postJSON(context.Background(), "/v1/vad", body, &resp); err != nil {
-		return pb.VADResponse{}, err
+	// A file upload is forwarded as multipart, the same way diarization
+	// forwards Dst. The sample array stays a JSON body.
+	if req.GetDst() != "" {
+		fields := url.Values{}
+		fields.Set("model", p.model(""))
+		if err := p.postForm(context.Background(), "/v1/vad",
+			multipartForm{fields: fields, files: []formFile{{field: "file", path: req.GetDst()}}}, &resp); err != nil {
+			return pb.VADResponse{}, err
+		}
+	} else {
+		body := map[string]any{"model": p.model(""), "audio": req.GetAudio()}
+		if err := p.postJSON(context.Background(), "/v1/vad", body, &resp); err != nil {
+			return pb.VADResponse{}, err
+		}
 	}
 	var segments []*pb.VADSegment
 	for _, s := range resp.Segments {

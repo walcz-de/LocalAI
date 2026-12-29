@@ -2,6 +2,8 @@
 #include "ggml-backend.h"
 #include "crispasr.h"
 #include <atomic>
+#include <cstdlib>
+#include <cstring>
 #include <vector>
 
 // Opaque session types. crispasr.h declares `struct crispasr_session;` but not
@@ -26,6 +28,8 @@ const char *crispasr_session_result_segment_text(crispasr_session_result *r,
                                                   int i);
 int64_t crispasr_session_result_segment_t0(crispasr_session_result *r, int i);
 int64_t crispasr_session_result_segment_t1(crispasr_session_result *r, int i);
+const char *crispasr_session_result_segment_speaker(crispasr_session_result *r,
+                                                     int i);
 void crispasr_session_result_free(crispasr_session_result *r);
 float *crispasr_session_synthesize(crispasr_session *s, const char *text,
                                    int *out_n_samples);
@@ -228,16 +232,38 @@ int vad(float pcmf32[], size_t pcmf32_len, float **segs_out,
   return 0;
 }
 
-// threads, diarize and prompt are accepted for Go-side API parity but unused
-// in Phase 1: the thread count is fixed at session open, and diarization and
-// the initial prompt are separate CrispASR features not yet wired through the
-// session ASR path.
+// apply_prompt hands the request's prompt to the models that take free-form text
+// as context. The session API has one setter for that, set_hotwords, and what it
+// does depends on the model: VibeVoice-ASR and Qwen3-ASR read the text as
+// context, but other models read it as a comma-separated word list or as an
+// instruction, and a sentence can then change or empty the transcript. So only
+// these two get it. The session keeps the value, so an empty prompt has to be
+// passed on too, or the next request would inherit this one's.
+static void apply_prompt(const char *prompt) {
+  const char *backend = crispasr_session_backend(g_session);
+  if (!backend) {
+    return;
+  }
+  const bool qwen3 = strcmp(backend, "qwen3") == 0;
+  if (!qwen3 && strcmp(backend, "vibevoice") != 0) {
+    return;
+  }
+  if (qwen3) {
+    // Without this, CrispASR wraps the text as a word list for Qwen3-ASR. An
+    // explicit value from the model's env wins.
+    setenv("CRISPASR_QWEN3_HOTWORDS_AS_CONTEXT", "1", 0);
+  }
+  crispasr_session_set_hotwords(g_session, prompt ? prompt : "", 0.0f);
+}
+
+// threads and diarize are accepted for Go-side API parity but unused in Phase 1:
+// the thread count is fixed at session open, and diarization is a separate
+// CrispASR feature not yet wired through the session ASR path.
 int transcribe(uint32_t threads, char *lang, bool translate, bool diarize,
                float pcmf32[], size_t pcmf32_len, size_t *segs_out_len,
                char *prompt) {
   (void)threads;
   (void)diarize;
-  (void)prompt;
 
   if (!g_session) {
     return 1;
@@ -249,6 +275,7 @@ int transcribe(uint32_t threads, char *lang, bool translate, bool diarize,
   g_abort.store(0, std::memory_order_relaxed);
 
   crispasr_session_set_translate(g_session, translate ? 1 : 0);
+  apply_prompt(prompt);
 
   if (g_result) {
     crispasr_session_result_free(g_result);
@@ -286,6 +313,16 @@ int64_t get_segment_t1(int i) {
     return 0;
   }
   return crispasr_session_result_segment_t1(g_result, i);
+}
+
+// Native speaker label of models that diarize while they transcribe (for
+// example VibeVoice-ASR), in CrispASR's "(Speaker N) " form. Empty when the
+// model does not label speakers.
+const char *get_segment_speaker(int i) {
+  if (!g_result) {
+    return "";
+  }
+  return crispasr_session_result_segment_speaker(g_result, i);
 }
 
 const char *get_backend(void) {

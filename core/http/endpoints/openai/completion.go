@@ -93,6 +93,12 @@ func CompletionEndpoint(cl *config.ModelConfigLoader, ml *model.ModelLoader, eva
 			return echo.ErrBadRequest
 		}
 
+		// n is optional and 0 means one choice; a negative n would skip the
+		// generation loop and answer with no choices at all.
+		if input.N < 0 {
+			return echo.NewHTTPError(http.StatusBadRequest, "invalid value for 'n'")
+		}
+
 		if config.ResponseFormatMap != nil {
 			d := schema.ChatCompletionResponseFormat{}
 			dat, _ := json.Marshal(config.ResponseFormatMap)
@@ -103,6 +109,13 @@ func CompletionEndpoint(cl *config.ModelConfigLoader, ml *model.ModelLoader, eva
 		}
 
 		config.Grammar = input.Grammar
+
+		// The request middleware also copies echo into the model config, which
+		// makes Finetune prepend the templated prompt. This endpoint echoes the
+		// prompt as sent, so turn that off or the prompt comes back twice.
+		if input.Echo {
+			config.Echo = false
+		}
 
 		xlog.Debug("Parameter Config", "config", config)
 
@@ -145,6 +158,29 @@ func CompletionEndpoint(cl *config.ModelConfigLoader, ml *model.ModelLoader, eva
 			var latestUsage *schema.OpenAIUsage
 			wroteChunk := false
 
+			// echo: the prompt goes out as its own chunk, just before the first
+			// generated one, so that an early backend error still gets an HTTP
+			// status.
+			writeEcho := func() error {
+				if !input.Echo || wroteChunk {
+					return nil
+				}
+				respData, err := json.Marshal(schema.OpenAIResponse{
+					ID:          id,
+					Created:     created,
+					Model:       input.Model,
+					Choices:     []schema.Choice{{Index: 0, Text: config.PromptStrings[0]}},
+					Object:      "text_completion",
+					ServiceTier: priority.Of(input.Context).ServiceTier(),
+				})
+				if err != nil {
+					return err
+				}
+				_, err = fmt.Fprintf(c.Response().Writer, "data: %s\n\n", respData)
+				wroteChunk = true
+				return err
+			}
+
 		LOOP:
 			for {
 				select {
@@ -173,6 +209,9 @@ func CompletionEndpoint(cl *config.ModelConfigLoader, ml *model.ModelLoader, eva
 					}
 
 					xlog.Debug("Sending chunk", "chunk", privacy.Redact(c.Request().Context(), string(respData)))
+					if err := writeEcho(); err != nil {
+						return err
+					}
 					_, err = fmt.Fprintf(c.Response().Writer, "data: %s\n\n", string(respData))
 					if err != nil {
 						return err
@@ -218,7 +257,17 @@ func CompletionEndpoint(cl *config.ModelConfigLoader, ml *model.ModelLoader, eva
 				}
 			}
 
+			// A completion with no tokens still echoes the prompt.
+			if err := writeEcho(); err != nil {
+				return err
+			}
+
 			stopReason := FinishReasonStop
+			if latestUsage != nil && reachedTokenBudget(latestUsage.CompletionTokens, config.Maxtokens) {
+				// Generation stopped because it hit the max_tokens ceiling
+				// rather than a natural stop — report "length" (issue #9716).
+				stopReason = FinishReasonLength
+			}
 			resp := &schema.OpenAIResponse{
 				ID:      id,
 				Created: created,
@@ -246,7 +295,7 @@ func CompletionEndpoint(cl *config.ModelConfigLoader, ml *model.ModelLoader, eva
 			// Trailing usage chunk per OpenAI spec: emit only when the caller
 			// opted in via stream_options.include_usage.
 			if input.StreamOptions != nil && input.StreamOptions.IncludeUsage && latestUsage != nil {
-				trailer := streamUsageTrailerJSON(id, input.Model, created, *latestUsage, priority.Of(input.Context).ServiceTier())
+				trailer := streamUsageTrailerJSON(id, input.Model, "text_completion", created, *latestUsage, priority.Of(input.Context).ServiceTier())
 				_, _ = fmt.Fprintf(c.Response().Writer, "data: %s\n\n", trailer)
 			}
 
@@ -255,11 +304,20 @@ func CompletionEndpoint(cl *config.ModelConfigLoader, ml *model.ModelLoader, eva
 			return nil
 		}
 
+		// The request middleware only keeps string prompts: a token array
+		// ([1,2,3] or [[1,2],[3,4]]), an empty array or a missing prompt leave
+		// nothing to complete, and the loop below would answer 200 with no
+		// choices. Reject it like the OpenAI API does.
+		if len(config.PromptStrings) == 0 {
+			return echo.NewHTTPError(http.StatusBadRequest, "prompt is required: pass a string or an array of strings (token arrays are not supported)")
+		}
+
 		var result []schema.Choice
 
 		totalTokenUsage := backend.TokenUsage{}
 
 		for _, i := range config.PromptStrings {
+			prompt := i
 			templatedInput, err := evaluator.EvaluateTemplateForPrompt(templates.CompletionPromptTemplate, *config, templates.PromptTemplateData{
 				SystemPrompt:    config.RenderedSystemPrompt(time.Now()),
 				Input:           i,
@@ -274,6 +332,9 @@ func CompletionEndpoint(cl *config.ModelConfigLoader, ml *model.ModelLoader, eva
 			r, tokenUsage, _, err := ComputeChoices(
 				input, i, config, cl, appConfig, ml, func(s string, c *[]schema.Choice) {
 					stopReason := FinishReasonStop
+					if input.Echo {
+						s = prompt + s
+					}
 					*c = append(*c, schema.Choice{Text: s, FinishReason: &stopReason, Index: len(result) + len(*c)})
 				}, nil)
 			if err != nil {
@@ -288,6 +349,7 @@ func CompletionEndpoint(cl *config.ModelConfigLoader, ml *model.ModelLoader, eva
 
 			result = append(result, r...)
 		}
+
 		usage := streamUsageFromTokenUsage(totalTokenUsage, extraUsage)
 
 		resp := &schema.OpenAIResponse{

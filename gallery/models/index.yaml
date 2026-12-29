@@ -98,6 +98,10 @@
         top_p: 0.95
       template:
         use_tokenizer_template: true
+    variants:
+      - model: qwen3.8-flash-next-ista-iq2_xs
+      - model: qwen3.8-flash-next-ista-iq3_s
+      - model: qwen3.8-flash-next-ista-iq3_xxs
 - kind: model
   id: qwen3.8-flash-next-ista-iq2_xs
   name: qwen3.8-flash-next-ista-iq2_xs
@@ -1541,6 +1545,10 @@
         top_p: 0.95
       template:
         use_tokenizer_template: true
+    variants:
+      - model: qwen3.8-flash-next-unsloth-ud-q4_k_xl
+      - model: qwen3.8-flash-next-unsloth-ud-q5_k_xl
+      - model: qwen3.8-flash-next-unsloth-ud-q6_k_xl
 - kind: model
   id: qwen3.8-flash-next-unsloth-ud-q4_k_xl
   name: qwen3.8-flash-next-unsloth-ud-q4_k_xl
@@ -35542,7 +35550,7 @@
     files:
       - filename: kokoro-int8-multi-lang-v1_0.tar.bz2
         uri: https://github.com/k2-fsa/sherpa-onnx/releases/download/tts-models/kokoro-int8-multi-lang-v1_0.tar.bz2
-        sha256: 72c347230107ef8a31098ec4d468a605244beef5f1ed00db97efa13518800653
+        sha256: 986f8279096a8feeba7debbb229c9d878cb52caed46ad53279b2a0557bf121d7
     overrides:
       known_usecases:
         - tts
@@ -63288,6 +63296,8 @@
       parameters:
         model: stablediffusion-cpp/models/flux-2-klein-4b-Q4_0.gguf
       step: 4
+    variants:
+      - model: flux.2-klein-4b-q8_0-ggml
 - kind: model
   id: flux.2-klein-9b
   name: flux.2-klein-9b
@@ -63394,6 +63404,8 @@
       parameters:
         model: stablediffusion-cpp/models/flux3_image_klein_sd-Q4_K_M.gguf
       step: 16
+    variants:
+      - model: flux.3-image-klein-q8_0
 - kind: model
   id: flux.3-image-klein-q8_0
   name: flux.3-image-klein-q8_0
@@ -63503,6 +63515,8 @@
       parameters:
         model: stablediffusion-cpp/models/flux3_image_klein-Q4_K_M.gguf
       step: 20
+    variants:
+      - model: flux.3-image-klein-base-q8_0
 - kind: model
   id: flux.3-image-klein-base-q8_0
   name: flux.3-image-klein-base-q8_0
@@ -63664,6 +63678,8 @@
       parameters:
         model: stablediffusion-cpp/models/moss_image_sft_int8_convrot.safetensors
       step: 20
+    variants:
+      - model: moss-image-sft-q4_k-ggml
 - kind: model
   id: Z-Image-Turbo
   name: Z-Image-Turbo
@@ -72074,6 +72090,9 @@
       name: parakeet-cpp-phonon-2.5-q4_k
       parameters:
         model: parakeet-cpp/phonon-2.5-q4_k.gguf
+    variants:
+      - model: parakeet-cpp-phonon-2.5-f16
+      - model: parakeet-cpp-phonon-2.5-q8_0
 - kind: model
   id: parakeet-cpp-phonon-2.5-packed
   name: parakeet-cpp-phonon-2.5-packed
@@ -72230,6 +72249,9 @@
       name: parakeet-cpp-phonon-2.5-english-q4_k
       parameters:
         model: parakeet-cpp/phonon-2.5-english-q4_k.gguf
+    variants:
+      - model: parakeet-cpp-phonon-2.5-english-f16
+      - model: parakeet-cpp-phonon-2.5-english-q8_0
 - kind: model
   id: parakeet-cpp-phonon-2.5-english-packed
   name: parakeet-cpp-phonon-2.5-english-packed
@@ -72575,6 +72597,8 @@
         - vad:true
       parameters:
         model: parakeet-cpp/ultra-q8_0.gguf
+    variants:
+      - model: parakeet-cpp-moondream-ultra-f16
 - kind: model
   id: parakeet-cpp-moondream-redux-packed
   name: parakeet-cpp-moondream-redux-packed
@@ -72698,6 +72722,8 @@
         - vad:true
       parameters:
         model: parakeet-cpp/redux-q8_0.gguf
+    variants:
+      - model: parakeet-cpp-moondream-redux-f16
 - kind: model
   id: parakeet-cpp-fluid-speech-pro
   name: parakeet-cpp-fluid-speech-pro
@@ -72738,6 +72764,8 @@
       name: parakeet-cpp-fluid-speech-pro
       parameters:
         model: parakeet-cpp/fluid-speech-pro-q8_0.gguf
+    variants:
+      - model: parakeet-cpp-fluid-speech-pro-f32
 - kind: model
   id: parakeet-cpp-fluid-speech-pro-f32
   name: parakeet-cpp-fluid-speech-pro-f32
@@ -75013,8 +75041,8 @@
     url: github:mudler/LocalAI/gallery/virtual.yaml@master
     files:
       - filename: vibevoice-realtime-0.5b-q4_k.gguf
-        sha256: 483e1922a9077e3fc66b7947a4d6fee3dfd8edc30afde3410efa5bb386bc0392
         uri: huggingface://cstr/vibevoice-realtime-0.5b-GGUF/vibevoice-realtime-0.5b-q4_k.gguf
+        sha256: 86bbd0f8d1e2df80117d0a79447193804643bf9204037849a971af983d9c7fcd
     overrides:
       backend: crispasr
       known_usecases:
@@ -100762,6 +100790,112 @@
         repeat_penalty: 1
         temperature: 1
         top_k: 64
+        top_p: 0.95
+      template:
+        use_tokenizer_template: true
+- kind: model
+  id: muse-glimmer-1.5-30b-gsq-rco
+  name: muse-glimmer-1.5-30b-gsq-rco
+  version: 0.0.0-gallery.46f7d6e9145f
+  description: |
+    Muse Glimmer 1.5 30B, a dense multimodal model from Meta for agentic and coding work, in the
+    GSQ-RCO IQ3_XXS GGUF by ISTA-DASLab (about 12.6 GB). GSQ-RCO assigns a quantization type to
+    each tensor. The entry includes the BF16 vision projector and the DFlash-2 draft model for
+    speculative decoding. Licensed under Apache 2.0.
+  license: apache-2.0
+  urls:
+    - https://huggingface.co/ISTA-DASLab/Muse-Glimmer-1.5-30B-GSQ-RCO-GGUF
+  tags:
+    - llm
+    - gguf
+    - dflash
+  channel: gallery
+  policy:
+    requireSignature: false
+  schemaVersion: 1
+  model:
+    url: github:mudler/LocalAI/gallery/virtual.yaml@master
+    files:
+      - filename: llama-cpp/models/Muse-Glimmer-1.5-30B-GSQ-RCO-IQ3_XXS/Muse-Glimmer-1.5-30B-GSQ-RCO-IQ3_XXS.gguf
+        sha256: 744d7b43e7b256047920671588dc3e6ad6fb23b99f5cc68e512cfc856c620762
+        uri: https://huggingface.co/ISTA-DASLab/Muse-Glimmer-1.5-30B-GSQ-RCO-GGUF/resolve/main/Muse-Glimmer-1.5-30B-GSQ-RCO-IQ3_XXS.gguf
+      - filename: llama-cpp/mmproj/Muse-Glimmer-1.5-30B-GSQ-RCO-IQ3_XXS/mmproj-Muse-Glimmer-1.5-30B-BF16.gguf
+        sha256: e2d4f01783e217eae84af452d05ffbaf069dedd753752cdf75d47b3f607867a1
+        uri: https://huggingface.co/ISTA-DASLab/Muse-Glimmer-1.5-30B-GSQ-RCO-GGUF/resolve/main/mmproj-Muse-Glimmer-1.5-30B-BF16.gguf
+      - filename: llama-cpp/models/Muse-Glimmer-1.5-30B-GSQ-RCO-IQ3_XXS/dflash-Muse-Glimmer-1.5-30B-Q4_K.gguf
+        sha256: 0293c28e24edb27727b0609e0bcf26a19dc1b9b3d19bdf5f34274e08a0be1745
+        uri: https://huggingface.co/ISTA-DASLab/Muse-Glimmer-1.5-30B-GSQ-RCO-GGUF/resolve/main/dflash-Muse-Glimmer-1.5-30B-Q4_K.gguf
+    overrides:
+      backend: llama-cpp
+      draft_model: llama-cpp/models/Muse-Glimmer-1.5-30B-GSQ-RCO-IQ3_XXS/dflash-Muse-Glimmer-1.5-30B-Q4_K.gguf
+      function:
+        automatic_tool_parsing_fallback: true
+        grammar:
+          disable: true
+      known_usecases:
+        - chat
+      mmproj: llama-cpp/mmproj/Muse-Glimmer-1.5-30B-GSQ-RCO-IQ3_XXS/mmproj-Muse-Glimmer-1.5-30B-BF16.gguf
+      options:
+        - use_jinja:true
+        - spec_type:draft-dflash
+      parameters:
+        min_p: 0
+        model: llama-cpp/models/Muse-Glimmer-1.5-30B-GSQ-RCO-IQ3_XXS/Muse-Glimmer-1.5-30B-GSQ-RCO-IQ3_XXS.gguf
+        repeat_penalty: 1
+        temperature: 1
+        top_k: 64
+        top_p: 0.95
+      template:
+        use_tokenizer_template: true
+- kind: model
+  id: qwen4-35b-a3b-uncensored
+  name: qwen4-35b-a3b-uncensored
+  version: 0.0.0-gallery.126ddccc020f
+  description: |
+    An uncensored (abliterated) build of Qwen4-35B-A3B by AtomicChat: the safety refusals of the
+    base model are removed, so it can produce content the original refuses. Q4_K_M GGUF (about
+    38.6 GB), the projected alternative build of 8 December 2026, with the F16 vision projector.
+    The MTP layer is inside the model file and is used for speculative decoding.
+    Licensed under Apache 2.0.
+  license: apache-2.0
+  urls:
+    - https://huggingface.co/AtomicChat/Qwen4-35B-A3B-Uncensored-GGUF
+  tags:
+    - llm
+    - gguf
+    - mtp
+  icon: https://qianwen-res.oss-cn-beijing.aliyuncs.com/qwen4-35ba3b/score.png
+  channel: gallery
+  policy:
+    requireSignature: false
+  schemaVersion: 1
+  model:
+    url: github:mudler/LocalAI/gallery/virtual.yaml@master
+    files:
+      - filename: llama-cpp/models/Qwen4-35B-A3B-Uncensored-AD-Q4_K_M/Qwen4-35B-A3B-Uncensored-AD-Q4_K_M.gguf
+        sha256: d690cfa5e90615c02eea9a72c58ab7fccbbf087a94f710f15adc2f05fbf97ed0
+        uri: https://huggingface.co/AtomicChat/Qwen4-35B-A3B-Uncensored-GGUF/resolve/main/recompute-20261205/gguf/Qwen4-35B-A3B-Uncensored-AD-Q4_K_M.gguf
+      - filename: llama-cpp/mmproj/Qwen4-35B-A3B-Uncensored-AD-Q4_K_M/mmproj-Qwen4-35B-A3B-F16.gguf
+        sha256: 2cbab98319622627295d8bc182e79e504e5417c868633119fe1c0037561f1855
+        uri: https://huggingface.co/AtomicChat/Qwen4-35B-A3B-Uncensored-GGUF/resolve/main/mmproj-Qwen4-35B-A3B-F16.gguf
+    overrides:
+      backend: llama-cpp
+      function:
+        automatic_tool_parsing_fallback: true
+        grammar:
+          disable: true
+      known_usecases:
+        - chat
+      mmproj: llama-cpp/mmproj/Qwen4-35B-A3B-Uncensored-AD-Q4_K_M/mmproj-Qwen4-35B-A3B-F16.gguf
+      options:
+        - use_jinja:true
+        - spec_type:draft-mtp
+      parameters:
+        min_p: 0
+        model: llama-cpp/models/Qwen4-35B-A3B-Uncensored-AD-Q4_K_M/Qwen4-35B-A3B-Uncensored-AD-Q4_K_M.gguf
+        repeat_penalty: 1
+        temperature: 1
+        top_k: 20
         top_p: 0.95
       template:
         use_tokenizer_template: true

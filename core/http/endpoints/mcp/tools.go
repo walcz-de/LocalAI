@@ -384,8 +384,15 @@ func callMCPTool(ctx context.Context, tools []MCPToolInfo, server, toolName stri
 func resultText(result *mcp.CallToolResult) string {
 	var texts []string
 	for _, content := range result.Content {
-		if tc, ok := content.(*mcp.TextContent); ok {
-			texts = append(texts, tc.Text)
+		switch c := content.(type) {
+		case *mcp.TextContent:
+			texts = append(texts, c.Text)
+		case *mcp.EmbeddedResource:
+			// Servers such as github-mcp-server send the payload (a file's
+			// contents) as an embedded resource next to a short status text.
+			if c.Resource != nil && c.Resource.Text != "" {
+				texts = append(texts, c.Resource.Text)
+			}
 		}
 	}
 	if len(texts) == 0 {
@@ -847,9 +854,11 @@ func InjectMCPContext(
 				xlog.Error("Failed to get MCP prompt", "error", getErr)
 			} else {
 				for _, pm := range promptMsgs {
+					text := PromptMessageToText(pm)
 					result.PromptMessages = append(result.PromptMessages, schema.Message{
-						Role:    string(pm.Role),
-						Content: PromptMessageToText(pm),
+						Role:          string(pm.Role),
+						Content:       text,
+						StringContent: text,
 					})
 				}
 				xlog.Debug("MCP prompt discovered", "prompt", mcpPromptName, "messages", len(result.PromptMessages))
@@ -889,16 +898,23 @@ func InjectMCPContext(
 }
 
 // AppendResourceSuffix appends the resource suffix from an MCPContextResult
-// to the last message's content in the given message slice.
+// to the last message's content in the given message slice. The suffix goes
+// into StringContent too, which the chat templates read; array content gets
+// it as one more text part.
 func AppendResourceSuffix(messages []schema.Message, suffix string) {
 	if suffix == "" || len(messages) == 0 {
 		return
 	}
-	lastIdx := len(messages) - 1
-	switch ct := messages[lastIdx].Content.(type) {
+	last := &messages[len(messages)-1]
+	switch ct := last.Content.(type) {
 	case string:
-		messages[lastIdx].Content = ct + suffix
+		last.Content = ct + suffix
+	case []any:
+		last.Content = append(ct, map[string]any{"type": "text", "text": suffix})
+	case nil:
+		last.Content = last.StringContent + suffix
 	default:
-		messages[lastIdx].Content = fmt.Sprintf("%v%s", ct, suffix)
+		last.Content = fmt.Sprintf("%v%s", ct, suffix)
 	}
+	last.StringContent += suffix
 }

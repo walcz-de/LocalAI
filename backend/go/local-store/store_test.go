@@ -49,6 +49,20 @@ var _ = Describe("StoresSet", func() {
 		Expect(err).To(HaveOccurred(), "mixed-dimension within one batch should fail")
 	})
 
+	It("leaves an empty store open after a rejected batch", func() {
+		s := NewStore()
+		err := s.StoresSet(&pb.StoresSetOptions{
+			Keys:   wrapKeys([][]float32{{3, 4, 0}, {1, 0}}),
+			Values: wrapValues([][]byte{[]byte("3d"), []byte("2d")}),
+		})
+		Expect(err).To(HaveOccurred())
+
+		// Nothing was stored, so the dimension is still open.
+		mustSet(s, [][]float32{{1, 0}}, [][]byte{[]byte("2d")})
+		Expect(string(singleGet(s, []float32{1, 0}))).To(Equal("2d"))
+		Expect(s.keysAreNormalized).To(BeTrue(), "rejected batch must not change normalization state")
+	})
+
 	It("merges sorted and updates existing key", func() {
 		s := NewStore()
 		mustSet(s, [][]float32{{0.3, 0, 0}, {0.1, 0, 0}}, [][]byte{[]byte("c"), []byte("a")})
@@ -56,6 +70,30 @@ var _ = Describe("StoresSet", func() {
 		Expect(s.keys).To(HaveLen(3))
 		got := singleGet(s, []float32{0.1, 0, 0})
 		Expect(string(got)).To(Equal("a-updated"))
+	})
+
+	It("keeps the last value when a batch repeats a key", func() {
+		s := NewStore()
+		mustSet(s,
+			[][]float32{{0.1, 0, 0}, {0.2, 0, 0}, {0.1, 0, 0}},
+			[][]byte{[]byte("first"), []byte("b"), []byte("last")},
+		)
+		Expect(s.keys).To(HaveLen(2))
+		Expect(string(singleGet(s, []float32{0.1, 0, 0}))).To(Equal("last"))
+
+		// Repeating a key that is already stored also upserts it once.
+		mustSet(s,
+			[][]float32{{0.2, 0, 0}, {0.2, 0, 0}},
+			[][]byte{[]byte("b1"), []byte("b2")},
+		)
+		Expect(s.keys).To(HaveLen(2))
+		Expect(string(singleGet(s, []float32{0.2, 0, 0}))).To(Equal("b2"))
+
+		// Deleting the key removes it for good.
+		Expect(s.StoresDelete(&pb.StoresDeleteOptions{
+			Keys: wrapKeys([][]float32{{0.1, 0, 0}, {0.2, 0, 0}}),
+		})).To(Succeed())
+		Expect(s.keys).To(BeEmpty())
 	})
 })
 

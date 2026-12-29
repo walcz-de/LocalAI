@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 
 	functions "github.com/mudler/LocalAI/pkg/functions"
+	"github.com/mudler/LocalAI/pkg/grpc/proto"
 )
 
 // APIError provides error information returned by the OpenAI API.
@@ -131,6 +132,26 @@ type Choice struct {
 	Delta        *Message  `json:"delta,omitempty"`
 	Text         string    `json:"text,omitempty"`
 	Logprobs     *Logprobs `json:"logprobs,omitempty"`
+
+	// ChatDeltas holds what the C++ autoparser delivered for the completion
+	// this choice came from. With n > 1 every completion has its own, and the
+	// non-streaming chat endpoint needs them per choice. Never serialized.
+	ChatDeltas []*proto.ChatDelta `json:"-"`
+}
+
+// MarshalJSON always writes "text" on completion and edit choices, which
+// carry neither a message nor a delta. OpenAI clients treat text as a
+// required string there, and the last chunk of a streamed completion has
+// no text, so omitempty would drop it and the official SDK reads None.
+func (c Choice) MarshalJSON() ([]byte, error) {
+	type plain Choice
+	if c.Message != nil || c.Delta != nil {
+		return json.Marshal(plain(c))
+	}
+	return json.Marshal(struct {
+		plain
+		Text string `json:"text"`
+	}{plain(c), c.Text})
 }
 
 type Logprobs struct {
@@ -166,8 +187,10 @@ type InputAudio struct {
 }
 
 type OpenAIModel struct {
-	ID     string `json:"id"`
-	Object string `json:"object"`
+	ID      string `json:"id"`
+	Object  string `json:"object"`
+	Created int64  `json:"created"`
+	OwnedBy string `json:"owned_by"`
 }
 
 type ImageGenerationResponseFormat string

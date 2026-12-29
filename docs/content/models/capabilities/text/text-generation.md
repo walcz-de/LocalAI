@@ -1122,6 +1122,21 @@ parameters:
 
 The aliases `ik-llama` and `ik_llama` are also accepted.
 
+To let the backend render the chat with the template stored in the GGUF, set `use_tokenizer_template: true`, as for `llama-cpp`. Add the `use_jinja` option to use ik_llama.cpp's Jinja engine, which also passes the request's tools to the template:
+
+```yaml
+name: my-model
+backend: ik-llama-cpp
+parameters:
+  model: file.gguf
+template:
+  use_tokenizer_template: true
+options:
+  - use_jinja
+```
+
+Without `use_jinja`, the template is applied with llama.cpp's built-in (non-Jinja) formats, which do not support tools.
+
 Flash attention is on by default, as in ik_llama.cpp itself. ik_llama.cpp has no automatic mode, so `flash_attention: auto` (the value LocalAI uses when the key is not set) and `on` turn it on, and `off` turns it off. A quantized V cache (`cache_type_v`) needs it on.
 
 #### Reference
@@ -1238,6 +1253,32 @@ Rules:
 
 `engine_args:` remains the form to use for anything structured (nested
 configs, maps); `options:` is a convenience for flat flags.
+
+#### Keeping special tokens in the output
+
+vLLM drops special tokens from the generated text by default
+(`skip_special_tokens=True`). Some models write their reasoning and
+tool-call markers as special tokens, for example Qwen4 with `<think>`,
+`</think>` and `<tool_call>`. Without these markers LocalAI's reasoning
+extraction and XML tool-call parsing cannot tell where the reasoning ends
+or a tool call starts: the reasoning stays in `content` and tool calls come
+back without arguments.
+
+Set `skip_special_tokens:false` in `options:` to keep them for every
+request of the model:
+
+```yaml
+options:
+  - skip_special_tokens:false
+```
+
+Rules:
+
+- `false`, `0` or `no` keeps the special tokens; `true`, `1` or `yes` drops
+  them explicitly. Without the option vLLM's default applies.
+- A request that sets `skip_special_tokens: true` itself still wins.
+  A request cannot set it to `false`: `false` is the default of the request
+  field and is not passed on, which is why this is a model option.
 
 #### Multi-node data parallelism
 

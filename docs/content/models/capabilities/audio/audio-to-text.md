@@ -119,7 +119,7 @@ In addition to `file` and `model`, the endpoint accepts the following multipart 
 | Field | Description |
 |---|---|
 | `language` | ISO-639-1 language hint (e.g. `en`). Passed through to the backend. |
-| `prompt` | Optional context hint to bias the decoder. |
+| `prompt` | Optional context hint to bias the decoder, such as names, terms or earlier text. Backends that cannot use it ignore it. The `crispasr` backend uses it for VibeVoice-ASR and Qwen3-ASR only. |
 | `temperature` | Sampling temperature (float). Honored by backends that support it. |
 | `timestamp_granularities[]` | Multi-value form field: `word` and/or `segment`. Honored when the backend produces the requested granularity. |
 | `response_format` | One of `json` (default for backwards-compat), `verbose_json`, `text`, `srt`, `vtt`, `lrc`. |
@@ -128,7 +128,9 @@ In addition to `file` and `model`, the endpoint accepts the following multipart 
 
 If speaker diarization fails after transcription succeeded, the WhisperX backend logs the error and returns the transcript without speaker labels. Other transcription failures return an error instead of an empty transcript. Diarization still requires `HF_TOKEN`.
 
-The response body for `verbose_json` includes `text`, `language`, `duration`, and `segments[]` (with `speaker` populated when diarization is enabled).
+The response body for `verbose_json` includes `text`, `language`, `duration`, and `segments[]` (with `speaker` populated when diarization is enabled). Models that label speakers as part of transcription fill `speaker` without `diarize`, for example VibeVoice-ASR on the `crispasr` backend (`vibevoice-crispasr` in the gallery), which reports `"0"`, `"1"` and so on.
+
+When the backend returns words, they are in `words[]` and in `segments[].words[]`. Each word has `start`, `end` and `text`, plus `confidence` (a number above 0 and up to 1) when the backend reports how sure it is of the word. A word without `confidence` was not scored; it does not mean low confidence. Today the `parakeet-cpp` backend reports it. The scale depends on the model, so choose a threshold on your own audio.
 
 The `language` field holds the requested language. With the `whisper` backend, when the request has no `language` (or has `auto`), it holds the language that whisper detected, for example `it`. The `json` response and the final `transcript.text.done` stream event carry the same value. Backends that do not report a language leave the field out.
 
@@ -155,6 +157,27 @@ data: [DONE]
 ```
 
 Backends that do not natively stream tokens fall back to emitting one delta plus a done event with the full text - the SSE contract is identical either way.
+
+## Skipping silence with the whisper backend (`vad_model`)
+
+By default Whisper decodes the whole file, silence included. That costs time, and silence is where Whisper tends to invent text. Name a [Silero VAD](https://github.com/snakers4/silero-vad) model in the `vad_model` option to transcribe the speech only:
+
+```yaml
+name: whisper-1
+backend: whisper
+parameters:
+  model: ggml-large-v3-turbo-q5_0.bin
+options:
+- vad_model:ggml-silero-v6.2.0.bin   # resolved against the models directory
+```
+
+The file must be in whisper.cpp's ggml format: take one from [`ggml-org/whisper-vad`](https://huggingface.co/ggml-org/whisper-vad), or install the gallery entry `silero-vad-ggml` and name its `ggml-silero-v5.1.2.bin`. A path that is wrong fails the load of the model.
+
+- Segment timestamps and `duration` stay relative to the whole file.
+- The language is detected from the speech, not from silence at the start of the file.
+- A file without speech gives an empty text and no `language`.
+
+The option applies to every request to the model, streaming included. To choose per request, define two models with the same `model` file, one with the option and one without.
 
 ## Using the llama-cpp backend with an audio-capable model
 
@@ -208,6 +231,12 @@ curl http://localhost:8080/v1/audio/transcriptions \
   -F file="@jfk.wav" \
   -F model="parakeet-110m" \
   -F "timestamp_granularities[]=word"
+```
+
+Each word also carries the model's `confidence`, so a client can find the words that need a second look:
+
+```json
+{"start": 0.32, "end": 0.64, "text": "fellow", "confidence": 0.97}
 ```
 
 For real-time use, load a cache-aware streaming model (e.g. `realtime_eou_120m-v1-*.gguf`) and pass `-F stream=true`. Deltas are emitted as the audio is decoded, with end-of-utterance events closing each segment.

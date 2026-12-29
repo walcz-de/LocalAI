@@ -21,6 +21,17 @@ func reachedTokenBudget(completion int, maxTokens *int) bool {
 	return maxTokens != nil && *maxTokens > 0 && completion >= *maxTokens
 }
 
+// markLengthFinish turns the "stop" finish reason of choices into "length".
+// Tool and function finish reasons are left alone.
+func markLengthFinish(choices []schema.Choice) {
+	for i := range choices {
+		if choices[i].FinishReason != nil && *choices[i].FinishReason == FinishReasonStop {
+			lengthReason := FinishReasonLength
+			choices[i].FinishReason = &lengthReason
+		}
+	}
+}
+
 func ComputeChoices(
 	req *schema.OpenAIRequest,
 	predInput string,
@@ -79,17 +90,18 @@ func ComputeChoices(
 	var logprobs *int
 	var topLogprobs *int
 	if req.Logprobs.IsEnabled() {
-		// If logprobs is enabled, use top_logprobs if provided, otherwise default to 1
+		// top_logprobs defaults to 0: the logprob of each sampled token, no alternatives.
+		top := 0
 		if req.TopLogprobs != nil {
-			topLogprobs = req.TopLogprobs
-			// For backend compatibility, set logprobs to the top_logprobs value
-			logprobs = req.TopLogprobs
-		} else {
-			// Default to 1 if logprobs is true but top_logprobs not specified
-			val := 1
-			logprobs = &val
-			topLogprobs = &val
+			top = *req.TopLogprobs
 		}
+		topLogprobs = &top
+		// The backends read Logprobs as the number of candidates to score per
+		// position and treat 0 as "off", so ask for at least one: the sampled
+		// token's logprob is returned either way, and a top_logprobs of 0
+		// would otherwise switch logprobs off altogether.
+		count := max(top, 1)
+		logprobs = &count
 	}
 
 	// Extract logit_bias from request
@@ -169,6 +181,13 @@ func ComputeChoices(
 
 			finetunedResponse := backend.Finetune(*config, predInput, prediction.Response)
 			cb(finetunedResponse, &result)
+			// allChatDeltas only keeps the last completion; the choices of
+			// this one carry their own deltas so n > 1 can use each of them.
+			if len(prediction.ChatDeltas) > 0 {
+				for i := choicesBefore; i < len(result); i++ {
+					result[i].ChatDeltas = prediction.ChatDeltas
+				}
+			}
 
 			// Caller-driven retry (tool parsing, reasoning-only, etc.).
 			// When the C++ autoparser is active, it may deliver parsed data
@@ -203,6 +222,12 @@ func ComputeChoices(
 		tokenUsage.Completion += attemptUsage.Completion
 		tokenUsage.TimingPromptProcessing += attemptUsage.TimingPromptProcessing
 		tokenUsage.TimingTokenGeneration += attemptUsage.TimingTokenGeneration
+
+		// Whether a completion stopped at max_tokens depends on its own token
+		// count: the sum over n completions says nothing about any one of them.
+		if reachedTokenBudget(attemptUsage.Completion, config.Maxtokens) {
+			markLengthFinish(result[choicesBefore:])
+		}
 
 		// Add logprobs to the last choice if present
 		if prediction.Logprobs != nil && len(result) > 0 {

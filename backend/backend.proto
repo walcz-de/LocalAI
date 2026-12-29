@@ -750,6 +750,7 @@ message TranscriptWord {
   int64 end = 2;
   string text = 3;
   string speaker = 4;   // backend speaker label when diarizing; empty otherwise
+  float confidence = 5; // recognizer confidence in (0,1]; 0 => not reported by the backend
 }
 
 message TranscriptSegment {
@@ -889,6 +890,12 @@ message VADRequest {
   // PredictOptions.ModelIdentity for the full rationale. Empty means "no
   // identity supplied" and backends MUST skip the check.
   string ModelIdentity = 2;
+  // dst is the input audio path when the HTTP layer materialised an upload
+  // to a temp file. Nothing is written back. Empty means the samples are in
+  // `audio`. A request that sets dst does not also carry samples: the file is
+  // the input. In distributed mode FileStagingClient rewrites this to the
+  // worker-local path before the backend opens it.
+  string dst = 3;
 }
 
 message VADSegment {

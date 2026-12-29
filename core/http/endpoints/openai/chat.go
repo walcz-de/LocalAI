@@ -188,13 +188,48 @@ func applyAutoparserOverride(
 	reasoningConfig reason.Config,
 	existing []schema.Choice,
 ) []schema.Choice {
-	if len(chatDeltas) == 0 {
+	// With n > 1 each choice comes from its own completion, and chatDeltas
+	// holds only the last one's. Override every choice with the deltas of
+	// the completion it came from, keeping one choice per completion.
+	if len(existing) > 1 {
+		out := make([]schema.Choice, len(existing))
+		for i, ch := range existing {
+			out[i] = ch
+			if o, ok := autoparserChoice(ch.ChatDeltas, thinkingStartToken, reasoningConfig); ok {
+				o.Index = ch.Index
+				if ch.FinishReason != nil {
+					o.FinishReason = ch.FinishReason
+				}
+				o.Logprobs = ch.Logprobs
+				out[i] = o
+			}
+		}
+		return out
+	}
+	newChoice, ok := autoparserChoice(chatDeltas, thinkingStartToken, reasoningConfig)
+	if !ok {
 		return existing
+	}
+	if len(existing) > 0 && existing[0].Logprobs != nil {
+		newChoice.Logprobs = existing[0].Logprobs
+	}
+	return []schema.Choice{newChoice}
+}
+
+// autoparserChoice builds the choice of one completion from its autoparser
+// deltas. It reports false when the deltas carry no content or reasoning.
+func autoparserChoice(
+	chatDeltas []*pb.ChatDelta,
+	thinkingStartToken string,
+	reasoningConfig reason.Config,
+) (schema.Choice, bool) {
+	if len(chatDeltas) == 0 {
+		return schema.Choice{}, false
 	}
 	deltaContent := functions.ContentFromChatDeltas(chatDeltas)
 	deltaReasoning := functions.ReasoningFromChatDeltas(chatDeltas)
 	if deltaContent == "" && deltaReasoning == "" {
-		return existing
+		return schema.Choice{}, false
 	}
 	// Fallback for non-jinja models (issue #9985): when the C++ autoparser
 	// did not classify reasoning but the raw content still contains a known
@@ -221,11 +256,7 @@ func applyAutoparserOverride(
 	if deltaReasoning != "" {
 		message.Reasoning = &deltaReasoning
 	}
-	newChoice := schema.Choice{FinishReason: &stopReason, Index: 0, Message: message}
-	if len(existing) > 0 && existing[0].Logprobs != nil {
-		newChoice.Logprobs = existing[0].Logprobs
-	}
-	return []schema.Choice{newChoice}
+	return schema.Choice{FinishReason: &stopReason, Index: 0, Message: message}, true
 }
 
 // requestedToolNames names the tools a request already carries, so server-side
@@ -329,6 +360,12 @@ func ChatEndpoint(cl *config.ModelConfigLoader, ml *model.ModelLoader, evaluator
 		config, ok := c.Get(middleware.CONTEXT_LOCALS_KEY_MODEL_CONFIG).(*config.ModelConfig)
 		if !ok || config == nil {
 			return echo.ErrBadRequest
+		}
+
+		// n is optional and 0 means one choice; a negative n would skip the
+		// generation loop and answer with no choices at all.
+		if input.N < 0 {
+			return echo.NewHTTPError(http.StatusBadRequest, "invalid value for 'n'")
 		}
 
 		xlog.Debug("Chat endpoint configuration read", "config", config)
@@ -1031,7 +1068,7 @@ func ChatEndpoint(cl *config.ModelConfigLoader, ml *model.ModelLoader, evaluator
 				if input.StreamOptions != nil && input.StreamOptions.IncludeUsage {
 					trailerUsage := streamUsageFromTokenUsage(finalUsage, extraUsage)
 					trailerUsage.CompressionMeta = middleware.CompressionMetadata(c)
-					trailer := streamUsageTrailerJSON(id, input.Model, created, trailerUsage, serviceTier)
+					trailer := streamUsageTrailerJSON(id, input.Model, "chat.completion.chunk", created, trailerUsage, serviceTier)
 					_, _ = fmt.Fprintf(c.Response().Writer, "data: %s\n\n", trailer)
 				}
 
@@ -1347,13 +1384,13 @@ func ChatEndpoint(cl *config.ModelConfigLoader, ml *model.ModelLoader, evaluator
 				// If generation hit the max_tokens ceiling, report "length"
 				// instead of a natural "stop" (issue #9716). Mirrors the
 				// streaming path; tool/function finish reasons are untouched.
-				if reachedTokenBudget(tokenUsage.Completion, config.Maxtokens) {
-					for i := range result {
-						if result[i].FinishReason != nil && *result[i].FinishReason == FinishReasonStop {
-							lengthReason := FinishReasonLength
-							result[i].FinishReason = &lengthReason
-						}
-					}
+				// tokenUsage adds up the n completions, so it only describes a
+				// single choice when n is 1. With n > 1, ComputeChoices already
+				// checked each completion against its own token count, except
+				// for tool requests: their choice is built after it returns, so
+				// the sum is still the only signal there.
+				if (input.N <= 1 || shouldUseFn) && reachedTokenBudget(tokenUsage.Completion, config.Maxtokens) {
+					markLengthFinish(result)
 				}
 
 				evidence.apply(result)

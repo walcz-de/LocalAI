@@ -29,6 +29,11 @@ concurrency:
 jobs:
   tests:
     runs-on: ubuntu-latest
+    # The SARIF upload needs security-events, and a repository or fork whose
+    # default token is read-only does not grant it.
+    permissions:
+      contents: read
+      security-events: write
     env:
       GO111MODULE: on
     steps:

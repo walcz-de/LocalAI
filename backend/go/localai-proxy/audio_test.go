@@ -208,7 +208,7 @@ var _ = Describe("audio methods", func() {
 				"segments": []any{map[string]any{
 					"id": 0, "start": 0.5, "end": 1.25, "text": "hello world", "tokens": []int{1, 2},
 					"speaker": "SPEAKER_00",
-					"words":   []any{map[string]any{"start": 0.5, "end": 0.75, "text": "hello"}},
+					"words":   []any{map[string]any{"start": 0.5, "end": 0.75, "text": "hello", "confidence": 0.62}},
 				}},
 			})
 			in := writeInput("speech.wav", "RIFF-speech")
@@ -242,6 +242,7 @@ var _ = Describe("audio methods", func() {
 			Expect(seg.Words).To(HaveLen(1))
 			Expect(seg.Words[0].Start).To(Equal(int64(500 * time.Millisecond)))
 			Expect(seg.Words[0].Text).To(Equal("hello"))
+			Expect(seg.Words[0].Confidence).To(BeNumerically("~", 0.62, 1e-6))
 		})
 
 		It("sends diarize=false explicitly because the upstream defaults it on", func() {
@@ -405,6 +406,20 @@ var _ = Describe("audio methods", func() {
 			Expect(res.Segments).To(HaveLen(1))
 			Expect(res.Segments[0].Start).To(BeNumerically("==", 0.25))
 			Expect(res.Segments[0].End).To(BeNumerically("==", 1.5))
+		})
+
+		It("uploads Dst as a multipart file and does not send samples", func() {
+			p := loadProxy(up, nil)
+			up.replyJSON("/v1/vad", map[string]any{"segments": []any{map[string]any{"start": 0.0, "end": 1.0}}})
+			res, err := p.VAD(&pb.VADRequest{Dst: writeInput("clip.wav", "RIFF-clip"), Audio: []float32{0.5}})
+			Expect(err).NotTo(HaveOccurred())
+			req := up.last()
+			Expect(req.Path).To(Equal("/v1/vad"))
+			Expect(req.Files).To(Equal(map[string]string{"file": "RIFF-clip"}))
+			Expect(req.Fields).To(Equal(map[string]string{"model": "remote-model"}))
+			Expect(req.JSON).To(BeNil())
+			Expect(res.Segments).To(HaveLen(1))
+			Expect(res.Segments[0].End).To(BeNumerically("==", 1.0))
 		})
 	})
 

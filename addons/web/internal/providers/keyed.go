@@ -7,9 +7,11 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"net/url"
 	"regexp"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/mudler/LocalAI/pkg/web/search"
 )
@@ -21,8 +23,10 @@ const (
 	GoogleEndpoint = "https://www.googleapis.com/customsearch/v1"
 	// KeenableEndpoint is the search with a key; the keyless search is the
 	// same address with /public appended.
-	KeenableEndpoint = "https://api.keenable.ai/v1/search"
-	SofyaEndpoint    = "https://sofya.co/v1/search"
+	KeenableEndpoint  = "https://api.keenable.ai/v1/search"
+	SofyaEndpoint     = "https://sofya.co/v1/search"
+	SearchAPIEndpoint = "https://www.searchapi.io/api/v1/search"
+	ExaEndpoint       = "https://api.exa.ai/search"
 )
 
 // ErrNoKey is returned by a constructor given an empty or malformed key.
@@ -342,5 +346,187 @@ func (s *sofya) Search(ctx context.Context, q search.Query) ([]search.Result, er
 			snippet = r[i].Content
 		}
 		return r[i].Title, r[i].URL, snippet
+	}), nil
+}
+
+// --- SearchApi ------------------------------------------------------------
+
+type searchAPI struct {
+	keyed
+	key string
+}
+
+// NewSearchAPI returns the SearchApi provider, which answers with Google's
+// web results. The key is sent as a bearer token in the Authorization header.
+func NewSearchAPI(endpoint, key string) (search.Provider, error) {
+	if !ValidKey(key) {
+		return nil, ErrNoKey
+	}
+	k, err := newKeyed(SearchAPI, "SearchApi", endpoint)
+	if err != nil {
+		return nil, err
+	}
+	return &searchAPI{keyed: k, key: key}, nil
+}
+
+var searchAPIFreshness = map[string]string{"day": "last_day", "week": "last_week", "month": "last_month", "year": "last_year"}
+
+// searchAPINoResults is the sentence SearchApi puts in the error field of a
+// successful answer when Google found nothing. Any other error in a 200 means
+// the search did not run.
+const searchAPINoResults = "Google didn't return any results."
+
+func (s *searchAPI) Search(ctx context.Context, q search.Query) ([]search.Result, error) {
+	u := *s.endpoint
+	v := u.Query()
+	v.Set("engine", "google")
+	text := q.Text
+	if q.Site != "" {
+		text += " site:" + q.Site
+	}
+	v.Set("q", text)
+	v.Set("safe", "active")
+	if f := searchAPIFreshness[q.Freshness]; f != "" {
+		v.Set("time_period", f)
+	}
+	// Google takes no result count any more: a page holds up to ten results
+	// and asking for fewer can return fewer than asked, so the count is
+	// applied to the answer below.
+	u.RawQuery = v.Encode()
+	req, err := newRequest(ctx, http.MethodGet, &u, nil)
+	if err != nil {
+		return nil, err
+	}
+	req.Header.Set("Authorization", "Bearer "+s.key)
+	body, err := s.do(req)
+	if err != nil {
+		return nil, err
+	}
+	// Only these fields are read. The rows also carry the favicon and a
+	// thumbnail as inline base64 images, and the answer holds blocks beside
+	// the organic results (videos, recipes, related questions): none of that
+	// reaches the model.
+	var doc struct {
+		Metadata struct {
+			Status string `json:"status"`
+		} `json:"search_metadata"`
+		Error   string `json:"error"`
+		Organic []struct {
+			Title   string `json:"title"`
+			Link    string `json:"link"`
+			Snippet string `json:"snippet"`
+			Domain  string `json:"domain"`
+		} `json:"organic_results"`
+	}
+	if json.Unmarshal(body, &doc) != nil {
+		return nil, s.badJSON()
+	}
+	if doc.Error != "" && doc.Error != searchAPINoResults {
+		return nil, fmt.Errorf("%w: SearchApi could not run the search", search.ErrProvider)
+	}
+	if doc.Organic == nil && doc.Error == "" && doc.Metadata.Status != "Success" {
+		return nil, s.badJSON()
+	}
+	r := doc.Organic
+	out := results(len(r), func(i int) (string, string, string) {
+		title, snippet := r[i].Title, r[i].Snippet
+		if title == "" {
+			title = r[i].Domain
+		}
+		// Some links, often among the first, are a google.com/goto redirect
+		// rather than the page's address. The link stays as Google gave it;
+		// the snippet names the site, which the link does not.
+		if r[i].Domain != "" && isGoogleRedirect(r[i].Link) {
+			snippet = strings.TrimSpace("(" + r[i].Domain + ") " + snippet)
+		}
+		return title, r[i].Link, snippet
+	})
+	if q.MaxResults > 0 && len(out) > q.MaxResults {
+		out = out[:q.MaxResults]
+	}
+	return out, nil
+}
+
+// isGoogleRedirect reports whether link is Google's goto redirect, which
+// does not name the site it leads to.
+func isGoogleRedirect(link string) bool {
+	u, err := url.Parse(strings.TrimSpace(link))
+	if err != nil {
+		return false
+	}
+	h := u.Hostname()
+	return (h == "google.com" || strings.HasSuffix(h, ".google.com")) && u.Path == "/goto"
+}
+
+// --- Exa ------------------------------------------------------------------
+
+type exa struct {
+	keyed
+	key string
+}
+
+// NewExa returns the Exa search provider. The key is sent in the x-api-key
+// header.
+func NewExa(endpoint, key string) (search.Provider, error) {
+	if !ValidKey(key) {
+		return nil, ErrNoKey
+	}
+	k, err := newKeyed(Exa, "Exa", endpoint)
+	if err != nil {
+		return nil, err
+	}
+	return &exa{keyed: k, key: key}, nil
+}
+
+// exaFreshness is the length of the publication window of each freshness:
+// Exa takes a start date, not a relative range. The windows are fixed rolling
+// lengths, because a calendar month back from the 29th to the 31st normalizes
+// into the current month (AddDate(0, -1, 0) on March 31 gives March 3).
+var exaFreshness = map[string]time.Duration{
+	"day":   24 * time.Hour,
+	"week":  7 * 24 * time.Hour,
+	"month": 30 * 24 * time.Hour,
+	"year":  365 * 24 * time.Hour,
+}
+
+func (e *exa) Search(ctx context.Context, q search.Query) ([]search.Result, error) {
+	// Highlights are the passages of each page that answer the query, so a
+	// result carries a snippet and not the page.
+	in := map[string]any{
+		"query":      q.Text,
+		"type":       "auto",
+		"numResults": q.MaxResults,
+		"contents":   map[string]any{"highlights": true},
+	}
+	if window, ok := exaFreshness[q.Freshness]; ok {
+		in["startPublishedDate"] = time.Now().UTC().Add(-window).Format(time.RFC3339)
+	}
+	if q.Site != "" {
+		in["includeDomains"] = []string{q.Site}
+	}
+	raw, _ := json.Marshal(in)
+	req, err := newRequest(ctx, http.MethodPost, e.endpoint, raw)
+	if err != nil {
+		return nil, err
+	}
+	req.Header.Set("x-api-key", e.key)
+	req.Header.Set("x-exa-integration", "localai")
+	body, err := e.do(req)
+	if err != nil {
+		return nil, err
+	}
+	var doc struct {
+		Results []struct {
+			Title      string   `json:"title"`
+			URL        string   `json:"url"`
+			Highlights []string `json:"highlights"`
+		} `json:"results"`
+	}
+	if json.Unmarshal(body, &doc) != nil {
+		return nil, e.badJSON()
+	}
+	r := doc.Results
+	return results(len(r), func(i int) (string, string, string) {
+		return r[i].Title, r[i].URL, strings.Join(r[i].Highlights, " … ")
 	}), nil
 }

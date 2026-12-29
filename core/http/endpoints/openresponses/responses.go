@@ -295,8 +295,7 @@ func ResponsesEndpoint(cl *config.ModelConfigLoader, ml *model.ModelLoader, eval
 
 				if bgErr != nil {
 					xlog.Error("Background response failed", "response_id", responseID, "error", bgErr)
-					now := time.Now().Unix()
-					_ = store.UpdateStatus(responseID, schema.ORStatusFailed, &now)
+					failBackgroundResponse(store, responseID, createdAt, input, bgErr)
 					return
 				}
 
@@ -1527,6 +1526,34 @@ func handleBackgroundStream(ctx context.Context, store *ResponseStore, responseI
 }
 
 // bufferEvent stores an SSE event in the response store for streaming resume
+// failBackgroundResponse records a failed background response: the stored
+// response carries the error so a poll can tell why it failed, and a streamed
+// one gets a terminal response.failed event so a resumed stream does not just
+// stop after response.in_progress. A response that already ended (for example
+// one that was cancelled) is left as it is.
+func failBackgroundResponse(store *ResponseStore, responseID string, createdAt int64, input *schema.OpenResponsesRequest, cause error) {
+	if status, err := store.statusOf(responseID); err != nil || isTerminalStatus(status) {
+		return
+	}
+	now := time.Now().Unix()
+	failed := buildORResponse(responseID, createdAt, &now, schema.ORStatusFailed, input, []schema.ORItemField{}, nil, true)
+	failed.Error = &schema.ORError{Type: "server_error", Message: cause.Error()}
+	if input.Stream {
+		// The event goes in before the end status: a resume that reads the
+		// status first relies on the events being complete by then.
+		event := &schema.ORStreamEvent{
+			Type:     "response.failed",
+			Response: failed,
+			Error:    &schema.ORErrorPayload{Type: "server_error", Message: cause.Error()},
+		}
+		normalizeORStreamEvent(event, nil)
+		if err := store.AppendEventNext(responseID, event); err != nil {
+			xlog.Error("Failed to buffer response.failed event", "response_id", responseID, "error", err)
+		}
+	}
+	_ = store.UpdateResponse(responseID, failed)
+}
+
 func bufferEvent(store *ResponseStore, responseID string, toolNames map[string]namespacedTool, event *schema.ORStreamEvent) {
 	normalizeORStreamEvent(event, toolNames)
 	if err := store.AppendEvent(responseID, event); err != nil {
@@ -1674,6 +1701,15 @@ func handleOpenResponsesNonStream(c echo.Context, responseID string, createdAt i
 				assistantMsg := schema.Message{Role: "assistant", Content: result, ToolCalls: toolCalls}
 				openAIReq.Messages = append(openAIReq.Messages, assistantMsg)
 
+				// Keep the text the model wrote before the calls.
+				if textContent != "" {
+					outputItems = append(outputItems, schema.ORItemField{
+						Type: "message", ID: fmt.Sprintf("msg_%s", uuid.New().String()),
+						Status: "completed", Role: "assistant",
+						Content: []schema.ORContentPart{makeOutputTextPart(textContent)},
+					})
+				}
+
 				// Execute each MCP tool call and append results
 				for _, tc := range toolCalls {
 					if mcpExecutor == nil || !mcpExecutor.IsTool(tc.FunctionCall.Name) {
@@ -1731,9 +1767,10 @@ func handleOpenResponsesNonStream(c echo.Context, responseID string, createdAt i
 			})
 		}
 
-		// If we have no output items but the model did produce output, include the cleaned result as a message
+		// If we have no output items but the model did produce output, include the cleaned result as a message.
+		// Only this round's items count: a message from an earlier MCP round is not the answer.
 		hasMessageItem := false
-		for _, item := range outputItems {
+		for _, item := range outputItems[len(mcpTrail):] {
 			if item.Type == "message" {
 				hasMessageItem = true
 				break
@@ -1881,6 +1918,9 @@ func handleOpenResponsesStream(c echo.Context, responseID string, createdAt int6
 	var currentMessageID string
 	var currentContentIndex int
 	var lastEmittedToolCallCount int
+	// callItemIDs holds the id of each function_call item streamed in this
+	// iteration, by position, so response.completed reuses it.
+	var callItemIDs []string
 	outputIndex := 0
 	inToolCallMode := false
 
@@ -1929,6 +1969,7 @@ func handleOpenResponsesStream(c echo.Context, responseID string, createdAt int6
 				extractor.Reset()
 				currentMessageID = ""
 				lastEmittedToolCallCount = 0
+				callItemIDs = nil
 				currentReasoningID = ""
 
 				predInput = evaluator.TemplateMessages(*openAIReq, openAIReq.Messages, cfg, funcs, shouldUseFn)
@@ -1943,8 +1984,12 @@ func handleOpenResponsesStream(c echo.Context, responseID string, createdAt int6
 
 			// openMessage emits output_item.added and content_part.added for a
 			// new message item, which the text deltas then fill.
+			// messageOutputIndex is where the message item was added:
+			// outputIndex moves on when function calls are streamed after it.
+			messageOutputIndex := 0
 			openMessage := func() {
 				outputIndex++
+				messageOutputIndex = outputIndex
 				currentMessageID = fmt.Sprintf("msg_%s", uuid.New().String())
 				messageItem := &schema.ORItemField{
 					Type:    "message",
@@ -2027,6 +2072,7 @@ func handleOpenResponsesStream(c echo.Context, responseID string, createdAt int6
 					for i := lastEmittedToolCallCount; i < len(partialResults); i++ {
 						tc := partialResults[i]
 						toolCallID := fmt.Sprintf("fc_%s", uuid.New().String())
+						callItemIDs = append(callItemIDs, toolCallID)
 						outputIndex++
 
 						// Emit function_call item added
@@ -2097,6 +2143,7 @@ func handleOpenResponsesStream(c echo.Context, responseID string, createdAt int6
 					for i := lastEmittedToolCallCount; i < len(jsonResults); i++ {
 						tc := jsonResults[i]
 						toolCallID := fmt.Sprintf("fc_%s", uuid.New().String())
+						callItemIDs = append(callItemIDs, toolCallID)
 						outputIndex++
 
 						functionCallItem := &schema.ORItemField{
@@ -2435,6 +2482,39 @@ func handleOpenResponsesStream(c echo.Context, responseID string, createdAt int6
 						})
 					}
 
+					// Text the model wrote before the calls was streamed into a
+					// message item: finish it and keep it in the trail, or the
+					// client is left with an open item and the completed
+					// response loses the text.
+					if currentMessageID != "" && textContent != "" {
+						textPart := makeOutputTextPart(textContent)
+						if !inToolCallMode {
+							sendSSEEvent(c, toolNames, &schema.ORStreamEvent{
+								Type: "response.output_text.done", SequenceNumber: sequenceNumber,
+								ItemID: currentMessageID, OutputIndex: &messageOutputIndex, ContentIndex: &currentContentIndex,
+								Text: strPtr(textContent), Logprobs: emptyLogprobs(),
+							})
+							sequenceNumber++
+							sendSSEEvent(c, toolNames, &schema.ORStreamEvent{
+								Type: "response.content_part.done", SequenceNumber: sequenceNumber,
+								ItemID: currentMessageID, OutputIndex: &messageOutputIndex, ContentIndex: &currentContentIndex,
+								Part: &textPart,
+							})
+							sequenceNumber++
+						}
+						messageItem := &schema.ORItemField{
+							Type: "message", ID: currentMessageID, Status: "completed",
+							Role: "assistant", Content: []schema.ORContentPart{textPart},
+						}
+						sendSSEEvent(c, toolNames, &schema.ORStreamEvent{
+							Type: "response.output_item.done", SequenceNumber: sequenceNumber,
+							OutputIndex: &messageOutputIndex, Item: messageItem,
+						})
+						sequenceNumber++
+						collectedOutputItems = append(collectedOutputItems, *messageItem)
+						mcpTrailItems = append(mcpTrailItems, *messageItem)
+					}
+
 					for idx, tc := range toolCalls {
 						tcID := schemaToolCalls[idx].ID
 
@@ -2563,6 +2643,7 @@ func handleOpenResponsesStream(c echo.Context, responseID string, createdAt int6
 			for i := lastEmittedToolCallCount; i < len(toolCalls); i++ {
 				tc := toolCalls[i]
 				toolCallID := fmt.Sprintf("fc_%s", uuid.New().String())
+				callItemIDs = append(callItemIDs, toolCallID)
 				outputIndex++
 
 				functionCallItem := &schema.ORItemField{
@@ -2618,9 +2699,12 @@ func handleOpenResponsesStream(c echo.Context, responseID string, createdAt int6
 				Content: []schema.ORContentPart{makeOutputTextPartWithLogprobs(textContent, lastStreamLogprobs)},
 			})
 		}
-		// Add tool call items
-		for _, tc := range toolCalls {
+		// Add tool call items, with the ids they were streamed under
+		for i, tc := range toolCalls {
 			toolCallID := fmt.Sprintf("fc_%s", uuid.New().String())
+			if i < len(callItemIDs) {
+				toolCallID = callItemIDs[i]
+			}
 			allOutputItems = append(allOutputItems, schema.ORItemField{
 				Type:      "function_call",
 				ID:        toolCallID,
