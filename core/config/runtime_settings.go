@@ -22,6 +22,7 @@ type RuntimeSettings struct {
 	MaxActiveBackends         *int  `json:"max_active_backends,omitempty"`         // Maximum number of active backends (0 = unlimited, 1 = single backend mode)
 	OfficialLibraries         *bool `json:"official_libraries,omitempty"`          // Read the shipped default library sources of add-ons, backends and models
 	AutoUpgradeBackends       *bool `json:"auto_upgrade_backends,omitempty"`       // Automatically upgrade backends when new versions are detected
+	KeepPreviousVersions      *bool `json:"keep_previous_versions,omitempty"`      // Keep the version an update replaced, of each backend and model, for a roll back
 	AutoUpgradeAddons         *bool `json:"auto_upgrade_addons,omitempty"`         // Automatically upgrade installed add-ons when their library lists a newer version
 	PreferDevelopmentBackends *bool `json:"prefer_development_backends,omitempty"` // Display/download preference; installed alias resolver changes require restart
 	// Memory Reclaimer settings (works with GPU if available, otherwise RAM)
@@ -55,6 +56,11 @@ type RuntimeSettings struct {
 	TracingMaxItems      *int    `json:"tracing_max_items,omitempty"`
 	TracingMaxBodyBytes  *int    `json:"tracing_max_body_bytes,omitempty"` // Per-body cap in bytes; 0 disables the cap
 	EnableBackendLogging *bool   `json:"enable_backend_logging,omitempty"`
+
+	// The stored logs of the backends that this process starts.
+	BackendLogsPersist       *bool `json:"backend_logs_persist,omitempty"`
+	BackendLogsMaxSizeMB     *int  `json:"backend_logs_max_size_mb,omitempty"`
+	BackendLogsRetentionDays *int  `json:"backend_logs_retention_days,omitempty"`
 
 	// Security/CORS settings
 	CORS             *bool   `json:"cors,omitempty"`

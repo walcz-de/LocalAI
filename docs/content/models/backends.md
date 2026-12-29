@@ -105,9 +105,9 @@ LocalAI keeps no earlier version of a backend once an upgrade has finished, so
 there is no size column and no rollback after the fact.
 
 **Admin → Logs** (`/app/backend-logs`) shows what each model printed, and why a
-model did not start. The list on the left has three groups: models that did not
-start, models that are loaded, and models that are not loaded but whose output
-is still kept. On a cluster the list includes the logs of every worker. The log
+model did not start or crashed. The list on the left has four groups: models that
+did not start, models whose backend crashed, models that are loaded, and models
+that are not loaded but whose output is still kept. On a cluster the list includes the logs of every worker. The log
 page of a worker and the **Logs** tab of a model use the same viewer.
 
 - **Problems** and **Errors** keep only the lines that report one. The level
@@ -136,6 +136,62 @@ what to try next. That a load failed comes from the server, not from the text of
 the log (see [Outcomes of model loads]({{% relref "/administration/distributed-mode" %}}#outcomes-of-model-loads)).
 A backend that fails before it starts a process has no log, so you see only the
 error of the server.
+
+#### How a process ended
+
+The log shows a row where a backend process started and where it ended:
+
+- **Crashed**: the process ended with an error code, or a signal ended it, and
+  LocalAI did not stop it. The row gives the exit code or the signal. LocalAI does
+  not know who sent a signal. The kernel also uses `SIGKILL` when the memory runs
+  out, so look at the log of the system when you see it.
+- **Stopped**: LocalAI stopped the process, and the row says why: an unload, the
+  idle or busy watchdog, memory, the limit of loaded models, a model group, room
+  on a worker, a failed load, a new version of the backend, or a shutdown.
+- **Ended by itself** with exit code 0, or **asked to end from outside LocalAI**
+  with a signal such as `SIGTERM`.
+- **How it ended is not known**: LocalAI itself ended without a shutdown, so
+  nobody saw the end of the process.
+
+**Earlier run** marks a process that a newer one replaced. The list next to the
+search shows the lines of one earlier process alone. When a model crashed and nothing
+runs in its place, the viewer shows how the process ended, the last error that it
+printed and **Load again**. The Overview page lists the crash under
+[Needs you]({{% relref "/administration/overview#needs-you" %}}).
+
+The name of a signal needs Linux 6.15 or later. On other systems the row says only
+that a signal ended the process. There are no such rows for a backend that LocalAI
+does not start as a process, such as an external gRPC address.
+
+#### Where the logs are kept
+
+LocalAI stores what the backends print, and the records of their processes, so that
+both survive a restart:
+
+| Where | Directory |
+|---|---|
+| The server | `<data path>/backend-logs` |
+| A worker | `<data path>/worker-backend-logs/<hash of the node name>`, or under `<models path>/../data` when the worker has no `--data-path` |
+
+- The files are at most 100 MiB in total and are deleted after 7 days. The oldest
+  lines go first. Change this with `--backend-logs-max-size-mb` and
+  `--backend-logs-retention-days`, or on the Settings page for the server.
+- A line longer than 16 KiB is cut in the file.
+- A backend can print prompts, answers and tokens. Only the operating system user
+  that runs LocalAI can read the files, and the API and the page are for
+  administrators only. The lines are not encrypted.
+- The output of a [zero-retention request]({{% relref "/features/chats-and-agents/incognito" %}})
+  is not stored.
+- `--no-backend-logs-persist`, or **Keep backend logs on disk** in the settings,
+  keeps the logs in memory only and deletes what was stored.
+- After a restart the viewer shows the last lines of each model, as before it.
+- In a container, put the data path on a volume. Without one, a new container
+  starts with no logs.
+
+`GET /api/backend-runs` lists the processes (administrators only), and
+`GET /api/backend-logs/{model}?run={id}` returns the last stored lines of one of them.
+When the disk is full or not writable the logs stay in memory, and the Logs page
+says so.
 
 A model that runs on several workers has a button for each worker, with its
 state. **All** shows the lines of all of them together. Their order is
@@ -399,8 +455,9 @@ so every frontend and the history (`errorKey`) have it.
 until the new one has started once. After the new build is moved into place
 and its metadata is written, LocalAI starts it from its final path, the way a
 model load starts a backend, on a free local port of its own, and waits up to
-40 seconds for it to answer a health check. Then it stops it again. Only when
-the new build answered is the previous build deleted.
+40 seconds for it to answer a health check. Then it stops it again. When
+the new build answered, the previous build is kept for a
+[roll back](#going-back-to-the-previous-build), or deleted when keeping is off.
 
 When the new build exits, or does not answer in time, LocalAI puts the previous
 build and its metadata back, registers the backends again, and ends the job
@@ -414,10 +471,37 @@ for diagnosis next to the previous one (`<name>.backup`). The next upgrade
 moves that previous build to `<name>.backup.kept-<time>` instead of deleting
 it.
 
-A forced reinstall of an installed backend (`force: true`) keeps the replaced
-build in the same way. A first install starts nothing.
+A forced reinstall of an installed backend (`force: true`) puts the replaced
+build back in the same way when the new one does not start. A first install starts nothing.
 
-Limits of the start check:
+#### Going back to the previous build
+
+LocalAI keeps the build that the last upgrade of a gallery or library backend
+replaced, next to the installed one. **Roll back** in the
+[history of the Changes page]({{% relref "/administration/activity#roll-back" %}})
+puts it back. Nothing is downloaded, so it also works offline.
+
+- One build is kept for each backend. The next upgrade replaces it, and removing
+  the backend removes it.
+- The kept build is started once as a check, like a new build. If it does not
+  start, the installed build stays.
+- Models that run on the backend stop. Their next load uses the build that is
+  now installed.
+- The backend is then on hold: automatic updates skip it (`held: true` in
+  `GET /api/backends/updates`) until you update it, release the hold, or undo
+  the roll back.
+- A meta backend has no build of its own. Roll back the build it points at.
+- A backend that the system provides is never upgraded, so nothing is kept.
+- With backend installs turned off (`--disable-backend-install`) a roll back is
+  refused.
+- When the disk runs low, a cleanup can delete a kept build. The history then
+  offers no roll back.
+
+A kept build uses as much disk space as the installed one. **Previous versions**
+on the History tab shows the size and deletes them. Turn keeping off with
+`keep_previous_versions` in the settings, or `--keep-previous-versions=false`.
+
+#### Limits of the start check
 
 - It proves that the build starts and listens. It loads no model, so it does
   not prove that a model loads, or that it loads on the GPU. A build that starts
@@ -642,7 +726,7 @@ backends or system path and exit with an error instead of installing one.
 
 ## The backend library and the generated gallery
 
-The backend library, `gallery/backends/index.yaml`, is the **source of truth** of the backends, the way the model library is for the models. Edits go there. The backend gallery, `backend/index.yaml`, is a **generated copy** of it. It stays only so that releases from before the cutover, which read the gallery, keep working. Never edit it by hand; CI fails when it differs from the generated copy.
+The backend library, `gallery/backends/index.yaml`, is the **source of truth** of the backends, the way the model library is for the models. Edits go there. The backend gallery, `backend/index.yaml`, is a **generated copy** of it. It stays only so that releases from before the cutover, which read the gallery, keep working. Never edit it by hand; CI fails when it differs from the generated copy. LocalAI reads the library from the index mirror, `https://index.localai.io/backend-library`, first and from GitHub second; see [the backend library]({{% relref "/addons/install-and-update#the-backend-library" %}}).
 
 An entry of the library is one backend image for one platform, pinned by a digest. It carries what the gallery carried: the name, `alias`, `description`, `license`, `urls`, `tags`, an `icon` URL, the ordered `mirrors` and the `capabilities` map of a meta backend. A development image (a `master-` tag) keeps its tag and has no digest in the library; the install pins it. The [Add-ons page]({{% relref "/addons/install-and-update#a-backend-entry" %}}) lists every field.
 
@@ -825,7 +909,7 @@ For getting started, see the available backends in LocalAI here: https://github.
 LocalAI supports various types of backends:
 
 - **LLM Backends**: For running language models (e.g., llama.cpp, vLLM, vllm.cpp, SGLang, transformers, MLX, the experimental [Strata engine]({{% relref "/models/engines/strata" %}}) (NVIDIA CUDA, AMD ROCm, Intel SYCL, Apple Metal, prebuilt engine packages), the experimental [colibri engine]({{% relref "/models/engines/colibri" %}}) (very large mixture-of-experts models with the experts streamed from disk; CPU, Vulkan, Apple Metal), and [RKLLM on Rockchip NPUs]({{% relref "/models/engines/rkllm" %}}) through the cloud-proxy backend)
-- **Speech-to-Text Backends**: For transcription, forced alignment and speaker diarization (e.g., whisper.cpp, parakeet.cpp, moss-transcribe.cpp, [NeMo-Speech.cpp]({{%relref "/models/engines/nemo-speech-cpp" %}}), faster-whisper, [Whisper-Medusa]({{%relref "/models/engines/whisper-medusa" %}}), FunASR/SenseVoice, NeMo, [audio.cpp]({{%relref "/models/engines/audio-cpp" %}}))
+- **Speech-to-Text Backends**: For transcription, forced alignment and speaker diarization (e.g., whisper.cpp, parakeet.cpp, moss-transcribe.cpp, [NeMo-Speech.cpp]({{%relref "/models/engines/nemo-speech-cpp" %}}), FunASR/SenseVoice, [audio.cpp]({{%relref "/models/engines/audio-cpp" %}}))
 - **Text-to-Speech Backends**: For speech synthesis (e.g., piper, Kokoro, `vibevoice-cpp`, `qwen3-tts-cpp`, [NeMo-Speech.cpp]({{%relref "/models/engines/nemo-speech-cpp" %}}), [audio.cpp]({{%relref "/models/engines/audio-cpp" %}}))
 - **Sound Generation Backends**: For music and audio generation (e.g., `acestep-cpp`, [audio.cpp]({{%relref "/models/engines/audio-cpp" %}}))
 - **Sound Classification Backends**: For sound-event classification / audio tagging - identifying everyday sounds like baby cry, glass breaking, alarms (e.g., ced.cpp)

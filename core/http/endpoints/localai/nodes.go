@@ -235,6 +235,17 @@ type registerOptions struct {
 	workerToken string
 	// secretRequired refuses a registration that proves nothing.
 	secretRequired bool
+	// loopGuard refuses a worker that would make a loop (WithLoopGuard).
+	loopGuard func(labels map[string]string) error
+}
+
+// WithLoopGuard refuses the registration of a worker for which guard returns
+// an error, with 409 and that error. A LocalAI instance that joins as a worker
+// says which instance it is in its labels, and the guard refuses the instance
+// itself and the instance that this one joined: the two would serve each
+// other's models in a loop. The check runs before a join token is spent.
+func WithLoopGuard(guard func(labels map[string]string) error) RegisterOption {
+	return func(o *registerOptions) { o.loopGuard = guard }
 }
 
 // WithRegistrationSecret makes a registration prove who the worker is: a join
@@ -357,6 +368,11 @@ func RegisterNodeEndpoint(registry *nodes.NodeRegistry, expectedToken string, au
 		var req RegisterNodeRequest
 		if err := c.Bind(&req); err != nil {
 			return c.JSON(http.StatusBadRequest, nodeError(http.StatusBadRequest, "invalid request body"))
+		}
+		if opts.loopGuard != nil {
+			if err := opts.loopGuard(req.Labels); err != nil {
+				return c.JSON(http.StatusConflict, nodeError(http.StatusConflict, err.Error()))
+			}
 		}
 
 		// A worker that joined with a worker invite proves who it is with its
@@ -1054,6 +1070,11 @@ func HeartbeatEndpoint(registry *nodes.NodeRegistry, _ ...RegisterOption) echo.H
 		// Also when 0: a worker that went back to an older version sends none.
 		if err := registry.SetReclaimProtocol(ctx, id, update.ReclaimProtocol); err != nil {
 			xlog.Warn("Failed to record the reclaim protocol of a node", "id", id, "error", err)
+		}
+		if update.BackendRuns != nil {
+			if err := registry.SetBackendRuns(ctx, id, *update.BackendRuns); err != nil {
+				xlog.Warn("Failed to store the backend processes of a node", "id", id, "error", err)
+			}
 		}
 		reply := map[string]any{"message": "heartbeat received"}
 		if update.WantLimits {
@@ -1760,6 +1781,10 @@ func NodeBackendLogsLinesEndpoint(registry *nodes.NodeRegistry, registrationToke
 		}
 
 		path := "/v1/backend-logs/" + url.PathEscape(modelID)
+		run := c.QueryParam("run")
+		if run != "" {
+			path += "?run=" + url.QueryEscape(run)
+		}
 		resp, err := proxyHTTPToWorker(ctx, dialFor, node.ID, host, path, registrationToken)
 		if err != nil {
 			return c.JSON(http.StatusBadGateway, nodeError(http.StatusBadGateway, fmt.Sprintf("failed to reach worker: %v", err)))
@@ -1768,8 +1793,59 @@ func NodeBackendLogsLinesEndpoint(registry *nodes.NodeRegistry, registrationToke
 
 		c.Response().Header().Set("Content-Type", "application/json")
 		c.Response().WriteHeader(resp.StatusCode)
-		io.Copy(c.Response(), resp.Body)
-		return nil
+		if resp.StatusCode != http.StatusOK || run != "" {
+			_, err := io.Copy(c.Response(), resp.Body)
+			return err
+		}
+		body, err := io.ReadAll(resp.Body)
+		if err != nil {
+			return err
+		}
+		var lines []model.BackendLogLine
+		if json.Unmarshal(body, &lines) == nil {
+			registry.LastLogs().Replace(nodeID, modelID, lines)
+		}
+		_, err = c.Response().Write(body)
+		return err
+	}
+}
+
+// keepRelayedLog remembers what a worker streams, for when it is gone.
+func keepRelayedLog(logs *nodes.LastLogs, nodeID, modelID string, msg []byte) {
+	var m struct {
+		Type  string                 `json:"type"`
+		Lines []model.BackendLogLine `json:"lines"`
+		Line  *model.BackendLogLine  `json:"line"`
+	}
+	if json.Unmarshal(msg, &m) != nil {
+		return
+	}
+	switch {
+	case m.Type == "initial":
+		logs.Replace(nodeID, modelID, m.Lines)
+	case m.Type == "line" && m.Line != nil:
+		logs.Append(nodeID, modelID, *m.Line)
+	}
+}
+
+// NodeLastBackendLogEndpoint returns the end of a worker's log that this
+// frontend relayed before.
+// @Summary Read the last known log of a model on a worker
+// @Description Returns the lines that this frontend last relayed from the worker to a viewer, and when. Use it when the worker does not answer. It is not complete: it holds up to 500 lines, nothing that the backend printed later, and nothing of a log that nobody opened on this frontend since it started. Admin only.
+// @Tags Nodes
+// @Produce json
+// @Param id path string true "Node ID"
+// @Param modelId path string true "Model ID"
+// @Success 200 {object} nodes.LastLog
+// @Failure 404 {object} map[string]any "This frontend has no lines of this log"
+// @Router /api/nodes/{id}/backend-logs/{modelId}/last-known [get]
+func NodeLastBackendLogEndpoint(registry *nodes.NodeRegistry) echo.HandlerFunc {
+	return func(c echo.Context) error {
+		log, ok := registry.LastLogs().Get(c.Param("id"), c.Param("modelId"))
+		if !ok {
+			return c.JSON(http.StatusNotFound, nodeError(http.StatusNotFound, "this frontend has no lines of this log"))
+		}
+		return c.JSON(http.StatusOK, log)
 	}
 }
 
@@ -1839,6 +1915,7 @@ func NodeBackendLogsWSEndpoint(registry *nodes.NodeRegistry, registrationToken s
 				if err != nil {
 					return
 				}
+				keepRelayedLog(registry.LastLogs(), nodeID, modelID, msg)
 				if err := browserWS.WriteMessage(msgType, msg); err != nil {
 					return
 				}

@@ -8,6 +8,7 @@ import (
 	"maps"
 	"os"
 	"path/filepath"
+	"slices"
 	"sync"
 	"time"
 
@@ -15,6 +16,7 @@ import (
 	"github.com/mudler/LocalAI/core/gallery"
 	"github.com/mudler/LocalAI/core/services/galleryop"
 	"github.com/mudler/LocalAI/core/services/workerctl"
+	"github.com/mudler/LocalAI/pkg/model"
 	"github.com/mudler/xlog"
 )
 
@@ -88,7 +90,7 @@ func (s *backendSupervisor) installBackend(req workerctl.BackendInstallRequest, 
 				// reports the specific reason.
 				xlog.Warn("Process for this model replica must not be reused; restarting it",
 					"backend", req.Backend, "model", req.ModelID, "replica", req.ReplicaIndex, "addr", addr)
-				if err := s.stopBackendExact(processKey, false); err != nil {
+				if err := s.stopBackendExactFor(processKey, false, model.StopReplaced); err != nil {
 					return "", fmt.Errorf("stopping mismatched backend process before reinstall: %w", err)
 				}
 			case s.isRunning(processKey):
@@ -97,7 +99,7 @@ func (s *backendSupervisor) installBackend(req workerctl.BackendInstallRequest, 
 			default:
 				xlog.Warn("Stale process entry for backend (dead process); cleaning up before reinstall",
 					"backend", req.Backend, "model", req.ModelID, "replica", req.ReplicaIndex, "addr", addr)
-				if err := s.stopBackendExact(processKey, false); err != nil {
+				if err := s.stopBackendExactFor(processKey, false, model.StopReplaced); err != nil {
 					xlog.Warn("Failed to clean up stale process entry", "processKey", processKey, "error", err)
 				}
 			}
@@ -116,7 +118,7 @@ func (s *backendSupervisor) installBackend(req workerctl.BackendInstallRequest, 
 		for _, key := range toStop {
 			xlog.Info("Force install: stopping running backend before reinstall",
 				"backend", req.Backend, "processKey", key)
-			if err := s.stopBackendExact(key, true); err != nil {
+			if err := s.stopBackendExactFor(key, true, model.StopBackendChange); err != nil {
 				return "", fmt.Errorf("stopping running backend before reinstall: %w", err)
 			}
 		}
@@ -223,26 +225,10 @@ const upgradeCheckKeySuffix = "#upgrade-check"
 // that address the old ports; the next load reuses the running process.
 // downloadCb is as for installBackend.
 func (s *backendSupervisor) upgradeBackend(req workerctl.BackendUpgradeRequest, downloadCb func(file, current, total string, percentage float64)) (out upgradeOutcome, err error) {
-	// Stop every live process for this backend (peer replicas + the bare
-	// processKey). Same logic as the force branch in installBackend.
-	toStop := s.resolveProcessKeysForBackend(s.backendIdentity(req.Backend))
-	toStop = append(toStop, buildProcessKey("", req.Backend, int(req.ReplicaIndex)))
-	var restart []stoppedProcess
-	for _, key := range toStop {
-		// The bare-backend key appended above is speculative — it exists only
-		// on legacy entries. Reporting a key we never had would ask the
-		// controller to drop a row that a different, still-running replica may
-		// own, so only keys backed by a tracked process are reported.
-		snapshot, tracked := s.stoppedSnapshot(key, req.Backend)
-		xlog.Info("Upgrade: stopping running backend before reinstall",
-			"backend", req.Backend, "processKey", key)
-		if err := s.stopBackendExact(key, true); err != nil {
-			return out, fmt.Errorf("stopping running backend before upgrade: %w", err)
-		}
-		if tracked {
-			out.stopped = append(out.stopped, key)
-			restart = append(restart, snapshot)
-		}
+	stopped, restart, err := s.stopForReplace(req.Backend, int(req.ReplicaIndex))
+	out.stopped = stopped
+	if err != nil {
+		return out, err
 	}
 	// Whatever happens below, the processes that ran before run again. out
 	// is a named result so the restart is part of what the caller gets.
@@ -257,11 +243,14 @@ func (s *backendSupervisor) upgradeBackend(req workerctl.BackendUpgradeRequest, 
 		galleries = reqGalleries
 	}
 
-	check := gallery.WithStartCheck(s.candidateStartCheck(req.Backend, &out.verified))
+	opts := []gallery.BackendInstallOption{
+		gallery.WithStartCheck(s.candidateStartCheck(req.Backend, &out.verified)),
+		gallery.WithUpgradeOf(req.OpID, req.KeepPrevious),
+	}
 	if req.URI != "" {
 		xlog.Info("Upgrading backend from external URI", "backend", req.Backend, "uri", req.URI)
 		if err := galleryop.InstallExternalBackend(
-			context.Background(), galleries, s.systemState, s.ml, downloadCb, req.URI, req.Name, req.Alias, true, s.cfg.RequireBackendIntegrity, check,
+			context.Background(), galleries, s.systemState, s.ml, downloadCb, req.URI, req.Name, req.Alias, true, s.cfg.RequireBackendIntegrity, opts...,
 		); err != nil {
 			return out, fmt.Errorf("upgrading backend from external URI: %w", err)
 		}
@@ -269,7 +258,7 @@ func (s *backendSupervisor) upgradeBackend(req workerctl.BackendUpgradeRequest, 
 		xlog.Info("Upgrading backend from gallery", "backend", req.Backend)
 		if err := gallery.InstallBackendFromGallery(
 			context.Background(), galleries, s.systemState, s.ml, req.Backend, downloadCb, true, /* force */
-			s.cfg.RequireBackendIntegrity, check,
+			s.cfg.RequireBackendIntegrity, opts...,
 		); err != nil {
 			return out, fmt.Errorf("upgrading backend from gallery: %w", err)
 		}
@@ -279,6 +268,55 @@ func (s *backendSupervisor) upgradeBackend(req workerctl.BackendUpgradeRequest, 
 		return out, gallery.WithUpgradeCode(gallery.UpgradeFailureSwap, fmt.Errorf("refreshing registered backends after upgrade: %w", err))
 	}
 	return out, nil
+}
+
+// stopForReplace stops every live process of a backend whose build is about to
+// be replaced. It returns the keys it stopped and what restartStopped needs.
+func (s *backendSupervisor) stopForReplace(backend string, replica int) (stopped []string, restart []stoppedProcess, err error) {
+	// Stop every live process for this backend (peer replicas + the bare
+	// processKey). Same logic as the force branch in installBackend.
+	toStop := s.resolveProcessKeysForBackend(s.backendIdentity(backend))
+	toStop = append(toStop, buildProcessKey("", backend, replica))
+	for _, key := range toStop {
+		// The bare-backend key appended above is speculative — it exists only
+		// on legacy entries. Reporting a key we never had would ask the
+		// controller to drop a row that a different, still-running replica may
+		// own, so only keys backed by a tracked process are reported.
+		snapshot, tracked := s.stoppedSnapshot(key, backend)
+		xlog.Info("Upgrade: stopping running backend before reinstall",
+			"backend", backend, "processKey", key)
+		if err := s.stopBackendExactFor(key, true, model.StopBackendChange); err != nil {
+			return stopped, restart, fmt.Errorf("stopping the running backend: %w", err)
+		}
+		if tracked {
+			stopped = append(stopped, key)
+			restart = append(restart, snapshot)
+		}
+	}
+	return stopped, restart, nil
+}
+
+// rollBackBackend puts the previous build of a backend back, with the same
+// stop, candidate start and restart as an upgrade. The caller holds
+// s.lockBackend(req.Backend).
+func (s *backendSupervisor) rollBackBackend(ctx context.Context, req workerctl.BackendPreviousRequest) (out upgradeOutcome, err error) {
+	kept, err := gallery.ListPreviousBackends(s.systemState)
+	if err != nil {
+		return out, err
+	}
+	// Nothing is stopped for a build that is not there.
+	if !slices.ContainsFunc(kept, func(p gallery.PreviousBackend) bool { return p.Backend == req.Backend }) {
+		return out, gallery.WithUpgradeCode(gallery.UpgradeFailureNoPrevious, fmt.Errorf("backend %q: %w", req.Backend, gallery.ErrNoPreviousVersion))
+	}
+	stopped, restart, err := s.stopForReplace(req.Backend, 0)
+	out.stopped = stopped
+	if err != nil {
+		return out, err
+	}
+	defer func() { out.restarted, out.restartErr = s.restartStopped(restart) }()
+	err = gallery.RollBackBackend(ctx, s.systemState, s.ml, req.Backend,
+		gallery.WithStartCheck(s.candidateStartCheck(req.Backend, &out.verified)), gallery.WithUpgradeOf(req.OpID, true))
+	return out, err
 }
 
 // stoppedSnapshot records what restarting the process under key needs, and

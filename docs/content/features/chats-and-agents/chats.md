@@ -68,6 +68,14 @@ and opens again from any browser.
 - **The sidebar** has **New chat** at the top, which opens Home, and lists your
   most recent chats under **Recent**, with **All chats**. When the sidebar is
   collapsed, the **New chat** and **All chats** icons show.
+  Select the pin icon on a chat row to move it into **Pinned** at the top.
+  Select the icon again to unpin the chat. Pins are saved in this browser
+  for your account and shown while the chat is in the history loaded by
+  **All chats** (up to 200 personal chats).
+  To delete a recent chat and its messages, hover over its row or focus it
+  with the keyboard and select the trash icon. On touch screens the icon is
+  always visible in the drawer. Select **Undo** within six seconds to keep the
+  chat.
   There is no separate Chats entry: Home is where a chat starts.
 - **All chats** (`/app/chats/all`) is your chat history: open it from the
   sidebar or from **All chats** next to **Jump back in** on Home. Press `Ctrl+K`
@@ -113,6 +121,10 @@ The chat page (`/app/chats/<id>`) shows one chat.
 - **Chat settings** (the sliders icon in the header) holds the [settings]({{% relref "/features/chats-and-agents/chats-api#settings-rename-and-model-change" %}}):
   a system prompt, temperature, top P, top K, context size and reasoning
   effort. **Save settings** sends them all; they apply from the next turn.
+  On desktop, a notice appears when focus mode automatically collapses the
+  sidebar. Use its **Chat settings** link to find the focus mode switch, the
+  close icon to dismiss the current notice, or **Don't show again** to hide
+  future notices in this browser.
 - **While the model works** you can keep typing and attach files. A message you
   send waits at the end of the chat with a dashed edge, and the edge turns solid
   when the model takes it at its next step. Edit or remove it until then. While

@@ -85,7 +85,9 @@ int main() {
         { "localai_ext_q8_few",           "LLAMA_LOCALAI_EXT_Q8_FEW",           "ggml-ext" },
         { "localai_ext_hc_few_tr",        "LLAMA_LOCALAI_EXT_HC_FEW_TR",        "ggml-ext" },
         { "localai_ext_moe_down",         "LLAMA_LOCALAI_EXT_MOE_DOWN",         "ggml-ext" },
+        { "localai_ext_moe_half",         "LLAMA_LOCALAI_EXT_MOE_HALF",         "ggml-ext" },
         { "localai_ext_gdn",              "LLAMA_LOCALAI_EXT_GDN",              "ggml-ext" },
+        { "localai_ext_gdn_replay",       "LLAMA_LOCALAI_EXT_GDN_REPLAY",       "ggml-ext" },
         { "localai_ext_hc_link",          "LLAMA_LOCALAI_EXT_HC_LINK",          "ggml-ext" },
         { "localai_ext_qsa_pick",         "LLAMA_LOCALAI_EXT_QSA_PICK",         "ggml-ext" },
         { "localai_ext_qsa_score",        "LLAMA_LOCALAI_EXT_QSA_SCORE",        "ggml-ext" },
@@ -100,15 +102,18 @@ int main() {
         { "localai_yield_park",           "LLAMA_LOCALAI_YIELD_PARK",           "0251" },
         { "localai_kpool_reuse",          "LLAMA_LOCALAI_KPOOL_REUSE",          "0253" },
         { "localai_kv_pad",               "LLAMA_LOCALAI_KV_PAD",               "0310" },
+        { "localai_mtp_prompt_lite",      "LLAMA_LOCALAI_MTP_PROMPT_LITE",      "0350" },
         { "localai_mmq_few_dense",        "LLAMA_LOCALAI_MMQ_FEW_DENSE",        "0155" },
         { "localai_mmq_few_short",        "LLAMA_LOCALAI_MMQ_FEW_SHORT",        "0156" },
         { "localai_mtp_wide",             "LLAMA_LOCALAI_MTP_WIDE",             "0311" },
         { "localai_prompt_chunk",         "LLAMA_LOCALAI_PROMPT_CHUNK",         "grpc-server" },
         { "localai_prompt_chunk_slots",   "LLAMA_LOCALAI_PROMPT_CHUNK_SLOTS",   "grpc-server" },
         { "localai_gpu_sample_temp",      "LLAMA_LOCALAI_GPU_SAMPLE_TEMP",      "grpc-server" },
+        { "localai_gpu_sample_penalty",   "LLAMA_LOCALAI_GPU_SAMPLE_PENALTY",   "grpc-server" },
         { "localai_mtp_one_stream",       "LLAMA_LOCALAI_SPEC_MULTI_STREAMS",   "draft_policy.h" },
         { "localai_mtp_vocab_paired",     "LLAMA_LOCALAI_SPEC_VOCAB_PAIRED",    "draft_vocab_policy.h" },
         { "localai_mtp_len_tune",         "LLAMA_LOCALAI_SPEC_LEN_TUNE",        "draft_policy.h" },
+        { "localai_draft_window_price",   "LLAMA_LOCALAI_SPEC_WINDOW_PRICE",    "draft_policy.h" },
     };
     for (const auto & e : expected) {
         const auto * sw = find_patch_switch(e.option);

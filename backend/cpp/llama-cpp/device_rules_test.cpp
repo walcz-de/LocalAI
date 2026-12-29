@@ -146,11 +146,15 @@ const std::vector<rule> & rules() {
         { "localai_ext_moe_down",      per_device(old_thor_or_gb10), per_device(auto_ext_moe_down) },
         { "localai_ext_q8_few",       per_device(old_thor_or_gb10), per_device(auto_ext_q8_few) },
         { "localai_ext_hc_few_tr",    per_device(old_thor_or_gb10), per_device(auto_ext_hc_few_tr) },
+        { "localai_ext_moe_half",     per_device(old_thor_or_gb10), per_device(auto_ext_moe_half) },
         { "localai_ext_rows16",        per_device(old_thor_or_gb10), per_device(auto_ext_rows16) },
         { "localai_ext_hc_link",       per_device(old_thor_or_gb10), per_device(auto_ext_hc_link) },
         { "localai_yield_park",        old_unified_load, auto_yield_park },
         { "localai_gpu_sample_temp",   old_unified_load, auto_gpu_sample_temp },
+        { "localai_gpu_sample_penalty", old_unified_load, auto_gpu_sample_penalty },
         { "localai_mtp_len_tune",      [](const std::vector<props> &) { return false; }, auto_mtp_len_tune },
+        // new with its rule: the state measured on GB10 and Jetson Thor is the first state of the table
+        { "localai_mtp_prompt_lite",   auto_mtp_prompt_lite, auto_mtp_prompt_lite },
     };
     static bool filled = false;
     if (!filled) {
@@ -173,6 +177,7 @@ const std::map<std::pair<std::string, std::string>, std::string> & changes() {
     static std::map<std::pair<std::string, std::string>, std::string> c = {
         { { "localai_yield_park",      "discrete NVIDIA cc 12.1 (hypothetical)" }, no_arch },
         { { "localai_gpu_sample_temp", "discrete NVIDIA cc 12.1 (hypothetical)" }, no_arch },
+        { { "localai_gpu_sample_penalty", "discrete NVIDIA cc 12.1 (hypothetical)" }, no_arch },
     };
     static bool filled = false;
     if (!filled) {
@@ -186,7 +191,7 @@ const std::map<std::pair<std::string, std::string>, std::string> & changes() {
                                 "localai_ext_hc_pre", "localai_ext_hc_gate_tile", "localai_ext_ffn_post", "localai_ext_hc_few", "localai_ext_gdn",
                                 "localai_ext_rows16", "localai_ext_hc_link",
                                 "localai_ext_qsa_pick", "localai_ext_qsa_score", "localai_ext_qsa_kv_max",
-                                "localai_ext_q8_few", "localai_ext_hc_few_tr", "localai_ext_moe_down" }) {
+                                "localai_ext_q8_few", "localai_ext_hc_few_tr", "localai_ext_moe_down", "localai_ext_moe_half" }) {
             c[{ o, "integrated NVIDIA cc 13.0 (hypothetical)" }] = later;
             c[{ o, "discrete NVIDIA cc 12.1 (hypothetical)" }]   = disc;
         }
@@ -275,6 +280,33 @@ int main(int argc, char ** argv) {
                                   (!max_row && std::strncmp(dc.name, "Strix Halo", 10) == 0);
             if (measured && r.before(dc.gpus) != r.after(dc.gpus)) {
                 std::fprintf(stderr, "FAIL: %s changed on %s, a device it was measured on\n", r.option.c_str(), dc.name);
+                failures++;
+            }
+        }
+    }
+    // The free memory for an allocation: the kernel estimate counts only on a device that shares the memory of the CPU.
+    {
+        const char * text = "MemTotal:       125000000 kB\nMemFree:          900000 kB\nMemAvailable:   80000000 kB\nHugePages_Total:       0\n";
+        const size_t gib = (size_t) 1 << 30;
+        props shared     = nvidia(1210, true, 48, 24, true);
+        props own        = nvidia(1200, false, 170, 96, true);
+        const struct {
+            const char * what;
+            size_t       got, want;
+        } cases[] = {
+            { "MemAvailable in bytes", meminfo_available_bytes(text), (size_t) 80000000 * 1024 },
+            { "no MemAvailable line", meminfo_available_bytes("MemTotal: 1 kB\nMemFree: 1 kB\n"), 0 },
+            { "last line without a newline", meminfo_available_bytes("MemFree: 1 kB\nMemAvailable: 2048 kB"), (size_t) 2048 * 1024 },
+            { "reserved huge pages", meminfo_available_bytes("MemAvailable: 2048 kB\nHugePages_Total:    512\n"), 0 },
+            { "null text", meminfo_available_bytes(nullptr), 0 },
+            { "shared memory takes the larger estimate", free_memory_for_allocation(shared, gib / 2, 70 * gib), 70 * gib },
+            { "shared memory keeps a larger driver value", free_memory_for_allocation(shared, 90 * gib, 70 * gib), 90 * gib },
+            { "shared memory without an estimate", free_memory_for_allocation(shared, gib / 2, 0), gib / 2 },
+            { "own memory keeps the driver value", free_memory_for_allocation(own, gib / 2, 70 * gib), gib / 2 },
+        };
+        for (const auto & c : cases) {
+            if (c.got != c.want) {
+                std::fprintf(stderr, "FAIL: free memory, %s: got %zu, want %zu\n", c.what, c.got, c.want);
                 failures++;
             }
         }

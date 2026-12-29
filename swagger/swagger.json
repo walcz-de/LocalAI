@@ -6370,6 +6370,12 @@
                         "name": "modelId",
                         "in": "path",
                         "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "ID of one process (see /api/backend-runs). Returns the last stored lines of that process",
+                        "name": "run",
+                        "in": "query"
                     }
                 ],
                 "responses": {
@@ -6404,6 +6410,66 @@
                 "responses": {
                     "204": {
                         "description": "Logs cleared"
+                    }
+                }
+            }
+        },
+        "/api/backend-runs": {
+            "get": {
+                "description": "Returns one entry for each recorded process of a backend: when it started, whether it runs, and how it ended. \"crashed\" is an error code or a signal that LocalAI did not send. \"stopped\" is a stop by LocalAI, with the reason. \"unknown\" means that nobody saw the end. Backends that LocalAI does not start as a process, such as an external gRPC address, have no entry. The records of a worker are its last report, also when it is offline.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "monitoring"
+                ],
+                "summary": "List the processes of the backends",
+                "responses": {
+                    "200": {
+                        "description": "Processes, the newest first",
+                        "schema": {
+                            "$ref": "#/definitions/localai.BackendRunsResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/api/backend-runs/dismiss": {
+            "post": {
+                "description": "Marks a crashed process as dismissed for every administrator. The next crash of the model is a new process, and shows again.",
+                "consumes": [
+                    "application/json"
+                ],
+                "tags": [
+                    "monitoring"
+                ],
+                "summary": "Dismiss the crash of a backend",
+                "parameters": [
+                    {
+                        "description": "The crashed process",
+                        "name": "request",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/localai.DismissBackendRunRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "204": {
+                        "description": "Dismissed"
+                    },
+                    "400": {
+                        "description": "Bad request",
+                        "schema": {
+                            "$ref": "#/definitions/schema.ErrorResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "No crashed process with this ID",
+                        "schema": {
+                            "$ref": "#/definitions/schema.ErrorResponse"
+                        }
                     }
                 }
             }
@@ -6494,6 +6560,38 @@
                         "description": "Trace not found",
                         "schema": {
                             "$ref": "#/definitions/schema.ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/api/backends/release-hold/{name}": {
+            "post": {
+                "description": "A roll back holds a backend at its version: automatic updates leave it alone. This ends the hold. A model has the same with PUT /api/models/{name}/hold.",
+                "tags": [
+                    "backends"
+                ],
+                "summary": "Let the automatic updates move a rolled-back backend again",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Installed backend name",
+                        "name": "name",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "Released",
+                        "schema": {
+                            "$ref": "#/definitions/schema.ReleaseBackendHoldResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "Not installed",
+                        "schema": {
+                            "$ref": "#/definitions/schema.ModelUpgradeError"
                         }
                     }
                 }
@@ -18818,7 +18916,7 @@
                 }
             },
             "post": {
-                "description": "Mints a random join token that lets a worker register with the cluster. It is good for 10 minutes and one use unless the request says otherwise (up to 24 hours and 100 uses, for Kubernetes or Compose), it can limit the connections of the worker (nats, websocket; P2P workers use their own invite), and a worker that uses it waits for an admin approval unless auto_approve is true (the default comes from the cluster setting join_auto_approve, off unless set). The server keeps only a hash of the token. The response carries the plain token and ready-to-copy commands for each way to run a worker (install script, Windows, docker, docker compose, kubernetes, manual), built from the external URL of this frontend; it is the only time the plain token is shown. Admin only.",
+                "description": "Mints a random join token that lets a worker register with the cluster. It is good for 10 minutes and one use unless the request says otherwise (up to 24 hours and 100 uses, for Kubernetes or Compose), it can limit the connections of the worker (nats, websocket; P2P workers use their own invite), and a worker that uses it waits for an admin approval unless auto_approve is true (the default comes from the cluster setting join_auto_approve, off unless set). The server keeps only a hash of the token. The response carries the plain token and ready-to-copy commands for each way to run a worker (install script, Windows, docker, docker compose, kubernetes, manual), built from the external URL of this frontend. On a worker pool it also carries share_link, a localai://join link that another LocalAI instance pastes on its Join another instance page to join as a worker. It is the only time the plain token is shown. Admin only.",
                 "tags": [
                     "Nodes"
                 ],
@@ -20253,6 +20351,192 @@
                 }
             }
         },
+        "/api/instance-join": {
+            "get": {
+                "description": "Returns whether this instance joined another LocalAI instance as a worker, and the state: none, connecting, waiting_approval, connected, reconnecting, paused, stopping, ended or left, with the last error. It never shows the share link or the token. Admin only.",
+                "tags": [
+                    "Nodes"
+                ],
+                "summary": "The join of this instance to another one",
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/instancejoin.Status"
+                        }
+                    },
+                    "503": {
+                        "description": "This instance cannot join another one",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "type": "string"
+                            }
+                        }
+                    }
+                }
+            },
+            "post": {
+                "description": "Redeems a share link of another LocalAI instance: this instance runs a worker in its own process, which registers with the other instance and holds a websocket tunnel to it. This instance keeps serving its own users; only the compute of its backends is shared. The offer is required: enabled (off keeps the join paused), max_loads (models of the other instance loaded at once, 0 is no cap) and memory_percent (share of the GPU memory, 0 is no cap). The join is kept in the data path and comes back after a restart. Admin only; with authentication off, only from this machine.",
+                "tags": [
+                    "Nodes"
+                ],
+                "summary": "Join another instance as a worker",
+                "parameters": [
+                    {
+                        "description": "share link and offer",
+                        "name": "request",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/localai.InstanceJoinRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "202": {
+                        "description": "Accepted",
+                        "schema": {
+                            "$ref": "#/definitions/instancejoin.Status"
+                        }
+                    },
+                    "400": {
+                        "description": "Not a share link, an expired one, or no offer",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "type": "string"
+                            }
+                        }
+                    },
+                    "409": {
+                        "description": "The link makes a loop, or this instance joined another one already",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "type": "string"
+                            }
+                        }
+                    }
+                }
+            },
+            "delete": {
+                "description": "Stops the worker of the join: the other instance drains this node and it deregisters, as any worker that stops. Then the join, the own credential of the node and the models that the other instance staged here are removed. Admin only; with authentication off, only from this machine.",
+                "tags": [
+                    "Nodes"
+                ],
+                "summary": "Leave the instance that this instance joined",
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/instancejoin.Status"
+                        }
+                    },
+                    "404": {
+                        "description": "This instance joined no other instance",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "type": "string"
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        "/api/instance-join/offer": {
+            "put": {
+                "description": "Changes the offer: enabled off pauses it (the worker stops and the other instance drains this node, the join is kept), on resumes it; a change of max_loads or memory_percent starts the worker again with the new limits. Admin only; with authentication off, only from this machine.",
+                "tags": [
+                    "Nodes"
+                ],
+                "summary": "Change what this instance offers to the instance it joined",
+                "parameters": [
+                    {
+                        "description": "offer",
+                        "name": "request",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/instancejoin.Offer"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/instancejoin.Status"
+                        }
+                    },
+                    "400": {
+                        "description": "A limit is out of range",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "type": "string"
+                            }
+                        }
+                    },
+                    "404": {
+                        "description": "This instance joined no other instance",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "type": "string"
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        "/api/instance-join/preview": {
+            "post": {
+                "description": "Reads a share link of another instance, checks its expiry and that it makes no loop (a link to this instance, or to an instance that is a worker of this one), and returns the instance it leads to, what this machine has to offer and the offer that the form starts from. It does not contact the other instance and spends nothing. Admin only; with authentication off, only from this machine.",
+                "tags": [
+                    "Nodes"
+                ],
+                "summary": "Check a share link before joining",
+                "parameters": [
+                    {
+                        "description": "share link",
+                        "name": "request",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/localai.InstanceJoinPreviewRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/localai.InstanceJoinPreview"
+                        }
+                    },
+                    "400": {
+                        "description": "Not a share link, or an expired one",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "type": "string"
+                            }
+                        }
+                    },
+                    "409": {
+                        "description": "The link makes a loop",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "type": "string"
+                            }
+                        }
+                    }
+                }
+            }
+        },
         "/api/instructions": {
             "get": {
                 "description": "Returns a compact list of instruction areas with descriptions and URLs for detailed guides",
@@ -20374,7 +20658,7 @@
         },
         "/api/library/sources/{id}": {
             "put": {
-                "description": "Replaces the mirrors of a model or backend source; an empty list clears them. Each mirror is an http(s), github:, oci:// or file:// address. Administrators only.",
+                "description": "Changes the url and the mirrors of a source; a field that is absent stays as it is, and at least one must be set. A new url is checked as an add checks it (400), is refused when another source of the same kind has it (409), and drops what was fetched from the old address; the source is read again from the new one. The url of a fixed source (approved with a signed package) cannot be changed (409). Mirrors replace the mirrors of a model or backend source; an empty list clears them. Each mirror is an http(s), github:, oci:// or file:// address. Administrators only.",
                 "consumes": [
                     "application/json"
                 ],
@@ -20384,7 +20668,7 @@
                 "tags": [
                     "library"
                 ],
-                "summary": "Change the mirrors of a library source",
+                "summary": "Change a library source",
                 "parameters": [
                     {
                         "type": "string",
@@ -21152,7 +21436,7 @@
         },
         "/api/models/upgrade/{name}": {
             "post": {
-                "description": "Queues an upgrade and returns its operation; follow it on status_url or /api/operations. Without config_only and choices the upgrade runs as an upgrade run of one item (see /api/updates/runs) and the answer adds the run; with them it is queued directly. While an upgrade run runs, every request is refused with 409 and code run_active. The upgrade checks the backend, the free disk and the files other models share, downloads the changed files beside the old ones and verifies their sha256, stops the model, switches the files and the config, and loads the new version as a check. A failed load puts the old version back (state failed, with the error and a retry). The old files are kept until removed with POST /api/models/{name}/remove-old. Keys a person edited are kept; an edited key the update also changes needs a choice in choices, or the request is refused with 409 and the keys. A held model is refused with 409; release the hold first. Nothing upgrades without this request.",
+                "description": "Queues an upgrade and returns its operation; follow it on status_url or /api/operations. Without config_only and choices the upgrade runs as an upgrade run of one item (see /api/updates/runs) and the answer adds the run; with them it is queued directly. While an upgrade run runs, every request is refused with 409 and code run_active. The upgrade checks the backend, the free disk and the files other models share, downloads the changed files beside the old ones and verifies their sha256, stops the model, switches the files and the config, and loads the new version as a check. A failed load puts the old version back (state failed, with the error and a retry). The old files are kept until removed with POST /api/models/{name}/remove-old. Keys a person edited are kept; an edited key the update also changes needs a choice in choices, or the request is refused with 409 and the keys. A held model is refused with 409, unless end_hold is true: the upgrade then ends the hold once the new version runs, and leaves it when the upgrade fails. Nothing upgrades without this request.",
                 "tags": [
                     "models"
                 ],
@@ -21414,7 +21698,7 @@
         },
         "/api/models/{name}/hold": {
             "put": {
-                "description": "With hold true the model is reported as held and offered no update until the hold is cleared. Only the gallery file changes: the model config, its revision and the loaded model stay as they are, and a reinstall keeps the hold. Refused with 409 while an upgrade of the model runs.",
+                "description": "With hold true the model is reported as held, and only an upgrade with end_hold runs until the hold is cleared. Only the gallery file changes: the model config, its revision and the loaded model stay as they are, and a reinstall keeps the hold. Refused with 409 while an upgrade of the model runs.",
                 "tags": [
                     "models"
                 ],
@@ -21831,6 +22115,49 @@
                         "description": "OK",
                         "schema": {
                             "$ref": "#/definitions/hosttelemetry.Summary"
+                        }
+                    }
+                }
+            }
+        },
+        "/api/nodes/{id}/backend-logs/{modelId}/last-known": {
+            "get": {
+                "description": "Returns the lines that this frontend last relayed from the worker to a viewer, and when. Use it when the worker does not answer. It is not complete: it holds up to 500 lines, nothing that the backend printed later, and nothing of a log that nobody opened on this frontend since it started. Admin only.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Nodes"
+                ],
+                "summary": "Read the last known log of a model on a worker",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Node ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Model ID",
+                        "name": "modelId",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/nodes.LastLog"
+                        }
+                    },
+                    "404": {
+                        "description": "This frontend has no lines of this log",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": true
                         }
                     }
                 }
@@ -25687,6 +26014,134 @@
                         "description": "No such marketplace",
                         "schema": {
                             "$ref": "#/definitions/schema.ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/api/previous-versions": {
+            "get": {
+                "description": "LocalAI keeps one previous version of each backend and each model: the build, or the config and the replaced files, that the last update replaced. Each item says whether the server can roll back to it now (available, else reason), the operation that replaced it (change_id, the jobID of GET /api/operations/history), its disk space, whether files must be downloaded again (download, download_size) and whether edits of the model config are lost (config_edited). On a cluster, nodes lists each worker with its state: ready, none (keeps no previous version), older_worker (runs a release without roll backs) or unreachable. total_size is the disk space of all of them.",
+                "tags": [
+                    "operations"
+                ],
+                "summary": "List the previous versions kept for a roll back",
+                "responses": {
+                    "200": {
+                        "description": "The kept versions",
+                        "schema": {
+                            "$ref": "#/definitions/previousversions.List"
+                        }
+                    }
+                }
+            },
+            "delete": {
+                "description": "Frees the disk space of all of them. The installed versions do not change, and nothing can be rolled back until the next update. To keep none from now on, set keep_previous_versions to false in the settings.",
+                "tags": [
+                    "operations"
+                ],
+                "summary": "Delete every previous version that is kept",
+                "responses": {
+                    "200": {
+                        "description": "How many were deleted; error says that some were not",
+                        "schema": {
+                            "$ref": "#/definitions/schema.DeletePreviousVersionsResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/api/previous-versions/{kind}/{name}": {
+            "delete": {
+                "description": "Frees the disk space of the kept version. The installed version does not change, and it can no longer be rolled back.",
+                "tags": [
+                    "operations"
+                ],
+                "summary": "Delete the previous version kept of a backend or a model",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "backend or model",
+                        "name": "kind",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Installed name",
+                        "name": "name",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "Deleted; error names the workers that did not answer",
+                        "schema": {
+                            "$ref": "#/definitions/schema.DeletePreviousVersionsResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "Nothing is kept",
+                        "schema": {
+                            "$ref": "#/definitions/schema.ModelUpgradeError"
+                        }
+                    },
+                    "409": {
+                        "description": "A change of it runs, or a file is shared",
+                        "schema": {
+                            "$ref": "#/definitions/schema.ModelUpgradeError"
+                        }
+                    }
+                }
+            }
+        },
+        "/api/previous-versions/{kind}/{name}/rollback": {
+            "post": {
+                "description": "Queues the roll back to the version listed by GET /api/previous-versions and returns its operation. A backend goes back to the build kept on disk, without a download; the build is started once as a check, and the models that run with it are stopped, so their next load uses it. A model goes back to its config and files of before the update, and is loaded once as a check. When the check fails, the current version stays. The version that is replaced is kept in its turn. The backend or model is then held: automatic updates leave it alone until it is updated by hand or the hold is released. On a cluster only the ready nodes change; the others are named in the warnings of the operation. Refused with 409 when it cannot work now (code is the reason) or an upgrade run runs (code run_active).",
+                "tags": [
+                    "operations"
+                ],
+                "summary": "Roll back a backend or a model to its previous version",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "backend or model",
+                        "name": "kind",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Installed name",
+                        "name": "name",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "Operation",
+                        "schema": {
+                            "$ref": "#/definitions/schema.RollBackResponse"
+                        }
+                    },
+                    "400": {
+                        "description": "Unknown kind",
+                        "schema": {
+                            "$ref": "#/definitions/schema.ModelUpgradeError"
+                        }
+                    },
+                    "404": {
+                        "description": "Not installed, or no previous version is kept (code no_previous)",
+                        "schema": {
+                            "$ref": "#/definitions/schema.ModelUpgradeError"
+                        }
+                    },
+                    "409": {
+                        "description": "It cannot be rolled back now",
+                        "schema": {
+                            "$ref": "#/definitions/schema.ModelUpgradeError"
                         }
                     }
                 }
@@ -33000,6 +33455,10 @@
                 "digest": {
                     "type": "string"
                 },
+                "held": {
+                    "description": "Held is true when a roll back holds the backend at its version.",
+                    "type": "boolean"
+                },
                 "installedDigest": {
                     "type": "string"
                 },
@@ -33048,6 +33507,10 @@
                 },
                 "driftNodes": {
                     "type": "integer"
+                },
+                "held": {
+                    "description": "Held is true when a roll back holds the backend at its version: the\nautomatic update leaves it alone until a person updates it or releases\nthe hold.",
+                    "type": "boolean"
                 },
                 "heldBack": {
                     "description": "HeldBack is true when the automatic update does not take this\nrelease: the same release already rolled back, or failed because it\ndoes not work here, in a recent upgrade run. A manual update still\ncan. It goes away when the gallery lists another release.",
@@ -36018,6 +36481,10 @@
                 "backend_name": {
                     "type": "string"
                 },
+                "held": {
+                    "description": "Held is true when a roll back holds the backend at its version, here or\non a node: the automatic updates leave it alone.",
+                    "type": "boolean"
+                },
                 "installed_digest": {
                     "type": "string"
                 },
@@ -36049,6 +36516,111 @@
             "properties": {
                 "model": {
                     "description": "Model is the name of a gallery entry that declares no variants of its own.",
+                    "type": "string"
+                }
+            }
+        },
+        "galleryop.KeptNode": {
+            "type": "object",
+            "properties": {
+                "current": {
+                    "type": "string"
+                },
+                "held": {
+                    "type": "boolean"
+                },
+                "node_id": {
+                    "type": "string"
+                },
+                "node_name": {
+                    "type": "string"
+                },
+                "size": {
+                    "type": "integer"
+                },
+                "state": {
+                    "description": "State is ready, none, older_worker or unreachable. A roll back changes\nonly the ready nodes.",
+                    "type": "string",
+                    "enum": [
+                        "ready",
+                        "none",
+                        "older_worker",
+                        "unreachable"
+                    ]
+                },
+                "version": {
+                    "type": "string"
+                }
+            }
+        },
+        "galleryop.KeptVersion": {
+            "type": "object",
+            "properties": {
+                "available": {
+                    "description": "Available is true when the server can roll back to it now. Reason says\nwhy not: busy, files_missing, files_shared, backend_missing, no_record,\ninstalls_disabled or no_node.",
+                    "type": "boolean"
+                },
+                "change_id": {
+                    "type": "string"
+                },
+                "config_edited": {
+                    "description": "ConfigEdited is true when the model config was edited after the change:\nthe roll back undoes these edits.",
+                    "type": "boolean"
+                },
+                "current": {
+                    "description": "Current is the version that runs, Version the kept one: a version, or a\ndigest when there is no version. Empty when it is not known.",
+                    "type": "string"
+                },
+                "download": {
+                    "description": "Download is true when files of a model must be downloaded again.\nDownloadSize is their size in bytes.",
+                    "type": "boolean"
+                },
+                "download_size": {
+                    "type": "integer"
+                },
+                "held": {
+                    "description": "Held is true when the automatic updates leave the running version alone.",
+                    "type": "boolean"
+                },
+                "kind": {
+                    "description": "Kind is model or backend.",
+                    "type": "string"
+                },
+                "name": {
+                    "type": "string"
+                },
+                "newer": {
+                    "description": "Newer is true when the kept version is the newer one of the two: a roll\nback replaced it.",
+                    "type": "boolean"
+                },
+                "nodes": {
+                    "description": "Nodes is what each node of a cluster keeps, for a backend. Empty on a\nsingle server.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/galleryop.KeptNode"
+                    }
+                },
+                "reason": {
+                    "type": "string",
+                    "enum": [
+                        "busy",
+                        "files_missing",
+                        "files_shared",
+                        "backend_missing",
+                        "no_record",
+                        "installs_disabled",
+                        "no_node"
+                    ]
+                },
+                "replaced_at": {
+                    "description": "ReplacedAt is when the kept version was replaced, and ChangeID the\nchange that did it.",
+                    "type": "string"
+                },
+                "size": {
+                    "description": "Size is what the kept version uses on the disk, in bytes.",
+                    "type": "integer"
+                },
+                "version": {
                     "type": "string"
                 }
             }
@@ -36152,6 +36724,10 @@
                 },
                 "progress": {
                     "type": "number"
+                },
+                "rollback": {
+                    "description": "Rollback is true if the operation goes back to the previous version.",
+                    "type": "boolean"
                 },
                 "rolled_back": {
                     "description": "RolledBack is true for a failed backend upgrade (or forced install)\nwhose new build did not start and whose previous build was put back:\nthe backend still runs the version it ran before. On a cluster it is\ntrue when every node that failed rolled back.",
@@ -38179,6 +38755,80 @@
                 }
             }
         },
+        "instancejoin.Offer": {
+            "type": "object",
+            "properties": {
+                "enabled": {
+                    "description": "Enabled is off when the admin paused the offer: the worker is stopped\nand the other instance drains this node, and the join is kept.",
+                    "type": "boolean"
+                },
+                "max_loads": {
+                    "description": "MaxLoads caps the models of the other instance loaded here at once.\n0 is no cap.",
+                    "type": "integer"
+                },
+                "memory_percent": {
+                    "description": "MemoryPercent caps the share of the GPU memory of this machine that the\nother instance may place models in (the VRAM budget of the node). 0 is\nno cap.",
+                    "type": "integer"
+                }
+            }
+        },
+        "instancejoin.State": {
+            "type": "string",
+            "enum": [
+                "none",
+                "connecting",
+                "waiting_approval",
+                "connected",
+                "reconnecting",
+                "paused",
+                "stopping",
+                "ended",
+                "left"
+            ],
+            "x-enum-varnames": [
+                "StateNone",
+                "StateConnecting",
+                "StateWaitingApproval",
+                "StateConnected",
+                "StateReconnecting",
+                "StatePaused",
+                "StateStopping",
+                "StateEnded",
+                "StateLeft"
+            ]
+        },
+        "instancejoin.Status": {
+            "type": "object",
+            "properties": {
+                "instance": {
+                    "type": "string"
+                },
+                "joined_at": {
+                    "type": "string"
+                },
+                "last_error": {
+                    "type": "string"
+                },
+                "name": {
+                    "type": "string"
+                },
+                "node_name": {
+                    "type": "string"
+                },
+                "offer": {
+                    "$ref": "#/definitions/instancejoin.Offer"
+                },
+                "since": {
+                    "type": "string"
+                },
+                "state": {
+                    "$ref": "#/definitions/instancejoin.State"
+                },
+                "url": {
+                    "type": "string"
+                }
+            }
+        },
         "library.Info": {
             "type": "object",
             "properties": {
@@ -38329,6 +38979,156 @@
                 }
             }
         },
+        "localai.BackendRunEntry": {
+            "type": "object",
+            "properties": {
+                "backend": {
+                    "description": "Backend is the name of the directory that the backend runs from.",
+                    "type": "string"
+                },
+                "dismissed": {
+                    "description": "Dismissed is set when an administrator put the crash aside.",
+                    "type": "boolean"
+                },
+                "earlier": {
+                    "description": "Earlier marks a process of an earlier run of this server or worker.",
+                    "type": "boolean"
+                },
+                "ended_at": {
+                    "description": "EndedAt is absent while the process runs, and when nobody saw its end.",
+                    "type": "string"
+                },
+                "exit_code": {
+                    "description": "ExitCode is absent for a process that a signal ended.",
+                    "type": "integer"
+                },
+                "id": {
+                    "type": "string"
+                },
+                "model": {
+                    "type": "string"
+                },
+                "model_removed": {
+                    "description": "ModelRemoved says that no model with this name exists any more.",
+                    "type": "boolean"
+                },
+                "node_id": {
+                    "description": "NodeID is empty for a process that this server itself started.",
+                    "type": "string"
+                },
+                "node_name": {
+                    "type": "string"
+                },
+                "pid": {
+                    "type": "integer"
+                },
+                "process": {
+                    "description": "Process is the key of the log of the process: the model ID, with\n\"#\u003creplica\u003e\" on a worker.",
+                    "type": "string"
+                },
+                "replica": {
+                    "type": "integer"
+                },
+                "signal": {
+                    "type": "string"
+                },
+                "signaled": {
+                    "description": "Signaled says that a signal ended the process. Signal is its name, and is\nempty when the operating system does not tell it.",
+                    "type": "boolean"
+                },
+                "started_at": {
+                    "type": "string"
+                },
+                "status": {
+                    "enum": [
+                        "running",
+                        "stopped",
+                        "crashed",
+                        "exited",
+                        "unknown"
+                    ],
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/model.RunStatus"
+                        }
+                    ]
+                },
+                "stop_reason": {
+                    "description": "StopReason is set when LocalAI ended the process.",
+                    "enum": [
+                        "unload",
+                        "idle",
+                        "busy",
+                        "memory",
+                        "limit",
+                        "group",
+                        "evicted",
+                        "failed_load",
+                        "replaced",
+                        "backend_change",
+                        "worker_serves",
+                        "shutdown"
+                    ],
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/model.StopReason"
+                        }
+                    ]
+                }
+            }
+        },
+        "localai.BackendRunWorker": {
+            "type": "object",
+            "properties": {
+                "current": {
+                    "description": "Current is true when the report is the state of now: the worker answers\nand its last report is recent.",
+                    "type": "boolean"
+                },
+                "last_logs": {
+                    "description": "LastLogs names the models whose log this frontend relayed, and when it\nlast read each one.",
+                    "type": "object",
+                    "additionalProperties": {
+                        "type": "string"
+                    }
+                },
+                "node_id": {
+                    "type": "string"
+                },
+                "node_name": {
+                    "type": "string"
+                },
+                "reported_at": {
+                    "description": "ReportedAt is when the worker last reported its processes. Absent for a\nworker that never did, such as one of an older version.",
+                    "type": "string"
+                }
+            }
+        },
+        "localai.BackendRunsResponse": {
+            "type": "object",
+            "properties": {
+                "runs": {
+                    "description": "Runs holds the processes, the newest first.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/localai.BackendRunEntry"
+                    }
+                },
+                "storage": {
+                    "description": "Storage says whether the logs of this server survive a restart.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/model.LogStorage"
+                        }
+                    ]
+                },
+                "workers": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/localai.BackendRunWorker"
+                    }
+                }
+            }
+        },
         "localai.BrandingResponse": {
             "type": "object",
             "properties": {
@@ -38426,6 +39226,18 @@
                     "items": {
                         "$ref": "#/definitions/localai.ReplicaView"
                     }
+                }
+            }
+        },
+        "localai.DismissBackendRunRequest": {
+            "type": "object",
+            "properties": {
+                "id": {
+                    "type": "string"
+                },
+                "node_id": {
+                    "description": "NodeID is empty for a process that this server itself started.",
+                    "type": "string"
                 }
             }
         },
@@ -38739,6 +39551,95 @@
                 }
             }
         },
+        "localai.InstanceJoinHost": {
+            "type": "object",
+            "properties": {
+                "expires_at": {
+                    "type": "string"
+                },
+                "instance": {
+                    "type": "string"
+                },
+                "loopback": {
+                    "description": "Loopback says that the address names the machine of the other\ninstance only: the link works only when both run on one machine.",
+                    "type": "boolean"
+                },
+                "name": {
+                    "type": "string"
+                },
+                "url": {
+                    "type": "string"
+                }
+            }
+        },
+        "localai.InstanceJoinMachine": {
+            "type": "object",
+            "properties": {
+                "gpu_vendor": {
+                    "type": "string"
+                },
+                "node_name": {
+                    "type": "string"
+                },
+                "total_ram": {
+                    "type": "integer"
+                },
+                "total_vram": {
+                    "type": "integer"
+                },
+                "unified_memory": {
+                    "type": "boolean"
+                }
+            }
+        },
+        "localai.InstanceJoinPreview": {
+            "type": "object",
+            "properties": {
+                "host": {
+                    "$ref": "#/definitions/localai.InstanceJoinHost"
+                },
+                "machine": {
+                    "$ref": "#/definitions/localai.InstanceJoinMachine"
+                },
+                "offer": {
+                    "description": "Offer is the offer that the form starts from. The admin confirms it,\nor changes it, before the join.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/instancejoin.Offer"
+                        }
+                    ]
+                }
+            }
+        },
+        "localai.InstanceJoinPreviewRequest": {
+            "type": "object",
+            "properties": {
+                "link": {
+                    "description": "Link is the share link that the other instance made.",
+                    "type": "string"
+                }
+            }
+        },
+        "localai.InstanceJoinRequest": {
+            "type": "object",
+            "properties": {
+                "link": {
+                    "type": "string"
+                },
+                "node_name": {
+                    "description": "NodeName is the name of this instance on the other one. Empty is the\nhost name of this machine.",
+                    "type": "string"
+                },
+                "offer": {
+                    "description": "Offer is what this instance lends. It is required: the admin chooses\nit at the first join.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/instancejoin.Offer"
+                        }
+                    ]
+                }
+            }
+        },
         "localai.JoinCommands": {
             "type": "object",
             "properties": {
@@ -38918,6 +39819,10 @@
                     "items": {
                         "type": "string"
                     }
+                },
+                "share_link": {
+                    "description": "ShareLink carries the token to another LocalAI instance, which joins as\na worker on its Join another instance page with no command. It is set\non a worker pool, for a token that allows the websocket connection.",
+                    "type": "string"
                 },
                 "state": {
                     "description": "unused, partly_used, used_up, expired or revoked",
@@ -39746,6 +40651,10 @@
         "model.BackendLogLine": {
             "type": "object",
             "properties": {
+                "run": {
+                    "description": "Run is the ID of the process that printed the line (BackendRun). An older\nworker does not send it.",
+                    "type": "string"
+                },
                 "stream": {
                     "description": "\"stdout\" or \"stderr\"",
                     "type": "string"
@@ -39757,6 +40666,76 @@
                     "type": "string"
                 }
             }
+        },
+        "model.LogStorage": {
+            "type": "object",
+            "properties": {
+                "error": {
+                    "description": "Error is why the last write failed. The log in memory is not affected.",
+                    "type": "string"
+                },
+                "max_size_mb": {
+                    "type": "integer"
+                },
+                "persisted": {
+                    "description": "Persisted is false when a restart loses the logs.",
+                    "type": "boolean"
+                },
+                "retention_days": {
+                    "type": "integer"
+                },
+                "used_bytes": {
+                    "type": "integer"
+                }
+            }
+        },
+        "model.RunStatus": {
+            "type": "string",
+            "enum": [
+                "running",
+                "stopped",
+                "crashed",
+                "exited",
+                "unknown"
+            ],
+            "x-enum-varnames": [
+                "RunRunning",
+                "RunStopped",
+                "RunCrashed",
+                "RunExited",
+                "RunUnknown"
+            ]
+        },
+        "model.StopReason": {
+            "type": "string",
+            "enum": [
+                "unload",
+                "idle",
+                "busy",
+                "memory",
+                "limit",
+                "group",
+                "evicted",
+                "failed_load",
+                "replaced",
+                "backend_change",
+                "worker_serves",
+                "shutdown"
+            ],
+            "x-enum-varnames": [
+                "StopUnload",
+                "StopIdle",
+                "StopBusy",
+                "StopMemory",
+                "StopLimit",
+                "StopGroup",
+                "StopEvicted",
+                "StopFailedLoad",
+                "StopReplaced",
+                "StopBackendChange",
+                "StopWorkerServes",
+                "StopShutdown"
+            ]
         },
         "modeladmin.VRAMRequest": {
             "type": "object",
@@ -40344,6 +41323,10 @@
                 "held": {
                     "type": "boolean"
                 },
+                "heldByRollback": {
+                    "description": "HeldByRollback is true when the model is held because it was rolled\nback, not because a person held it.",
+                    "type": "boolean"
+                },
                 "id": {
                     "description": "ID is \"model:\u003cname\u003e\".",
                     "type": "string"
@@ -40454,6 +41437,10 @@
                         "type": "string"
                     }
                 },
+                "rollback": {
+                    "description": "Rollback is a roll back to the version before, not an upgrade.",
+                    "type": "boolean"
+                },
                 "running": {
                     "type": "boolean"
                 },
@@ -40491,6 +41478,21 @@
                     }
                 },
                 "vram_budget": {
+                    "type": "string"
+                }
+            }
+        },
+        "nodes.LastLog": {
+            "type": "object",
+            "properties": {
+                "lines": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/model.BackendLogLine"
+                    }
+                },
+                "read_at": {
+                    "description": "ReadAt is when the frontend last got lines from the worker. What the\nbackend printed after it is not here.",
                     "type": "string"
                 }
             }
@@ -43098,6 +44100,32 @@
                 },
                 "token": {
                     "type": "string"
+                }
+            }
+        },
+        "previousversions.List": {
+            "type": "object",
+            "properties": {
+                "errors": {
+                    "description": "Errors say what could not be listed.",
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "items": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/galleryop.KeptVersion"
+                    }
+                },
+                "keep": {
+                    "description": "Keep is the setting keep_previous_versions. The versions kept before it\nwas turned off stay until the next update or until they are deleted.",
+                    "type": "boolean"
+                },
+                "total_size": {
+                    "description": "TotalSize is the disk space of all of them, in bytes.",
+                    "type": "integer"
                 }
             }
         },
@@ -56480,6 +57508,17 @@
                 }
             }
         },
+        "schema.DeletePreviousVersionsResponse": {
+            "type": "object",
+            "properties": {
+                "deleted": {
+                    "type": "integer"
+                },
+                "error": {
+                    "type": "string"
+                }
+            }
+        },
         "schema.DepthRequest": {
             "type": "object",
             "properties": {
@@ -58516,6 +59555,10 @@
                 "config_only": {
                     "description": "ConfigOnly applies the new model config and prompt templates and\ndownloads nothing. It fails when the update needs new files.",
                     "type": "boolean"
+                },
+                "end_hold": {
+                    "description": "EndHold upgrades a model that is held (held of GET /api/models/updates)\nand ends its hold once the new version runs. Without it a held model is\nrefused.",
+                    "type": "boolean"
                 }
             }
         },
@@ -60115,6 +61158,14 @@
                 }
             }
         },
+        "schema.ReleaseBackendHoldResponse": {
+            "type": "object",
+            "properties": {
+                "name": {
+                    "type": "string"
+                }
+            }
+        },
         "schema.RemovedRouteResponse": {
             "type": "object",
             "properties": {
@@ -60122,6 +61173,20 @@
                     "type": "string"
                 },
                 "replacement": {
+                    "type": "string"
+                }
+            }
+        },
+        "schema.RollBackResponse": {
+            "type": "object",
+            "properties": {
+                "jobID": {
+                    "type": "string"
+                },
+                "kind": {
+                    "type": "string"
+                },
+                "name": {
                     "type": "string"
                 }
             }

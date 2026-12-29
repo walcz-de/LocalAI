@@ -16,6 +16,7 @@ import (
 	"github.com/mudler/LocalAI/core/services/workerctl"
 	"github.com/mudler/LocalAI/pkg/downloader"
 	grpc "github.com/mudler/LocalAI/pkg/grpc"
+	"github.com/mudler/LocalAI/pkg/model"
 	"github.com/mudler/xlog"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
@@ -40,6 +41,10 @@ func (s *backendSupervisor) registerLifecycleVerbs(srv controlServer) error {
 		},
 		func() error {
 			return srv.handle(verbBackendList, unary(ignoreBody[workerctl.BackendListRequest], refuseNever[workerctl.BackendListReply], s.backendList))
+		},
+		func() error {
+			// A roll back starts the build it puts back, which can take a while.
+			return srv.handleConcurrent(verbBackendPrevious, unary(decodeJSON[workerctl.BackendPreviousRequest], refuseUpgrade, s.servePrevious))
 		},
 		func() error {
 			return srv.handle(verbModelsRunning, unary(ignoreBody[workerctl.ModelsRunningRequest], refuseNever[workerctl.ModelsRunningReply], s.modelsRunning))
@@ -225,6 +230,9 @@ func (s *backendSupervisor) serveUpgrade(_ context.Context, req workerctl.Backen
 	if s.shuttingDown.Load() {
 		return workerctl.BackendUpgradeReply{Success: false, Error: workerctl.ErrWorkerShuttingDownMsg}
 	}
+	if s.sharesBackends() {
+		return workerctl.BackendUpgradeReply{Success: false, Error: errSharedBackendsMsg}
+	}
 	release := s.lockBackend(req.Backend)
 	defer release()
 	downloadCb, flush := s.downloadProgress(req.OpID, req.Backend, progress)
@@ -240,6 +248,38 @@ func (s *backendSupervisor) serveUpgrade(_ context.Context, req workerctl.Backen
 		xlog.Error("Failed to upgrade backend", "backend", req.Backend, "code", reply.Code, "rolledBack", reply.RolledBack, "error", err)
 	}
 	return reply
+}
+
+// servePrevious answers backend.previous: roll a backend back to the build this
+// worker keeps, remove that build, or end the hold of a roll back.
+func (s *backendSupervisor) servePrevious(ctx context.Context, req workerctl.BackendPreviousRequest) workerctl.BackendUpgradeReply {
+	xlog.Info("Received backend.previous", "backend", req.Backend, "action", req.Action)
+	if s.shuttingDown.Load() {
+		return workerctl.BackendUpgradeReply{Success: false, Error: workerctl.ErrWorkerShuttingDownMsg}
+	}
+	if s.sharesBackends() {
+		return workerctl.BackendUpgradeReply{Success: false, Error: errSharedBackendsMsg}
+	}
+	release := s.lockBackend(req.Backend)
+	defer release()
+	var out upgradeOutcome
+	var err error
+	switch req.Action {
+	case workerctl.PreviousRollBack:
+		// The answer of a requester that left changes nothing: a roll back
+		// that started ends.
+		out, err = s.rollBackBackend(context.WithoutCancel(ctx), req)
+	case workerctl.PreviousForget:
+		err = gallery.ForgetPreviousBackend(ctx, s.systemState, req.Backend)
+	case workerctl.PreviousRelease:
+		err = gallery.ReleaseBackendHold(ctx, s.systemState, req.Backend)
+	default:
+		err = fmt.Errorf("unknown action %q", req.Action)
+	}
+	if err != nil {
+		xlog.Error("Failed to act on the previous build of a backend", "backend", req.Backend, "action", req.Action, "error", err)
+	}
+	return upgradeReply(out, err)
 }
 
 // upgradeReply builds the answer of backend.upgrade from what the upgrade did
@@ -307,11 +347,12 @@ func (s *backendSupervisor) downloadProgress(opID, backend string, progress prog
 // matched nothing or failed. Callers that publish without a reply subject (an
 // older controller) still work: SubscribeReply drops the response.
 func (s *backendSupervisor) stopBackends(_ context.Context, req workerctl.BackendStopRequest) workerctl.BackendStopReply {
+	reason := model.KnownStopReason(model.StopReason(req.Reason))
 	// Stop-all is exactly an empty Backend (an empty body decodes to that too),
 	// so it is derived here, not carried by the decoder.
 	if req.Backend == "" {
 		xlog.Info("Received NATS backend.stop event (all)", "force", req.Force)
-		stopped := s.stopAllBackends(req.Force)
+		stopped := s.stopAllBackends(req.Force, reason)
 		return workerctl.BackendStopReply{
 			Success:                 true,
 			StoppedProcessKeys:      stopped,
@@ -325,7 +366,7 @@ func (s *backendSupervisor) stopBackends(_ context.Context, req workerctl.Backen
 	var stopped []string
 	var failures []string
 	for _, key := range s.resolveStopTargets(req.Backend) {
-		if err := s.stopBackendExact(key, req.Force); err != nil {
+		if err := s.stopBackendExactFor(key, req.Force, reason); err != nil {
 			xlog.Error("Failed to stop backend process", "backend", req.Backend, "processKey", key, "error", err)
 			failures = append(failures, fmt.Sprintf("%s: %v", key, err))
 			continue
@@ -361,10 +402,22 @@ func decodeBackendStop(data []byte) (workerctl.BackendStopRequest, error) {
 	return req, nil
 }
 
+// errSharedBackendsMsg is the answer of a worker inside a server to a delete,
+// an upgrade or a roll back of a backend. The backends directory is the one of
+// the server, whose own models run from it: the server manages it.
+const errSharedBackendsMsg = "this worker runs inside another LocalAI instance and uses its backends: delete, upgrade or roll back the backend on that instance"
+
+// sharesBackends reports whether the backends directory belongs to the server
+// that runs this worker (Serve).
+func (s *backendSupervisor) sharesBackends() bool { return s.cfg != nil && s.cfg.embedded }
+
 // deleteBackend answers backend.delete: stop the backend process if running,
 // then remove its files from disk.
 func (s *backendSupervisor) deleteBackend(_ context.Context, req workerctl.BackendDeleteRequest) workerctl.BackendDeleteReply {
 	xlog.Info("Received NATS backend.delete event", "backend", req.Backend)
+	if s.sharesBackends() {
+		return workerctl.BackendDeleteReply{Success: false, Error: errSharedBackendsMsg}
+	}
 
 	// Resolve the backend's identity (concrete name + alias) BEFORE touching
 	// the filesystem: DeleteBackendFromSystem removes the metadata.json that
@@ -400,7 +453,7 @@ func (s *backendSupervisor) deleteBackend(_ context.Context, req workerctl.Backe
 	}
 
 	for _, key := range keys {
-		if err := s.stopBackendExact(key, false); err != nil {
+		if err := s.stopBackendExactFor(key, false, model.StopBackendChange); err != nil {
 			// We knew about this process and could not kill it. Replying
 			// success would repeat the original defect: the operator is told
 			// "backend deleted" while the process keeps serving requests.
@@ -435,6 +488,17 @@ func (s *backendSupervisor) backendList(_ context.Context, _ workerctl.BackendLi
 		return workerctl.BackendListReply{Error: err.Error()}
 	}
 
+	previous := map[string]*workerctl.PreviousBuild{}
+	kept, err := gallery.ListPreviousBackends(s.systemState)
+	if err != nil {
+		xlog.Warn("Could not list the previous builds of the backends", "error", err)
+	}
+	for _, p := range kept {
+		md, k := p.Previous, p.Previous.Kept
+		previous[p.Backend] = &workerctl.PreviousBuild{Version: md.Version, Digest: md.Digest, ReplacedAt: k.ReplacedAt,
+			ChangeID: k.ChangeID, Newer: k.Newer, Size: k.Size}
+	}
+
 	var infos []workerctl.NodeBackendInfo
 	for name, b := range backends {
 		// Drop synthetic alias rows: ListSystemBackends emits an entry
@@ -461,11 +525,15 @@ func (s *backendSupervisor) backendList(_ context.Context, _ workerctl.BackendLi
 			info.Version = b.Metadata.Version
 			info.URI = b.Metadata.URI
 			info.Digest = b.Metadata.Digest
+			info.Held = b.Metadata.Held
+		}
+		if !b.IsMeta && !b.IsSystem {
+			info.Previous = previous[name]
 		}
 		infos = append(infos, info)
 	}
 
-	return workerctl.BackendListReply{Backends: infos}
+	return workerctl.BackendListReply{Backends: infos, KeepsPrevious: true}
 }
 
 // unloadTargets returns the gRPC addresses a model.unload request must free.
@@ -591,7 +659,7 @@ func (s *backendSupervisor) unloadModel(ctx context.Context, req workerctl.Model
 		if freeErr != nil {
 			xlog.Info("Stopping backend process after Free() did not succeed on model.unload",
 				"addr", addr, "processKey", key, "unimplemented", status.Code(freeErr) == codes.Unimplemented)
-			if err := s.stopBackendExactBP(key, target, true); err != nil {
+			if err := s.stopBackendExactBP(key, target, true, model.KnownStopReason(model.StopReason(req.Reason))); err != nil {
 				xlog.Warn("Failed to stop backend process after model.unload", "error", err, "addr", addr)
 			} else {
 				xlog.Info("Stopped backend process after model.unload", "addr", addr, "processKey", key)

@@ -53,12 +53,13 @@
 .aw-summary { display: flex; align-items: center; flex-wrap: wrap; gap: var(--dk-space-3); padding: var(--dk-space-3) var(--dk-space-4); border-radius: var(--r-lg); background: var(--dk-accent-wash); color: var(--dk-accent-text); }
 .aw-summary p { margin: 0; flex: 1 1 16rem; font-size: var(--fs-small); }
 .aw-summary__weights { font-weight: 400; }
-.aw-run { display: grid; grid-template-columns: minmax(0, 1fr) 300px; gap: var(--dk-space-4); align-items: start; }
+.aw-run { display: grid; grid-template-columns: minmax(0, 1fr) 300px; gap: var(--dk-space-4); align-items: stretch; }
 .aw-run__cmd { display: flex; flex-direction: column; gap: var(--dk-space-3); min-width: 0; }
 .aw-cmd { border: 1px solid var(--dk-edge); border-radius: var(--r-lg); background: var(--dk-card); min-width: 0; overflow: hidden; }
+.aw-run__cmd > .aw-cmd { flex: 1 1 auto; }
 .aw-cmd[data-expired="true"] .aw-cmd__panel { opacity: .55; }
 .aw-cmd__bar { display: flex; align-items: center; justify-content: space-between; gap: var(--dk-space-3); padding: 0 var(--dk-space-3) 0 var(--dk-space-2); border-bottom: 1px solid var(--dk-edge); min-width: 0; }
-.aw-cmd__bar .dk-tabs { border-bottom: 0; min-width: 0; }
+.aw-cmd__bar .dk-tabs { border-bottom: 0; min-width: 0; flex: 1 1 auto; flex-wrap: wrap; overflow: visible; }
 .aw-cmd__panel { display: flex; flex-direction: column; gap: var(--dk-space-3); padding: var(--dk-space-3); }
 .aw-cmd__panel .sw-cmd { border: 0; }
 
@@ -71,6 +72,8 @@
 .aw-token__facts dt { color: var(--dk-muted); }
 .aw-token__facts dd { margin: 0; font-weight: 600; text-align: right; }
 .aw-token__field { display: flex; flex-direction: column; gap: var(--dk-space-2); }
+/* A textarea is not a one-line control: the kit's fixed control height does not apply. */
+.aw-linkfield.dk-input { height: auto; min-height: 6.5rem; padding-block: var(--dk-space-2); resize: vertical; overflow-wrap: anywhere; word-break: break-all; white-space: pre-wrap; }
 .aw-token__count { display: flex; flex-direction: column; gap: var(--dk-space-1); }
 
 .aw-invite { display: flex; flex-direction: column; gap: var(--dk-space-3); padding: var(--dk-space-4); border: 1px solid var(--dk-edge); border-radius: var(--r-lg); background: var(--dk-card); min-width: 0; }

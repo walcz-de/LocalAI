@@ -107,6 +107,7 @@ type RunCMD struct {
 	BackendImagesBranchTag    string   `env:"LOCALAI_BACKEND_IMAGES_BRANCH_TAG,BACKEND_IMAGES_BRANCH_TAG" help:"Fallback branch tag for backend images" group:"backends" default:"master"`
 	BackendDevSuffix          string   `env:"LOCALAI_BACKEND_DEV_SUFFIX,BACKEND_DEV_SUFFIX" help:"Development suffix for backend images" group:"backends" default:"development"`
 	AutoUpgradeBackends       bool     `env:"LOCALAI_AUTO_UPGRADE_BACKENDS,AUTO_UPGRADE_BACKENDS" help:"Automatically upgrade backends when new versions are detected" group:"backends" default:"false"`
+	KeepPreviousVersions      bool     `name:"keep-previous-versions" env:"LOCALAI_KEEP_PREVIOUS_VERSIONS" help:"Keep the version that an update replaces, one of each backend and model, so it can be rolled back. Also a runtime setting" group:"backends" default:"true"`
 	UpgradeRunKeep            int      `env:"LOCALAI_UPGRADE_RUN_KEEP" help:"Most finished upgrade runs, and most other changes of the change log, kept; the oldest beyond it are removed (-1 keeps any number)" group:"backends" default:"200"`
 	UpgradeRunRetention       int      `name:"upgrade-run-retention-days" env:"LOCALAI_UPGRADE_RUN_RETENTION_DAYS" help:"Days to keep finished upgrade runs and the other changes of the change log (-1 keeps them forever)" group:"backends" default:"30"`
 	PreferDevelopmentBackends bool     `env:"LOCALAI_PREFER_DEV_BACKENDS,PREFER_DEV_BACKENDS" help:"Prefer compatible installed development backends for generic aliases and development downloads (requires restart)" group:"backends" default:"false"`
@@ -238,6 +239,9 @@ type RunCMD struct {
 	AutomationsPollInterval  time.Duration `env:"LOCALAI_AUTOMATIONS_POLL_INTERVAL" default:"60s" help:"The shortest time between two checks of one source of a watched add-on event, such as a mail folder. Values under one minute are raised to one minute" group:"chats"`
 	AutomationsSkipApprovals bool          `env:"LOCALAI_AUTOMATIONS_SKIP_APPROVALS" default:"false" help:"Turn off the approvals of the automations: the steps whose approval is on run at once, and each skipped approval is written to the log of its run. Approvals are opt-in per step. Off by default" group:"chats"`
 	DisableConnectorTalkback bool          `env:"LOCALAI_DISABLE_CONNECTOR_TALKBACK" default:"false" help:"Turn off the tool with which an agent writes to a chat of its connection, and the reports of triggers to a channel (the rest of the connectors stays on)" group:"chats"`
+	BackendLogsPersist       bool          `env:"LOCALAI_BACKEND_LOGS_PERSIST" default:"true" negatable:"" help:"Store the output of the backends under <data-path>/backend-logs, so it survives a restart. Only the user of the server can read the files. With --no-backend-logs-persist the logs stay in memory and what was stored is deleted. Also a runtime setting" group:"api"`
+	BackendLogsMaxSizeMB     int           `name:"backend-logs-max-size-mb" env:"LOCALAI_BACKEND_LOGS_MAX_SIZE_MB" default:"100" help:"Most disk space of the stored backend logs, in MiB. The oldest go first" group:"api"`
+	BackendLogsRetentionDays int           `env:"LOCALAI_BACKEND_LOGS_RETENTION_DAYS" default:"7" help:"Days to keep the stored backend logs" group:"api"`
 	WorkerHistoryDays        int           `name:"worker-history-retention-days" env:"LOCALAI_WORKER_HISTORY_RETENTION_DAYS" help:"Days to keep the 5-minute worker history, 1 to 90 (default: 7)" group:"api"`
 	WorkerHistoryDailyDays   int           `name:"worker-history-daily-retention-days" env:"LOCALAI_WORKER_HISTORY_DAILY_RETENTION_DAYS" help:"Days to keep the daily worker history, 1 to 90 (default: 90)" group:"api"`
 	AgentJobRetentionDays    int           `env:"LOCALAI_AGENT_JOB_RETENTION_DAYS,AGENT_JOB_RETENTION_DAYS" default:"30" help:"Days to keep finished agent jobs" group:"chats"`
@@ -295,7 +299,7 @@ type RunCMD struct {
 
 	// Distributed / Horizontal Scaling
 	Distributed                  bool   `env:"LOCALAI_DISTRIBUTED" default:"false" help:"Enable distributed mode (requires PostgreSQL; NATS is optional)" group:"distributed"`
-	AcceptWorkers                bool   `env:"LOCALAI_ACCEPT_WORKERS" default:"false" help:"Accept workers on a single-machine instance, with no PostgreSQL and no NATS: workers join with a join token and hold a tunnel to this instance, and their registry is a SQLite file in the data path. Not distributed mode (cannot be set with --distributed): this machine keeps its models and backends, and a model runs on a worker when one can serve it. With authentication off, a join token can be made only from this machine" group:"distributed"`
+	AcceptWorkers                string `env:"LOCALAI_ACCEPT_WORKERS" default:"auto" help:"Accept workers on a single-machine instance, with no PostgreSQL and no NATS: workers join with a join token and hold a tunnel to this instance, and their registry is a SQLite file in the data path. auto (the default): nothing is created at start, and the pool is built, with no restart, at the first join token, worker connection or Workers page; it stays off in distributed mode or with no writable data path. true: build the pool at start. false: never. Not distributed mode (true cannot be set with --distributed): this machine keeps its models and backends, and a model runs on a worker when one can serve it. With authentication off, a join token can be made only from this machine" group:"distributed"`
 	LocalInference               string `env:"LOCALAI_LOCAL_INFERENCE" help:"Distributed mode: whether this frontend may run a model itself. disabled (the default): never, a request that no worker can serve gets 503. auto: workers first; this frontend loads a model only when no worker node is healthy and no scheduling rule governs the model, and only if the backend is installed on it. Can also be changed at runtime with the local_inference setting." group:"distributed"`
 	InstanceID                   string `env:"LOCALAI_INSTANCE_ID" help:"Unique instance ID for distributed mode (auto-generated UUID if empty)" group:"distributed"`
 	PeerAddress                  string `env:"LOCALAI_PEER_ADDRESS" help:"host:port at which the other frontends dial this one to reach a worker tunnel it holds (found from the route to the database if empty)" group:"distributed"`
@@ -787,11 +791,19 @@ func (r *RunCMD) Run(ctx *cliContext.Context) (result error) {
 	if !r.DistributedPrefixCache {
 		opts = append(opts, config.DisablePrefixCache)
 	}
-	if r.AcceptWorkers {
+	acceptAuto, acceptOn, err := config.ParseAcceptWorkers(r.AcceptWorkers)
+	if err != nil {
+		return err
+	}
+	switch {
+	case acceptOn:
 		if r.Distributed {
 			return config.ErrAcceptWorkersWithDistributed
 		}
 		opts = append(opts, config.WithAcceptWorkers)
+	case acceptAuto:
+		// Auto stays off in distributed mode: see WorkerPoolAutoReason.
+		opts = append(opts, config.WithAcceptWorkersAuto)
 	}
 	if r.LocalInference != "" {
 		if err := config.ValidateLocalInference(r.LocalInference); err != nil {
@@ -881,6 +893,7 @@ func (r *RunCMD) Run(ctx *cliContext.Context) (result error) {
 	if r.SkipBindingCapsMigration {
 		opts = append(opts, config.SkipBindingCapsMigration)
 	}
+	opts = append(opts, config.WithBackendLogs(r.BackendLogsPersist, r.BackendLogsMaxSizeMB, r.BackendLogsRetentionDays))
 	opts = append(opts, config.WithWorkerHistoryRetention(r.WorkerHistoryDays, r.WorkerHistoryDailyDays))
 	opts = append(opts, config.WithAgentJobRetentionDays(r.AgentJobRetentionDays), config.WithMCPCIJobTimeout(r.MCPCIJobTimeout))
 	opts = append(opts, config.WithTriggerRunRetention(r.TriggerRunKeep, r.TriggerRunRetention))
@@ -1167,6 +1180,7 @@ func (r *RunCMD) Run(ctx *cliContext.Context) (result error) {
 	}
 
 	opts = append(opts, config.WithOfficialLibraries(r.OfficialLibraries))
+	opts = append(opts, config.WithKeepPreviousVersions(r.KeepPreviousVersions))
 	opts = append(opts, config.WithPluginMarketplaces(r.PluginMarketplaces))
 
 	if r.AutoUpgradeBackends {
@@ -1308,6 +1322,7 @@ func (r *RunCMD) Run(ctx *cliContext.Context) (result error) {
 	// streams included) finish. The hooks below run once the drain ends.
 	signals.SetDrainTimeout(r.ShutdownTimeout)
 	signals.RegisterDrainHandler(func(ctx context.Context) {
+		app.ModelLoader().NoteShutdown()
 		drainHTTPServer(ctx, appHTTP, app.BeginDrain)
 	})
 	signals.RegisterGracefulTerminationHandler(func() {

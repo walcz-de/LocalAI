@@ -499,19 +499,17 @@ func New(opts ...config.AppOption) (*Application, error) {
 	}
 
 	// The worker pool of a single-machine instance (--accept-workers). Nil by
-	// default, and never built in distributed mode.
+	// default, built at start with true, built at the first call that needs it
+	// with auto, and never built in distributed mode.
 	if distSvc == nil {
-		pool, err := initWorkerPool(options, application.ModelConfigLoader(),
-			&failoverPinnedResolver{base: application.ModelConfigLoader(), fm: application.failoverManager})
-		if err != nil {
+		if err := application.startWorkerPool(); err != nil {
 			return nil, fmt.Errorf("worker pool initialization failed: %w", err)
 		}
-		if pool != nil {
-			application.workers = pool
-			application.attachWorkerPool(pool)
-			pool.Start(options.Context)
-		}
 	}
+
+	// The join of this instance to another one as a worker, after the pool:
+	// its loop check reads the workers of the pool.
+	application.startInstanceJoin()
 
 	// Before anything installs or deletes.
 	application.startChangeLog()
@@ -523,6 +521,8 @@ func New(opts ...config.AppOption) (*Application, error) {
 	// The notification center needs the cluster message bus for its fan-out, so
 	// it starts after distributed wiring. It does not depend on the chats.
 	application.initNotifications()
+	// Before the first load, so every process gets a stored record.
+	application.configureBackendLogs()
 	// Before the first load, and after the router and the message bus exist.
 	if err := application.recordLoadOutcomes(options.Context); err != nil {
 		return nil, fmt.Errorf("load outcomes initialization failed: %w", err)

@@ -20,6 +20,8 @@
 // Header only, standard library only, no CUDA: the unit test builds without a GPU.
 
 #include <cstddef>
+#include <cstdio>
+#include <cstring>
 #include <vector>
 
 namespace localai_dev {
@@ -141,6 +143,10 @@ inline bool auto_ext_q8_few(const props & d) {
 inline bool auto_ext_hc_few_tr(const props & d) {
     return nvidia_unified_measured(d);
 }
+// extension localai_ext_moe_half (bit-identical: half a warp per short row in the MUL_MAT_ID mat-vec of 2 to 8 tokens)
+inline bool auto_ext_moe_half(const props & d) {
+    return nvidia_unified_measured(d);
+}
 // extension localai_ext_gdn (bit-identical while 0109 and 0128 run; the node also needs both of them on)
 inline bool auto_ext_gdn(const props & d) {
     return nvidia_unified_measured(d);
@@ -187,6 +193,21 @@ inline bool load_shares_cpu_memory(const std::vector<props> & gpus) {
     return true;
 }
 
+// 0350 localai_mtp_prompt_lite (same output): on for a load whose GPUs are NVIDIA GPUs that share the memory of the CPU,
+// compute capability 11.0 or newer. Measured faster there; on a discrete card the MTP block of a prompt costs little
+// and the 512-token cell was a little slower, so it stays off there.
+inline bool auto_mtp_prompt_lite(const std::vector<props> & gpus) {
+    if (gpus.empty()) {
+        return false;
+    }
+    for (const props & d : gpus) {
+        if (!nvidia_unified_at_least(d, 1100)) {
+            return false;
+        }
+    }
+    return true;
+}
+
 // 0251 localai_yield_park (same output): on for a load whose GPUs share the memory of the CPU
 inline bool auto_yield_park(const std::vector<props> & gpus) {
     return load_shares_cpu_memory(gpus);
@@ -194,6 +215,12 @@ inline bool auto_yield_park(const std::vector<props> & gpus) {
 // localai_gpu_sample_temp (backend_sampling.h; the seeded token can differ): the same load rule, and no drafting,
 // which backend_sampling.h tests
 inline bool auto_gpu_sample_temp(const std::vector<props> & gpus) {
+    return load_shares_cpu_memory(gpus);
+}
+
+// localai_gpu_sample_penalty (backend_sampling.h; a near tie can break the other way with a repeat penalty): the same
+// load rule as the temperature chain, and no drafting
+inline bool auto_gpu_sample_penalty(const std::vector<props> & gpus) {
     return load_shares_cpu_memory(gpus);
 }
 
@@ -262,6 +289,46 @@ inline bool max_admits(const max_rule & r, const std::vector<props> & gpus) {
         }
     }
     return true;
+}
+
+// ---- the memory a device can take now
+
+// A GPU that shares the memory of the CPU can also take the pages that the kernel gives back on demand (the file
+// cache). The free memory that the driver reports leaves these pages out, so after a large file was read it is far
+// below what an allocation can get. `meminfo` is the text of /proc/meminfo. Returns the MemAvailable line in bytes.
+// Returns 0 when the line is missing, and when huge pages are reserved: the estimate of the kernel does not describe
+// that pool.
+inline size_t meminfo_available_bytes(const char * meminfo) {
+    if (meminfo == nullptr) {
+        return 0;
+    }
+    unsigned long long available_kb = 0;
+    unsigned long long huge_pages   = 0;
+    bool have_available = false;
+    for (const char * line = meminfo; *line != '\0';) {
+        unsigned long long v = 0;
+        if (std::sscanf(line, "MemAvailable: %llu kB", &v) == 1) {
+            available_kb   = v;
+            have_available = true;
+        } else if (std::sscanf(line, "HugePages_Total: %llu", &v) == 1) {
+            huge_pages = v;
+        }
+        const char * next = std::strchr(line, '\n');
+        if (next == nullptr) {
+            break;
+        }
+        line = next + 1;
+    }
+    if (!have_available || huge_pages != 0) {
+        return 0;
+    }
+    return (size_t) available_kb * 1024;
+}
+
+// The free memory a rule may count on for a new allocation: the value of the driver, or the estimate of the kernel
+// when the device shares the memory of the CPU and that estimate is larger.
+inline size_t free_memory_for_allocation(const props & d, const size_t driver_free, const size_t kernel_available) {
+    return d.shares_cpu_memory && kernel_available > driver_free ? kernel_available : driver_free;
 }
 
 } // namespace localai_dev

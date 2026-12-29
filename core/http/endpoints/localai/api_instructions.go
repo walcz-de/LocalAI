@@ -69,7 +69,7 @@ var instructionDefs = []instructionDef{
 	},
 	{
 		Name:        "model-management",
-		Intro:       "GET /api/models/{id}/load-status reports job_id and the lease of a distributed load. Admin POST /api/models/{id}/load-cancel needs that job_id: 200 means stopped or gone, 202 means the cancel is recorded and the stop is pending (retry_after says when the model is released regardless), 409 means a different attempt is current. Never cancel a replacement attempt.",
+		Intro:       "GET /api/models/{id}/load-status reports job_id and the lease of a distributed load. Admin POST /api/models/{id}/load-cancel needs that job_id: 200 means stopped or gone, 202 means the cancel is recorded and the stop is pending (retry_after says when the model is released regardless), 409 means a different attempt is current. Never cancel a replacement attempt. GET /api/previous-versions lists the one version kept from before the last update of each backend and model; POST /api/previous-versions/{kind}/{name}/rollback goes back to it when available is true.",
 		Description: "Browse the gallery, install, delete, upgrade, and manage models and backends",
 		Tags:        []string{"models", "backends", "updates"},
 	},
@@ -83,7 +83,7 @@ var instructionDefs = []instructionDef{
 		Name:        "monitoring",
 		Description: "System metrics, backend status, API and backend traces, backend process logs, and system information",
 		Tags:        []string{"monitoring"},
-		Intro:       "Includes real-time backend log streaming via WebSocket at /ws/backend-logs/:modelId. GET /api/load-outcomes says how the last load of each model ended, with the error of a failed one.",
+		Intro:       "Includes real-time backend log streaming via WebSocket at /ws/backend-logs/:modelId. GET /api/load-outcomes says how the last load of each model ended, with the error of a failed one. GET /api/backend-runs lists the backend processes, here and on the workers, and how each one ended (stopped by LocalAI and why, or crashed with its exit code or signal); GET /api/backend-logs/{modelId}?run=ID returns the last stored lines of one of them.",
 	},
 	{
 		Name:        "mcp",

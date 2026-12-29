@@ -313,11 +313,6 @@
     "backendDeleted": "\"{{name}}\" backend'i silindi",
     "loadFailed": "Düğüm yüklenemedi: {{message}}"
   },
-  "scale": {
-    "title": "Dağıtık mod etkin değil",
-    "sub": "Dağıtık mod, modelleri worker makinelere yayar ve istekleri bunlar arasında yönlendirir. LocalAI'yi bu mod açık olarak başlat, ardından bir worker kaydet.",
-    "next": "Worker kur"
-  },
   "command": {
     "copy": "Kopyala",
     "done": "Kopyalandı",
@@ -797,14 +792,18 @@
   },
   "localMachine": {
     "name": "Bu makine",
-    "running_one": "şu anda {{count}} model çalıştırıyor.",
-    "running_other": "şu anda {{count}} model çalıştırıyor.",
-    "idle": "şu anda model çalıştırmıyor.",
+    "loaded": "Yüklü: {{names}}",
+    "idle": "Yüklü model yok",
+    "chip": "Bu süreçte",
     "rule": "Bir modeli yalnızca hiçbir worker ona hizmet veremediğinde yükler.",
     "workers_one": "{{count}} worker içinden {{healthy}} tanesi sağlıklı",
     "workers_other": "{{count}} worker içinden {{healthy}} tanesi sağlıklı",
     "noWorkers": "Bağlı worker yok",
     "openWorkers": "Worker'ları aç",
-    "addWorker": "Worker ekle"
+    "addWorker": "Worker ekle",
+    "host": "LocalAI sürecinin içinde çalışır. Bir worker değildir.",
+    "gpuMemory": "GPU belleği: {{used}} / {{total}} kullanımda",
+    "memory": "Bellek: {{used}} / {{total}} kullanımda",
+    "noReading": "Henüz bellek okuması yok"
   }
 }

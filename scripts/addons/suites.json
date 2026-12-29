@@ -1706,7 +1706,29 @@
       "public package depends on the index alone",
       "removed index refuses retry",
       "source disabled for combined trust",
-      "source disabled for index-only"
+      "source disabled for index-only",
+      "a new address",
+      "the same address",
+      "a scheme that is not read",
+      "the address of another source of the kind",
+      "the address of a source of another kind",
+      "a fixed source",
+      "a fixed source with its own address",
+      "reports the old address and bumps the revision on a move",
+      "answers not found for an unknown or removed source",
+      "leaves the fields that are not in the change as they are",
+      "stores nothing when one of the two changes is refused",
+      "reads the mirror first and does not touch the primary when it answers",
+      "an error status",
+      "an empty body",
+      "an error page with status 200",
+      "a document that is not a list",
+      "skips a mirror that just failed until the cooldown ends",
+      "fails the refresh, and keeps no stale rows, when both are down",
+      "keeps a source with one address as it was: that address only",
+      "never sends the mirror a source that uses a credential",
+      "orders a user's own mirrors after the address, and the official mirror before it",
+      "mirrors the two official defaults, and a saved one with the old address is read the same"
     ],
     "report": ".cache/addons/logs/catalog.json"
   },
@@ -2250,7 +2272,18 @@
       "on failed backup",
       "during startup without recovery",
       "counts from the first version of the unbroken run up to the installed one",
-      "reports each package change once and ignores runtime actions and replay"
+      "reports each package change once and ignores runtime actions and replay",
+      "the official library of the next release is the same library",
+      "a third-party library that moved is not",
+      "a third-party library that changed its signer is not",
+      "a library named official with another signer is not",
+      "a library named official at another address is not",
+      "written by 5.1.x, which did not record the signer",
+      "signed by another signer",
+      "unsigned",
+      "replaced by a package with no recorded signer",
+      "replaced by a package of another issuer",
+      "replaced by a package signed by a pattern"
     ],
     "report": ".cache/addons/logs/lifecycle.json"
   },
@@ -2947,7 +2980,9 @@
           "gives a frontend the typed refusal of a preview for an older host or another SDK range",
           "is covered by the signature, and refused when it is not valid",
           "is covered by the signature, and refused when it is not a tag",
-          "is dropped from a request a caller sends"
+          "is dropped from a request a caller sends",
+          "an approval is needed",
+          "the policy blocks an operation"
         ]
       },
       {
@@ -3350,7 +3385,8 @@
           "answers 503 without a connector service",
           "admin pins",
           "dismissals",
-          "refuses more than eight admin pins"
+          "refuses more than eight admin pins",
+          "says that an add-on item waits for an approval, not that its download failed"
         ]
       },
       {
@@ -3592,7 +3628,8 @@
           "counts the kept schemas against the limit",
           "omits data URLs in a refusal and in escaped JSON",
           "does not take a call of another tool for one that had no id yet",
-          "keeps its own copy of the tools"
+          "keeps its own copy of the tools",
+          "fails that turn only and leaves other chats and later turns working"
         ]
       }
     ]
@@ -4724,7 +4761,8 @@
           "answers 503 without a connector service",
           "admin pins",
           "dismissals",
-          "refuses more than eight admin pins"
+          "refuses more than eight admin pins",
+          "says that an add-on item waits for an approval, not that its download failed"
         ]
       },
       {
@@ -5209,7 +5247,9 @@
           "gives a frontend the typed refusal of a preview for an older host or another SDK range",
           "is covered by the signature, and refused when it is not valid",
           "is covered by the signature, and refused when it is not a tag",
-          "is dropped from a request a caller sends"
+          "is dropped from a request a caller sends",
+          "an approval is needed",
+          "the policy blocks an operation"
         ]
       },
       {
@@ -5612,7 +5652,8 @@
           "keeps the granted places through a save that clears everything, until a revoke",
           "admin pins",
           "dismissals",
-          "refuses more than eight admin pins"
+          "refuses more than eight admin pins",
+          "says that an add-on item waits for an approval, not that its download failed"
         ]
       }
     ]
@@ -6025,7 +6066,18 @@
           "on failed backup",
           "during startup without recovery",
           "counts from the first version of the unbroken run up to the installed one",
-          "reports each package change once and ignores runtime actions and replay"
+          "reports each package change once and ignores runtime actions and replay",
+          "the official library of the next release is the same library",
+          "a third-party library that moved is not",
+          "a third-party library that changed its signer is not",
+          "a library named official with another signer is not",
+          "a library named official at another address is not",
+          "written by 5.1.x, which did not record the signer",
+          "signed by another signer",
+          "unsigned",
+          "replaced by a package with no recorded signer",
+          "replaced by a package of another issuer",
+          "replaced by a package signed by a pattern"
         ]
       },
       {
@@ -6614,7 +6666,8 @@
           "answers 503 without a connector service",
           "admin pins",
           "dismissals",
-          "refuses more than eight admin pins"
+          "refuses more than eight admin pins",
+          "says that an add-on item waits for an approval, not that its download failed"
         ]
       }
     ]

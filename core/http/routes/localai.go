@@ -2,6 +2,7 @@ package routes
 
 import (
 	"context"
+
 	"github.com/labstack/echo/v4"
 	echomiddleware "github.com/labstack/echo/v4/middleware"
 	"github.com/mudler/LocalAI/core/application"
@@ -173,6 +174,13 @@ func RegisterLocalAIRoutes(router *echo.Echo,
 		router.POST("/api/models/:name/upgrade/retry", localai.RetryModelUpgradeEndpoint(upgradeDeps), adminMiddleware)
 		router.POST("/api/models/:name/remove-old", localai.RemoveOldModelVersionEndpoint(upgradeDeps), adminMiddleware)
 		router.PUT("/api/models/:name/hold", localai.SetModelHoldEndpoint(upgradeDeps), adminMiddleware)
+		// The previous version kept of each backend and model.
+		previous := app.PreviousVersions()
+		router.GET("/api/previous-versions", localai.ListPreviousVersionsEndpoint(previous), adminMiddleware)
+		router.DELETE("/api/previous-versions", localai.DeletePreviousVersionsEndpoint(previous), adminMiddleware)
+		router.DELETE("/api/previous-versions/:kind/:name", localai.DeletePreviousVersionEndpoint(previous), adminMiddleware)
+		router.POST("/api/previous-versions/:kind/:name/rollback", localai.RollBackEndpoint(previous), adminMiddleware)
+		router.POST("/api/backends/release-hold/:name", localai.ReleaseBackendHoldEndpoint(previous), adminMiddleware)
 		// Upgrade runs: the server-owned update of several backends, models
 		// and add-ons as one run. Administrators only.
 		router.POST("/api/updates/runs/preview", localai.PreviewUpgradeRunEndpoint(runDeps), adminMiddleware)
@@ -435,6 +443,15 @@ func RegisterLocalAIRoutes(router *echo.Echo,
 	// How the last load of each model ended, here and on the workers.
 	router.GET("/api/load-outcomes", localai.ListLoadOutcomesEndpoint(app.LoadOutcomes(), loadOutcomeScope(cl, ml, app)), adminMiddleware)
 	router.POST("/api/load-outcomes/dismiss", localai.DismissLoadOutcomeEndpoint(app.LoadOutcomes()), adminMiddleware)
+
+	// The processes of the backends, here and on the workers, and how they ended.
+	runScope := loadOutcomeScope(cl, ml, app)
+	var runRegistry localai.BackendRunRegistry
+	if registry := app.WorkerRegistry(); registry != nil {
+		runRegistry = registry
+	}
+	router.GET("/api/backend-runs", localai.ListBackendRunsEndpoint(ml.BackendLogs(), runScope.ModelExists, runRegistry), adminMiddleware)
+	router.POST("/api/backend-runs/dismiss", localai.DismissBackendRunEndpoint(ml.BackendLogs(), runRegistry), adminMiddleware)
 
 	// Score (logprob over candidate continuations) — admin-only smoke-test
 	// surface for the gRPC Score primitive. Production consumers should
@@ -730,6 +747,8 @@ func discoveryMonitoringRoutes(distributed bool) map[string]string {
 		"backend_traces_clear": "/api/backend-traces/clear",
 		"load_outcomes":        "/api/load-outcomes",
 		"load_outcome_dismiss": "/api/load-outcomes/dismiss",
+		"backend_runs":         "/api/backend-runs",
+		"backend_run_dismiss":  "/api/backend-runs/dismiss",
 		"backend_logs":         "/api/backend-logs",
 		"backend_logs_model":   "/api/backend-logs/:modelId",
 		"backend_logs_clear":   "/api/backend-logs/:modelId/clear",
@@ -738,6 +757,7 @@ func discoveryMonitoringRoutes(distributed bool) map[string]string {
 	if distributed {
 		routes["node_backend_logs"] = "/api/nodes/:id/backend-logs"
 		routes["node_backend_logs_model"] = "/api/nodes/:id/backend-logs/:modelId"
+		routes["node_backend_logs_last_known"] = "/api/nodes/:id/backend-logs/:modelId/last-known"
 		routes["node_backend_logs_ws"] = "/ws/nodes/:id/backend-logs/:modelId"
 	}
 	return routes

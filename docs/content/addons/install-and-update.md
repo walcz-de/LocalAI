@@ -58,6 +58,13 @@ the verified package against policy; if a required operation is denied, the
 refusal names it when the server supplies its name. This exception for library
 installs does not apply to unsigned files.
 
+While UI grants are locked, an update without a review is also held when the
+library of the add-on changed its address or signer. The official library is the
+exception: its address and signer name the LocalAI release, so they change with
+every release. The update proceeds when the new package carries the signature of
+the official add-on workflow. An update that is held is reported as
+`approval_required`, and one that a deny rule stops as `blocked_by_policy`.
+
 The queue does not turn an add-on on. When its install ends, the add-on shows in
 **My add-ons** as off: turn it on there. The notification center tells you when
 an install ends, fails, or needs you.
@@ -1302,6 +1309,14 @@ use the Sources tab with this URL and the policy above:
 ```
 https://raw.githubusercontent.com/mudler/LocalAI/master/gallery/backends/index.yaml
 ```
+
+LocalAI reads this index from the index mirror, `https://index.localai.io/backend-library`,
+first and from the URL above second. The mirror serves the same file. If it is down, or
+answers with something that is not a valid index, LocalAI reads GitHub. The mirror changes
+nothing about trust: the index is not signed, the entries pin the image digests, and each
+image must still carry the signature the policy above asks for. A source saved with the
+GitHub URL keeps working with no change to the stored record. A source whose URL you
+changed, or that uses a credential, is read from its own URL only.
 
 The library is the source of truth. To add or change a backend, change the library; see
 [Backends]({{% relref "/models/backends#the-backend-library-and-the-generated-gallery" %}}).

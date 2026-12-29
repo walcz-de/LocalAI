@@ -204,6 +204,7 @@ type ApplicationConfig struct {
 	TracingMaxItems              int
 	TracingMaxBodyBytes          int // Per-body cap for captured request/response bodies; 0 disables the cap
 	EnableBackendLogging         bool
+	BackendLogs                  BackendLogsConfig
 	GeneratedContentDir          string
 
 	UploadDir string
@@ -304,7 +305,10 @@ type ApplicationConfig struct {
 	VRAMPersistentCache                         bool
 	AutoUpgradeBackends                         bool
 	AutoUpgradeAddons                           bool
-	PreferDevelopmentBackends                   bool
+	// KeepPreviousVersions keeps the one version an update replaced, of each
+	// backend and each model, so an administrator can roll back to it.
+	KeepPreviousVersions      bool
+	PreferDevelopmentBackends bool
 
 	// Reclaim is the storage reclaim settings. Guarded by reclaimMu: use
 	// ReclaimSnapshot and SetReclaim.
@@ -414,6 +418,12 @@ type ApplicationConfig struct {
 	// application stays single-machine for everything else. Off by default;
 	// read it with WorkerPoolEnabled.
 	AcceptWorkers bool
+
+	// AcceptWorkersAuto is --accept-workers=auto, the default of the command
+	// line: the pool is not built at start, and is built at the first call
+	// that needs it (a join token, a worker that connects, the workers list).
+	// AcceptWorkers wins when both are set.
+	AcceptWorkersAuto bool
 
 	// LocalInference is the local_inference setting: disabled or auto. Empty
 	// means not chosen; read it with EffectiveLocalInference.
@@ -819,6 +829,7 @@ func NewApplicationConfig(o ...AppOption) *ApplicationConfig {
 		Debug:                     true,
 		ModelArtifactMaterializer: modelartifacts.NewDefaultManager(),
 		OfficialLibraries:         true,
+		KeepPreviousVersions:      true,
 		ModelPreloadRenderMode:    "dark",
 		// Capture backend process stdout/stderr into the per-model
 		// BackendLogStore by default so the UI "Backend Logs" page works out
@@ -1178,6 +1189,32 @@ func WithAutomationsPollInterval(d time.Duration) AppOption {
 // (LOCALAI_AUTOMATIONS_SKIP_APPROVALS).
 func WithAutomationsSkipApprovals(v bool) AppOption {
 	return func(o *ApplicationConfig) { o.AutomationsSkipApprovals = v }
+}
+
+// BackendLogsConfig says how the logs of the backends are stored. The zero value
+// stores them with the default limits.
+type BackendLogsConfig struct {
+	PersistDisabled bool
+	MaxSizeMB       int
+	RetentionDays   int
+}
+
+// Bounds of backend_logs_max_size_mb and backend_logs_retention_days.
+const (
+	MaxBackendLogsSizeMB        = 100_000
+	MaxBackendLogsRetentionDays = 365
+)
+
+// WithBackendLogs sets how the logs of the backends are stored. A limit of 0
+// keeps its default.
+func WithBackendLogs(persist bool, maxSizeMB, retentionDays int) AppOption {
+	return func(o *ApplicationConfig) {
+		o.BackendLogs = BackendLogsConfig{PersistDisabled: !persist, MaxSizeMB: maxSizeMB, RetentionDays: retentionDays}
+	}
+}
+
+func WithKeepPreviousVersions(v bool) AppOption {
+	return func(o *ApplicationConfig) { o.KeepPreviousVersions = v }
 }
 
 func WithAutoUpgradeAddons(v bool) AppOption {

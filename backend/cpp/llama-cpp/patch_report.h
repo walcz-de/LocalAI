@@ -22,16 +22,22 @@
 //   0251 yield_park       every backend (server loop); off unless its variable is 1, which
 //                         grpc-server.cpp sets for a unified-memory load
 //   0253 kpool_reuse      every backend (it acts only on a model with a pooled indexer)
+//   0350 mtp_prompt_lite  every backend (an MTP draft context); off unless its variable is 1, which grpc-server.cpp
+//                         sets for a load of NVIDIA GPUs that share the CPU memory, 11.0 or newer
 //   0310 kv_pad           every backend (pads for several decoding sequences; grpc-server.cpp sets 0 for a load
 //                         that is not unified-memory)
 //   0311 mtp_wide         every backend (automatic MTP drafting at one stream); off unless its variable is 1,
 //                         which grpc-server.cpp sets on NVIDIA Thor for an MTP head in the model file
+//   ggml-ext gdn_replay   every backend (it acts only where localai.gdn runs, in a context with a drafter)
 //   draft_policy.h, draft_vocab_policy.h (mtp_one_stream, mtp_vocab_paired)
 //                         every backend; off unless the variable is 1, which grpc-server.cpp sets on a GB10
 //                         load with an MTP head in the model file (mtp_one_stream false writes 2)
 //   draft_policy.h (mtp_len_tune)
 //                         every backend; off unless the variable is 1, which grpc-server.cpp sets on a load
 //                         whose GPUs are all NVIDIA cards with their own memory, for an MTP head in the model file
+//   draft_policy.h (draft_window_price)
+//                         every backend; off unless the variable is 1, which grpc-server.cpp sets on a GPU load
+//                         with an MTP head in the model file
 //   0070, 0071 (Metal)    a Metal device
 //   0082 moe_stream       any GPU (it acts only on a MoE model streamed from disk)
 // A switch this file does not know, or a CUDA switch without the CUDA report
@@ -180,7 +186,9 @@ inline report_rule report_rule_of(const std::string & option) {
         { "localai_ext_q8_few",          report_rule::cuda           }, // ggml-ext
         { "localai_ext_hc_few_tr",       report_rule::cuda           }, // ggml-ext
         { "localai_ext_moe_down",        report_rule::cuda           }, // ggml-ext
+        { "localai_ext_moe_half",        report_rule::cuda           }, // ggml-ext
         { "localai_ext_gdn",             report_rule::cuda           }, // ggml-ext
+        { "localai_ext_gdn_replay",      report_rule::every_backend  }, // ggml-ext, localai.gdn in a replay context
         { "localai_ext_hc_link",         report_rule::cuda           }, // ggml-ext
         { "localai_ext_qsa_pick",        report_rule::cuda           }, // ggml-ext
         { "localai_ext_qsa_score",       report_rule::cuda           }, // ggml-ext
@@ -195,15 +203,18 @@ inline report_rule report_rule_of(const std::string & option) {
         { "localai_yield_park",          report_rule::every_backend_opt_in }, // 0251
         { "localai_kpool_reuse",         report_rule::every_backend  }, // 0253
         { "localai_kv_pad",              report_rule::every_backend  }, // 0310
+        { "localai_mtp_prompt_lite",     report_rule::every_backend_opt_in }, // 0350
         { "localai_mtp_wide",            report_rule::every_backend_opt_in }, // 0311
         { "localai_mtp_one_stream",      report_rule::every_backend_opt_in }, // draft_policy.h (the variable is "1" on a GB10 MTP load)
         { "localai_mtp_vocab_paired",    report_rule::every_backend_opt_in }, // draft_vocab_policy.h
         { "localai_mtp_len_tune",        report_rule::every_backend_opt_in }, // draft_policy.h (the variable is "1" on a discrete NVIDIA MTP load)
+        { "localai_draft_window_price",  report_rule::every_backend_opt_in }, // draft_policy.h (opt-in, no Automatic rule)
         { "localai_mmq_few_dense",       report_rule::cuda           }, // 0155
         { "localai_mmq_few_short",       report_rule::cuda           }, // 0156
         { "localai_prompt_chunk",        report_rule::opt_in_gpu     }, // grpc-server.cpp, off unless asked or the moe.fp4 rule (report_mark_on)
         { "localai_prompt_chunk_slots",  report_rule::any_gpu        }, // grpc-server.cpp, prompt_chunk.h, on unless "0"
         { "localai_gpu_sample_temp",     report_rule::auto_integrated_gpu }, // grpc-server.cpp, backend_sampling.h
+        { "localai_gpu_sample_penalty",  report_rule::auto_integrated_gpu }, // grpc-server.cpp, backend_sampling.h
     };
     const auto it = rules.find(option);
     return it == rules.end() ? report_rule::unknown : it->second;

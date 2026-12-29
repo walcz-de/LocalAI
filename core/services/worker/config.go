@@ -53,6 +53,11 @@ type Config struct {
 	PromptCachePath string `env:"LOCALAI_PROMPT_CACHE_PATH" type:"path" help:"Directory of the disk prompt cache of this worker. Give a directory on a local disk. Default: <data-path>/prompt-cache" group:"server"`
 	DataPath        string `env:"LOCALAI_DATA_PATH" type:"path" help:"Data directory of this worker. The disk prompt cache goes under it, in prompt-cache. Default: none, and the cache uses <models path>/../data/prompt-cache when that is on a local disk" group:"server"`
 
+	// The stored logs of the backends of this worker.
+	BackendLogsPersist       bool `env:"LOCALAI_BACKEND_LOGS_PERSIST" default:"true" negatable:"" help:"Store the output of the backends of this worker under its data directory, so it survives a restart. Only the user of the worker can read the files. With --no-backend-logs-persist the logs stay in memory and what was stored is deleted" group:"server"`
+	BackendLogsMaxSizeMB     int  `name:"backend-logs-max-size-mb" env:"LOCALAI_BACKEND_LOGS_MAX_SIZE_MB" default:"100" help:"Most disk space of the stored backend logs of this worker, in MiB. The oldest go first" group:"server"`
+	BackendLogsRetentionDays int  `env:"LOCALAI_BACKEND_LOGS_RETENTION_DAYS" default:"7" help:"Days to keep the stored backend logs of this worker" group:"server"`
+
 	PreferDevelopmentBackends bool   `env:"LOCALAI_PREFER_DEV_BACKENDS,PREFER_DEV_BACKENDS" default:"false" help:"Prefer compatible installed development aliases and development downloads (worker-local; restart to apply)" group:"server"`
 	BackendsPath              string `env:"LOCALAI_BACKENDS_PATH,BACKENDS_PATH" type:"path" default:"${basepath}/backends" help:"Path containing backends" group:"server"`
 	BackendsSystemPath        string `env:"LOCALAI_BACKENDS_SYSTEM_PATH" type:"path" default:"${backendssystempath}" help:"Path containing system backends" group:"server"`
@@ -166,6 +171,10 @@ type Config struct {
 
 	// join is the P2P side of a worker that started with --join. Run sets it.
 	join *p2pJoin
+
+	// embedded is set by Serve: the worker runs inside a LocalAI server and
+	// shares its backends directory.
+	embedded bool
 
 	// dataToken is the bearer token between the frontends and this worker for the
 	// data plane (the gRPC calls to its backends and its file transfer server). Run

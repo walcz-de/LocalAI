@@ -206,6 +206,8 @@ export const FIELDS = [
     desc: 'Read the default library sources of add-ons, backends and models. Off hides them from search and from the model and backend lists; they stay on the Libraries tab, shown as off, and come back when this is on. Libraries you added are not affected.', default: true },
   { key: 'auto_upgrade_backends', group: 'backends', was: 'backends', kind: 'bool', label: 'Update backends automatically',
     desc: 'Update backends when a new version is found.', default: false },
+  { key: 'keep_previous_versions', group: 'backends', was: 'backends', kind: 'bool', label: 'Keep the previous version of backends and models',
+    desc: 'Keep what an update replaces, one version of each backend and model, so you can roll back from the history of the Changes page. It uses disk space. Turning it off keeps nothing from the next update on; delete what is kept on the Changes page.', default: true },
   { key: 'auto_upgrade_addons', group: 'addons', was: 'backends', kind: 'bool', label: 'Update add-ons automatically',
     desc: 'Update installed add-ons when their library lists a newer version. Each update runs the same checks as an update you start by hand, including the backup.', default: false },
   { key: 'prefer_development_backends', group: 'backends', was: 'backends', kind: 'bool', label: 'Prefer development backends',
@@ -265,6 +267,14 @@ export const FIELDS = [
     placeholder: '65536', default: 65536, min: 0, needs: 'enable_tracing' },
   { key: 'enable_backend_logging', group: 'debug', was: 'tracing', kind: 'bool', label: 'Enable Backend Logging',
     desc: 'Capture backend process output per model, without needing debug mode.', apply: 'live' },
+  { key: 'backend_logs_persist', group: 'debug', was: 'tracing', kind: 'bool', label: 'Keep backend logs on disk',
+    desc: 'Store what the backends print, and how each backend process ended, in the data directory, so both survive a restart. The lines can contain prompts. Only the user of the server can read the files. Turn it off to keep them in memory only: what was stored is then deleted. Each worker has its own option.', default: true, fallback: true, apply: 'live' },
+  { key: 'backend_logs_max_size_mb', group: 'debug', was: 'tracing', kind: 'int', label: 'Largest size of backend logs',
+    desc: 'The most disk space of the stored backend logs, 1 to 100000 MiB. The oldest lines go first.',
+    default: 100, fallback: 100, emptyIsDefault: true, min: 1, max: 100000, unit: 'MiB', apply: 'live', needs: 'backend_logs_persist' },
+  { key: 'backend_logs_retention_days', group: 'debug', was: 'tracing', kind: 'int', label: 'Backend logs kept',
+    desc: 'How many days the stored backend logs are kept, 1 to 365.',
+    default: 7, fallback: 7, emptyIsDefault: true, min: 1, max: 365, unit: 'days', apply: 'live', needs: 'backend_logs_persist' },
 
   // ---- Agents and responses ------------------------------------------------
   { key: 'collections_enabled', group: 'agents', was: 'collections', kind: 'bool', label: 'Collections',
@@ -697,13 +707,13 @@ function normalJson(text) {
 
 export function valuesEqual(field, a, b) { return sameValue(field, a, b) }
 
-// The fields as one install runs them. A worker pool (--accept-workers, not
-// distributed) places loads with local_inference auto, while the schema
-// default is disabled, the default of a distributed frontend (see
-// EffectiveLocalInference in core/config/local_inference.go). Without this the
-// page flags the effective value of a pool as changed.
-export function fieldsForInstall(fields, { pool = false, distributed = false } = {}) {
-  if (!pool || distributed) return fields
+// The fields as one install runs them. An install that is not distributed
+// places loads with local_inference auto, while the schema default is
+// disabled, the default of a distributed frontend (see EffectiveLocalInference
+// in core/config/local_inference.go). Without this the page flags the
+// effective value of a fresh instance as changed.
+export function fieldsForInstall(fields, { distributed = false } = {}) {
+  if (distributed) return fields
   return fields.map(f => (f.key === 'local_inference' ? { ...f, default: 'auto', fallback: 'auto' } : f))
 }
 

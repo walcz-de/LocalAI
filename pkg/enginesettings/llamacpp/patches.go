@@ -428,6 +428,12 @@ var PatchSwitches = []PatchSwitch{
 	},
 	{
 		Row:    RowPrompts,
+		Option: "localai_ext_gdn_replay", Env: "LLAMA_LOCALAI_EXT_GDN_REPLAY",
+		Patch: "ggml-ext/core/localai-ext-gdn.h", Default: PatchOn, Hardware: "Where localai_ext_gdn runs",
+		Doc: "Prompt speed of Qwen4 models with a drafter loaded (MTP, a draft model or n-gram drafting). A context that can take back drafted tokens keeps the inputs of short batches so that it can replay them, and localai_ext_gdn did not run in such a context, so every prompt took the separate kernels. Now a prompt batch that replays no kept token, and is too long to be kept itself, runs localai.gdn as it does without a drafter: the window of the convolution is read from the history of the context and its new columns are written back there. The values are the same, so the output does not change. It acts only where localai_ext_gdn runs. Off runs the separate kernels in such a context, as before.",
+	},
+	{
+		Row:    RowPrompts,
 		Option: "localai_ext_hc_link", Env: "LLAMA_LOCALAI_EXT_HC_LINK",
 		Patch: "ggml-ext/core/localai-ext-hc-link.h", Default: PatchAuto, Hardware: "NVIDIA CUDA; Automatic: NVIDIA with shared memory, 11.0 or newer",
 		Doc: "Prompt speed of Qwen4 models where localai_ext_hc_pre runs, for batches of 32 tokens or more: the step that writes the hyper-connection streams after a block (localai_ext_hc_post or localai_ext_ffn_post) also computes the norm and the 8-bit copy of the streams that the next mix reads, so the next mix does not read the streams again. The output is bit-identical. Auto runs it on NVIDIA GPUs that share memory with the CPU, at compute capability 11.0 or newer: on Jetson Thor a prompt of 4K tokens is 2.6% faster and one of 16K tokens 1.8% faster. On runs it on every NVIDIA GPU. Off keeps the norm in the next mix. Discrete GPUs keep it off unless the option is on, because none was measured.",
@@ -482,6 +488,12 @@ var PatchSwitches = []PatchSwitch{
 		Doc: "Prompt speed of mixture-of-experts models whose experts have no gate and a squared ReLU, soft-capped or not (NemoChonk Nano): the activation of the experts ran as its own pass over the hidden rows, and the down product then read them again to quantise them. Now the quantiser of the down product applies the activation as it reads the up product, so the hidden rows are read once and never written. The product is the upstream code with the same tiles, and the activation and the quantiser keep the float operations of the upstream kernels, so the output is bit-identical (same logits and same greedy text on DGX Spark and Jetson Thor). Auto runs it on NVIDIA GPUs that share memory with the CPU, at compute capability 11.0 or newer (measured on DGX Spark and Jetson Thor): a prompt of 16K tokens takes 7.0% less time on DGX Spark at a microbatch of 2,048 and 7.7% less at 4,096, and 4.0% less on Jetson Thor at 2,048. On runs it on every NVIDIA GPU. Off runs the activation as its own kernel. Discrete GPUs keep the upstream path unless the option is on, because none was measured.",
 	},
 	{
+		Row:    RowReplies,
+		Option: "localai_ext_moe_half", Env: "LLAMA_LOCALAI_EXT_MOE_HALF",
+		Patch: "ggml-ext/core/localai-ext-moe-half.h", Default: PatchAuto, Hardware: "NVIDIA CUDA; Automatic: NVIDIA with shared memory, 11.0 or newer",
+		Doc: "Reply speed of mixture-of-experts models for steps of 2 to 8 tokens (the check of drafted tokens, or a few replies at once): the expert matrix-vector kernel gives each row a warp of 32 lanes, and for a matrix with short rows (the down projection of the Qwen4 experts, 512 values a row) half of the lanes only added zeros. Now each half of a warp takes its own rows, 4 rows a block. Each result is the sum of the same products in the same order, so the output is bit-identical (same logits and same greedy text). On DGX Spark (SM clock 2,190 MHz), in two rounds, a step of 2 tokens was 1.0% to 1.6% faster, 4 tokens 1.8% to 2.2% faster, 8 tokens 4.1% to 4.6% faster, and 2 sequences of 4 tokens 2.1% to 2.5% faster; a step of 1 token or of more than 8 tokens runs other kernels and is unchanged. On Jetson Thor with localai_ext_moe_few off (the expert path of DGX Spark), a step of 2 tokens was 6.2% faster, 4 tokens 8.6% faster and 8 tokens 13% faster in two rounds, and 4 replies of one token each 9% faster. Automatic runs it on NVIDIA GPUs that share memory with the CPU, at compute capability 11.0 or newer; where localai_ext_moe_few takes the experts (Jetson Thor) it has nothing to do. On runs it on every NVIDIA GPU. Off gives each row a whole warp. Discrete GPUs keep the upstream kernel unless the option is on, because none was measured.",
+	},
+	{
 		Option: "localai_mxfp4_gb10", Env: "LLAMA_LOCALAI_MXFP4_GB10",
 		Patch: "0150-cuda-mxfp4-gb10.patch", Default: PatchOff, Hardware: "NVIDIA GB10",
 		ChangesOutput: true,
@@ -532,6 +544,12 @@ var PatchSwitches = []PatchSwitch{
 		Doc: "With several parallel requests, the window that each step attends over is rounded up to a multiple of 256 cells, and the pool list of a Qwen4 indexer to 64 pools. Eight requests cross one of these roundings every 32 steps, and the server then builds the step again and runs it once without its captured graph: a step of +40 ms on a 55 ms step. The roundings now grow with the number of parallel requests (up to 2048 cells), so this happens about every 128 steps. The padded cells are masked, so the output is the same. One request keeps the upstream rounding. On by default on a GPU that shares its memory with the CPU (DGX Spark, Jetson Thor), where it was measured; every other load keeps the upstream rounding until it is measured there. Off uses the upstream rounding.",
 	},
 	{
+		Row:    RowPrompts,
+		Option: "localai_mtp_prompt_lite", Env: "LLAMA_LOCALAI_MTP_PROMPT_LITE",
+		Patch: "0350-mtp-prompt-lite.patch", Default: PatchAuto, Hardware: "Every backend; Automatic: NVIDIA with shared memory, 11.0 or newer",
+		Doc: "Models with a multi-token prediction (MTP) drafter: while the model reads a prompt, and after each check of drafted tokens, the drafter runs its block over the same tokens only to fill its own key, value and indexer cache, which its next drafts read. It ran the whole block, with the attention, the feed-forward network and its experts, and nothing read the result. Now it computes only what the cache needs, and it prepares this step while the model still reads the prompt. The cache holds the same values, so the drafts and the output are the same. Automatic turns it on when every GPU of the load is an NVIDIA GPU that shares its memory with the CPU, compute capability 11.0 or newer (measured on DGX Spark and Jetson Thor). On a GPU with its own memory the block costs little and a short prompt was a little slower, so Automatic keeps it off there. Off runs the whole block, as before.",
+	},
+	{
 		Row:    RowReplies,
 		Option: "localai_mtp_wide", Env: "LLAMA_LOCALAI_MTP_WIDE",
 		Patch: "0311-mtp-wide.patch", Default: PatchAuto, Hardware: "Every backend with native MTP",
@@ -556,6 +574,12 @@ var PatchSwitches = []PatchSwitch{
 		Doc: "A model with a multi-token prediction (MTP) head inside its file: the number of tokens the drafter proposes in a step is measured on your machine instead of fixed. The server times its steps at the current length and, now and then, at one token longer and one shorter, follows how many draft tokens the model accepts at each position, and moves to the length with the most predicted tokens per second. A single request also drafts the way several requests do, without resting the drafter, and the guard of the draft vocabulary compares its two heads on the same replies. The model verifies every draft token, so the output does not change. Qwen4-35B-A3B NVFP4 on an RTX 5090, one request, 3 rounds: decoding 18% faster than stock llama.cpp MTP with a 512-token prompt and 13% faster with a 4K prompt, where the earlier Automatic mode was 8% and 3% slower. With 4 and 8 requests it is equal to stock llama.cpp MTP or faster. Automatic turns it on when every GPU of the load is an NVIDIA card with its own memory, for a model with its MTP head inside the file and no draft length set; Jetson Thor and DGX Spark keep their fixed lengths and other GPUs keep automatic mode. false goes back to automatic mode.",
 	},
 	{
+		Row:    RowReplies,
+		Option: "localai_draft_window_price", Env: "LLAMA_LOCALAI_SPEC_WINDOW_PRICE",
+		Patch: "draft_policy.h", Default: PatchOff, Hardware: "Any GPU, a model with its MTP head inside the file",
+		Doc: "A model with a multi-token prediction (MTP) head inside its file: the server picks the number of draft tokens of each decoding round instead of one fixed length. It times rounds of each length on your machine, follows how often the model accepts the draft token at each position, and drafts the length with the most expected tokens per second, the same length for every request of the round. The length the server drafts without this setting stays as a floor: now and then a few rounds draft it, and when they are faster the server goes back to it for a while. The model verifies every draft token. It acts from 2 requests at a time; one request keeps its length. It is off by default: on an RTX 5090 it decoded 3% to 13% slower than the measured length. true turns it on, and a draft length you set turns it off.",
+	},
+	{
 		Row: RowPrompts, ChangesOutput: true, Maximum: true,
 		Quality: "A change of the micro-batch alone (2048 to 1024) gives mean KL 0.040 at a 4K and 0.053 at a 16K context against the default output, the same top token at 93.0% and 93.3% (Qwen4-35B-A3B on GB10); the 4096 chunk gives 0.042 and 0.060, the same top token at 93.2% and 93.1%; with localai_ext_moe_fp4 on, the 4096 chunk against the 2048 chunk gives 0.071 and 0.062, the same top token at 89.3% and 89.9%.",
 		Option:  "localai_prompt_chunk", Env: "LLAMA_LOCALAI_PROMPT_CHUNK",
@@ -575,6 +599,13 @@ var PatchSwitches = []PatchSwitch{
 		Option:  "localai_gpu_sample_temp", Env: "LLAMA_LOCALAI_GPU_SAMPLE_TEMP",
 		Patch: "backend_sampling.h", Default: PatchAuto, Hardware: "GPU that shares memory with the CPU",
 		Doc: "Replies with a temperature above 0 and the usual filters (top-k, top-p, min-p): the GPU picks the token, so a step no longer copies the logits of the whole vocabulary to the CPU and samples there. On Jetson Thor that CPU work cost 0.7 ms per step for one request and 2.9 ms for four; the GPU does it in under 0.1 ms. Reply speed at temperature 1.0 was 3 percent faster with one request and 7 percent faster with four, the same as at temperature 0. A request with a penalty, a grammar, a logit bias, XTC, typical-p, Mirostat, DRY, top-n-sigma or token probabilities keeps the CPU path, as do more than 8 requests at once and a model that drafts (MTP or a draft model). The seeded token can differ from the CPU token in a few draws, because the GPU adds in another order; the distribution is the same. On by default when every GPU of the load shares its memory with the CPU. It was measured on DGX Spark and Jetson Thor; the same rule also covers Jetson Orin, AMD APUs and integrated GPUs under Vulkan, where it was not measured. Off elsewhere.",
+	},
+	{
+		Row: RowReplies, ChangesOutput: true,
+		Quality: "A presence or frequency penalty gives the CPU token. A repeat penalty is applied as a multiplication by the inverse where the CPU divides, so in a rare near tie the other token can win. Qwen4-35B-A3B on NVIDIA GB10, Jetson Thor.",
+		Option:  "localai_gpu_sample_penalty", Env: "LLAMA_LOCALAI_GPU_SAMPLE_PENALTY",
+		Patch: "backend_sampling.h", Default: PatchAuto, Hardware: "GPU that shares memory with the CPU",
+		Doc: "Replies with a repeat, frequency or presence penalty and a penalty window of 1 to 1024 tokens (several model families set a presence penalty by default): the GPU applies the penalty and picks the token, so a step no longer copies the logits of the whole vocabulary to the CPU and samples there. A request with DRY, XTC, typical-p, Mirostat, top-n-sigma, a logit bias, a grammar or token probabilities keeps the CPU path, as do a larger window, more than 8 requests at once and a model that drafts (MTP or a draft model). A presence or frequency penalty gives the same token as the CPU; with a repeat penalty the GPU multiplies by the inverse where the CPU divides, so in a rare near tie the other token can win. On by default when every GPU of the load shares its memory with the CPU. It was measured on NVIDIA GB10, Jetson Thor; the same rule also covers Jetson Orin, AMD APUs and integrated GPUs under Vulkan, where it was not measured. Off elsewhere.",
 	},
 }
 

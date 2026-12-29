@@ -73,8 +73,12 @@ export function backendRows(snapshot, { operations = [], auto = false } = {}) {
       // The automatic update does not take this release: it did not start
       // before. A person can still update it.
       heldBack: Boolean(it.heldBack),
+      // A roll back holds it: the automatic update skips it until a person
+      // updates it or releases the hold.
+      onHold: Boolean(it.held),
     }
-    const op = opForBackend(operations, it.name)
+    // A failed roll back is not a failed update: the History tab tells it.
+    const op = opForBackend(operations.filter(o => !(o.taskType === 'rollback' && o.error)), it.name)
     if (op && !op.error && !op.isDeletion) {
       return { ...row, state: 'updating', progress: op.isQueued ? 0 : (op.progress > 0 ? Math.min(100, Math.round(op.progress)) : 0), queued: Boolean(op.isQueued), phase: op.isQueued ? 'queued' : (op.message || op.phase || ''), jobID: op.jobID, cancellable: Boolean(op.cancellable) }
     }
@@ -261,12 +265,22 @@ export function updateForBackend(rows, backend) {
 export function galleryUpdateMap(rows) {
   return Object.fromEntries((rows || [])
     .filter(r => r.kind === 'gallery' && (r.state === 'ready' || r.state === 'blocked'))
-    .map(r => [r.name, {
-      backend_name: r.name,
-      installed_version: r.installedVersion || r.from,
-      available_version: r.availableVersion || r.to,
-      node_drift: (r.nodes || []).filter(n => n.drift).map(n => ({ node_id: n.nodeId, node_name: n.nodeName, version: n.version })),
-    }]))
+    .map(r => {
+      const nodes = (r.nodes || []).map(n => ({
+        node_id: n.nodeId,
+        node_name: n.nodeName,
+        node_status: n.status,
+        version: n.version,
+        digest: n.digest,
+      }))
+      return [r.name, {
+        backend_name: r.name,
+        installed_version: r.installedVersion || r.from,
+        available_version: r.availableVersion || r.to,
+        node_drift: (r.nodes || []).filter(n => n.drift).map(n => ({ node_id: n.nodeId, node_name: n.nodeName, version: n.version })),
+        ...(nodes.length > 0 ? { nodes } : {}),
+      }]
+    }))
 }
 
 // The update of a meta backend is the update of the build it points at. The
@@ -304,7 +318,7 @@ export function needsPersonRows(rows) {
       case 'failed':
       case 'held': return true
       case 'blocked': return row.blocked !== 'installsDisabled'
-      case 'ready': return !row.covered
+      case 'ready': return !row.covered && !row.onHold
       default: return false
     }
   })

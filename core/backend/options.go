@@ -326,6 +326,9 @@ func EffectiveContextSize(c config.ModelConfig) int {
 //
 // Clients read this through /v1/models/capabilities to budget a request, so it
 // must be the per-request limit, not the size of the whole KV cache.
+//
+// Zero means unknown (a proxied model without context_size): callers must not
+// limit or refuse a request on it.
 func EffectiveRequestContextSize(c config.ModelConfig) int {
 	// A chain answers from any target, so a request must fit the smallest.
 	if targets := c.ChainTargets(); len(targets) > 0 {
@@ -334,11 +337,15 @@ func EffectiveRequestContextSize(c config.ModelConfig) int {
 			if t.ContextSize == nil {
 				t.ContextSize = c.ContextSize
 			}
-			if n := EffectiveRequestContextSize(t); smallest == 0 || n < smallest {
+			// A target of unknown window cannot bound the chain.
+			if n := EffectiveRequestContextSize(t); n > 0 && (smallest == 0 || n < smallest) {
 				smallest = n
 			}
 		}
 		return smallest
+	}
+	if c.ContextWindowUnknown() {
+		return 0
 	}
 	ctx := EffectiveContextSize(c)
 	parallel, unified := 1, true
@@ -694,17 +701,6 @@ func LoadOptionsFinalizer(configs ModelConfigGetter) func(ctx context.Context, m
 		}
 		return nil
 	}
-}
-
-// hideOutputFor hides the output of the model's backend from the server's
-// log and the backend logs while a request that may not keep content runs
-// (see model.ModelLoader.HideBackendOutput). The release is a no-op for any
-// other request.
-func hideOutputFor(ctx context.Context, loader *model.ModelLoader, c config.ModelConfig) (release func()) {
-	if loader == nil || privacy.Allows(ctx, privacy.StoreContent) {
-		return func() {}
-	}
-	return loader.HideBackendOutput(c.ModelID())
 }
 
 // withRequestPrivacy drops every cache that would outlive a request that may

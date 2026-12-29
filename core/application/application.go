@@ -54,6 +54,7 @@ import (
 	"github.com/mudler/LocalAI/core/services/failover/distsync"
 	"github.com/mudler/LocalAI/core/services/galleryop"
 	"github.com/mudler/LocalAI/core/services/hosthistory"
+	"github.com/mudler/LocalAI/core/services/instancejoin"
 	"github.com/mudler/LocalAI/core/services/loadoutcome"
 	localaitools "github.com/mudler/LocalAI/core/services/localaitools"
 	localaiInproc "github.com/mudler/LocalAI/core/services/localaitools/inproc"
@@ -364,9 +365,18 @@ type Application struct {
 	distributed *DistributedServices
 
 	// workers is the worker pool of a single-machine instance
-	// (--accept-workers), nil without it. It is never set together with
-	// distributed.
-	workers *WorkerPool
+	// (--accept-workers), nil while it is not built: without the option, or
+	// in auto mode before the first call that needs it. It is never set
+	// together with distributed. The lazy build is in worker_pool_lazy.go.
+	workers      atomic.Pointer[WorkerPool]
+	workersMu    sync.Mutex
+	workersErr   error
+	workersClose bool
+
+	// instanceJoin is the join of this instance to another one as a worker
+	// (instance_join.go); nil when this instance cannot join.
+	instanceJoin     *instancejoin.Manager
+	instanceIdentity string
 
 	// failoverSync shares failover state between frontends; nil in
 	// standalone mode or when it could not start.
@@ -988,8 +998,11 @@ func (a *Application) Distributed() *DistributedServices {
 //
 // Code that must work with workers in both forms asks for the piece it needs
 // (WorkerRegistry, WorkerControl), not for the mode.
+//
+// It never builds the pool. In auto mode it is nil until EnsureWorkers built
+// the pool.
 func (a *Application) Workers() *WorkerPool {
-	return a.workers
+	return a.workers.Load()
 }
 
 // WorkerRegistry returns the registry of the workers, of distributed mode or
@@ -998,8 +1011,8 @@ func (a *Application) WorkerRegistry() *nodes.NodeRegistry {
 	switch {
 	case a.distributed != nil:
 		return a.distributed.Registry
-	case a.workers != nil:
-		return a.workers.Registry
+	case a.Workers() != nil:
+		return a.Workers().Registry
 	}
 	return nil
 }
@@ -1011,8 +1024,8 @@ func (a *Application) WorkerControl() nodes.NodeControl {
 	switch {
 	case a.distributed != nil:
 		return a.distributed.Unloader
-	case a.workers != nil:
-		return a.workers.Unloader
+	case a.Workers() != nil:
+		return a.Workers().Unloader
 	}
 	return nil
 }
@@ -1155,10 +1168,15 @@ func (a *Application) Shutdown() error {
 		a.stopChangeLog()
 		// Before the database of a cluster closes: it writes what is left.
 		a.stopWorkerHistory()
+		// Before the backends of this process stop: the worker of a join
+		// drains its node on the other instance first.
+		a.stopInstanceJoin()
 		a.distributed.Shutdown()
-		a.workers.Shutdown()
+		a.shutdownWorkers()
 		if a.modelLoader != nil {
+			a.modelLoader.NoteShutdown()
 			err = errors.Join(err, a.modelLoader.StopAllGRPC())
+			a.modelLoader.BackendLogs().Close()
 		}
 		if a.voiceProfileStore != nil {
 			if closeErr := a.voiceProfileStore.Close(); err == nil {
@@ -1318,6 +1336,7 @@ func (a *Application) start() (startErr error) {
 	}
 	assistantClient.ModelUpdatesService = a.ModelUpdates
 	assistantClient.ModelUpgrader = a.ModelUpgrader
+	assistantClient.PreviousVersions = a.PreviousVersions
 	assistantClient.UpgradeRunService = a.UpgradeRuns
 	// The same early refusal as the backend upgrade routes.
 	assistantClient.BackendUpgradeGuard = func() *backendupdates.UpgradeGuard {
@@ -1686,6 +1705,7 @@ func (a *Application) startAddons() error {
 		a.backendLibrary = &backendlib.Installer{
 			Catalog: cat, SystemState: a.applicationConfig.SystemState, ModelLoader: a.modelLoader,
 			MaxBytes: c.BackendMaxBytes, RequireIntegrity: a.applicationConfig.RequireBackendIntegrity,
+			KeepPrevious: a.keepsPreviousHere,
 		}
 	}
 	a.addonManager = m

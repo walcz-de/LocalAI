@@ -257,10 +257,7 @@ func (a *Application) initStudioService() {
 	}
 	deps.IsAdmin = a.studioIsAdmin
 	deps.ToolPins = a.studioToolPins
-	if d := a.Distributed(); d != nil && d.Replies != nil && a.applicationConfig.Distributed.ChatWorkers && !a.applicationConfig.Distributed.ChatWorker {
-		// A start that reaches no chat worker runs on this frontend.
-		deps.Workers = nodes.NewChatStarter(d.Replies, nodes.WithChatStartTimeout(a.applicationConfig.Distributed.ChatStartTimeout))
-	}
+	deps.Workers = a.studioChatWorkers()
 	if a.applicationConfig.Distributed.ChatWorker {
 		deps.RunLimit = a.studioWorkerRunLimit
 		deps.MaxWorkerTurns = a.applicationConfig.Distributed.ChatWorkerMaxTurns
@@ -452,8 +449,8 @@ func (a *Application) studioModelConfig(model string) (config.ModelConfig, bool)
 // studioContextTokens is the context window a request to the model can use. A
 // config without context_size runs the backend with its default window, so that
 // is the limit (the same one /v1/models/capabilities reports), not a guess of
-// the harness. Zero only for a model with no local config (a remote one), whose
-// window is not known here.
+// the harness. Zero when the window is not known here: a model with no local
+// config, or a proxied one without context_size.
 func (a *Application) studioContextTokens(model string) int {
 	cfg, ok := a.studioModelConfig(model)
 	if !ok {
@@ -960,4 +957,18 @@ func (a *Application) effectiveChat(ctx context.Context, principal, chatID strin
 	}
 	// Without the studio service no chat has a project to apply.
 	return a.studioStore.GetChat(ctx, principal, chatID) // raw read allowed here, see the source guard in the studio specs
+}
+
+// studioChatWorkers returns the seam that hands the start of an unattended run
+// to a chat worker, or nil when every run stays on this process. Chat workers
+// exist only in distributed mode. A single-machine instance that accepts
+// workers (--accept-workers) has none, whatever workers are connected: its
+// agent runs, jobs and chats run in this process.
+func (a *Application) studioChatWorkers() studio.ChatWorkers {
+	d := a.Distributed()
+	if d == nil || d.Replies == nil || !a.applicationConfig.Distributed.ChatWorkers || a.applicationConfig.Distributed.ChatWorker {
+		return nil
+	}
+	// A start that reaches no chat worker runs on this frontend.
+	return nodes.NewChatStarter(d.Replies, nodes.WithChatStartTimeout(a.applicationConfig.Distributed.ChatStartTimeout))
 }

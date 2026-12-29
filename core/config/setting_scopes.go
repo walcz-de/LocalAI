@@ -43,6 +43,9 @@ var instanceSettingReasons = map[string]string{
 	"prefer_development_backends":       "read once at the start of the process by its backend resolver",
 	"debug":                             "the log level of this process",
 	"enable_backend_logging":            "captures the output of the backends this process starts",
+	"backend_logs_persist":              "stores the output of the backends this process starts on this host's disk",
+	"backend_logs_max_size_mb":          "the size of a store on this host's disk",
+	"backend_logs_retention_days":       "the age limit of a store on this host's disk",
 	"enable_tracing":                    "each frontend keeps its own in-memory trace buffer",
 	"tracing_max_items":                 "the size of this frontend's trace buffer",
 	"tracing_max_body_bytes":            "the size of this frontend's trace buffer",
@@ -63,7 +66,7 @@ var clusterSettingKeys = []string{
 	// Who may call the API, and from which origins.
 	"api_keys", "cors", "csrf", "cors_allow_origins",
 	// Model sources and defaults.
-	"official_libraries", "auto_upgrade_backends", "auto_upgrade_addons",
+	"official_libraries", "auto_upgrade_backends", "auto_upgrade_addons", "keep_previous_versions",
 	"galleries", "backend_galleries", "autoload_galleries", "autoload_backend_galleries",
 	"context_size", "f16", "open_responses_store_ttl",
 	"distributed_disk_headroom_check", "local_inference", "pii_default_detectors",

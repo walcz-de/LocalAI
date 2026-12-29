@@ -1014,6 +1014,17 @@ export const operationsApi = {
   history: () => fetchJSON(API_CONFIG.endpoints.operationsHistory),
 }
 
+// The one previous version the server keeps of each backend and model (admin),
+// and the roll back to it. rollBack answers { jobID, kind, name }; a 409 says
+// in err.body.code why it cannot work now.
+export const previousVersionsApi = {
+  list: () => fetchJSON(API_CONFIG.endpoints.previousVersions),
+  rollBack: (kind, name) => postJSON(API_CONFIG.endpoints.rollBack(kind, name), {}),
+  remove: (kind, name) => fetchJSON(API_CONFIG.endpoints.previousVersion(kind, name), { method: 'DELETE' }),
+  removeAll: () => fetchJSON(API_CONFIG.endpoints.previousVersions, { method: 'DELETE' }),
+  releaseBackendHold: (name) => postJSON(API_CONFIG.endpoints.releaseBackendHold(name), {}),
+}
+
 // Settings API
 export const settingsApi = {
   get: () => fetchJSON(API_CONFIG.endpoints.settings),
@@ -1079,10 +1090,19 @@ export const brandingApi = {
 }
 
 // Backend Logs API
+const withRun = (path, run) => (run ? `${path}?run=${encodeURIComponent(run)}` : path)
 export const backendLogsApi = {
   listModels: () => fetchJSON(API_CONFIG.endpoints.backendLogs),
-  getLines: (modelId) => fetchJSON(API_CONFIG.endpoints.backendLogsModel(modelId)),
+  // `run` is the ID of one process (backendRunsApi): only its lines.
+  getLines: (modelId, run) => fetchJSON(withRun(API_CONFIG.endpoints.backendLogsModel(modelId), run)),
   clear: (modelId) => postJSON(API_CONFIG.endpoints.clearBackendLogs(modelId), {}),
+}
+
+// The processes of the backends and how they ended:
+//   { runs, workers, storage }
+export const backendRunsApi = {
+  list: () => fetchJSON(API_CONFIG.endpoints.backendRuns),
+  dismiss: ({ id, node_id }) => postJSON(API_CONFIG.endpoints.dismissBackendRun, { id, node_id: node_id || '' }),
 }
 
 // How the last load of each model ended. `endedAt` must be the ended_at of the
@@ -1568,6 +1588,22 @@ export const clusterApi = {
   revokeJoinToken: (id) => fetchJSON(API_CONFIG.endpoints.clusterJoinToken(id), { method: 'DELETE' }),
 }
 
+// This instance joining another one as a worker through a share link. Admin
+// only. The link is a credential: it travels in the body of a request and
+// nowhere else.
+//   status()          -> { state, url?, name?, node_name?, offer?, last_error?, since }; 503: cannot join
+//   preview(link)     -> { host, machine, offer }
+//   join(body)        -> status; body: { link, node_name, offer }
+//   saveOffer(offer)  -> status; 404 when not joined
+//   leave()           -> status ("left"); 404 when not joined
+export const instanceJoinApi = {
+  status: () => fetchJSON(API_CONFIG.endpoints.instanceJoin),
+  preview: (link) => postJSON(API_CONFIG.endpoints.instanceJoinPreview, { link }),
+  join: (body) => postJSON(API_CONFIG.endpoints.instanceJoin, body),
+  saveOffer: (offer) => fetchJSON(API_CONFIG.endpoints.instanceJoinOffer, { method: 'PUT', body: JSON.stringify(offer) }),
+  leave: () => fetchJSON(API_CONFIG.endpoints.instanceJoin, { method: 'DELETE' }),
+}
+
 export const nodesApi = {
   // The storage reclaim of one worker. A field set to null removes its
   // override; dry_run false deletes.
@@ -1610,7 +1646,10 @@ export const nodesApi = {
   upgradeBackend: (id, backend) => postJSON(API_CONFIG.endpoints.nodeBackendsUpgrade(id), { backend }),
   deleteBackend: (id, backend) => postJSON(API_CONFIG.endpoints.nodeBackendsDelete(id), { backend }),
   getBackendLogs: (id) => fetchJSON(API_CONFIG.endpoints.nodeBackendLogs(id)),
-  getBackendLogLines: (id, modelId) => fetchJSON(API_CONFIG.endpoints.nodeBackendLogsModel(id, modelId)),
+  getBackendLogLines: (id, modelId, run) => fetchJSON(withRun(API_CONFIG.endpoints.nodeBackendLogsModel(id, modelId), run)),
+  // What this frontend last read of the log, for a worker that does not answer.
+  // 404 when it read nothing.
+  getLastBackendLog: (id, modelId) => fetchJSON(`${API_CONFIG.endpoints.nodeBackendLogsModel(id, modelId)}/last-known`),
   unloadModel: (id, modelName) => postJSON(API_CONFIG.endpoints.nodeModelsUnload(id), { model_name: modelName }),
   getLabels: (id) => fetchJSON(API_CONFIG.endpoints.nodeLabels(id)),
   mergeLabels: (id, labels) => fetchJSON(API_CONFIG.endpoints.nodeLabels(id), { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(labels) }),
