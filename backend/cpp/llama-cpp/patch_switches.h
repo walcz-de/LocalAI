@@ -67,6 +67,8 @@ inline constexpr patch_switch patch_switches[] = {
     { "localai_gdn_ninfer",           "LLAMA_LOCALAI_GDN_NINFER"           }, // patches/0128
     { "localai_gdn_heads",            "LLAMA_LOCALAI_GDN_HEADS"            }, // patches/0320
     { "localai_qkv_conv",             "LLAMA_LOCALAI_QKV_CONV"             }, // patches/0322
+    { "localai_qkv_conv_replay",      "LLAMA_LOCALAI_QKV_CONV_REPLAY"      }, // patches/0353
+    { "localai_prompt_lane",          "LLAMA_LOCALAI_PROMPT_LANE"          }, // patches/0361
     { "localai_gdn_close_split",      "LLAMA_LOCALAI_GDN_CLOSE_SPLIT"      }, // patches/0327
     { "localai_q1_mmvq",              "LLAMA_LOCALAI_Q1_MMVQ"              }, // patches/0333
     { "localai_prefill_fusion",       "LLAMA_LOCALAI_PREFILL_FUSION"       }, // patches/0134
@@ -100,6 +102,8 @@ inline constexpr patch_switch patch_switches[] = {
     { "localai_kpool_reuse",          "LLAMA_LOCALAI_KPOOL_REUSE"          }, // patches/0253
     { "localai_kv_pad",               "LLAMA_LOCALAI_KV_PAD"               }, // patches/0310
     { "localai_mtp_prompt_lite",      "LLAMA_LOCALAI_MTP_PROMPT_LITE"      }, // patches/0350
+    { "localai_fast_logprobs",        "LLAMA_LOCALAI_FAST_LOGPROBS"        }, // patches/0356
+    { "localai_mtp_prompt_tail",      "LLAMA_LOCALAI_MTP_PROMPT_TAIL"      }, // patches/0359
     { "localai_mmq_few_dense",        "LLAMA_LOCALAI_MMQ_FEW_DENSE"        }, // patches/0155
     { "localai_mmq_few_short",        "LLAMA_LOCALAI_MMQ_FEW_SHORT"        }, // patches/0156
     { "localai_mtp_wide",             "LLAMA_LOCALAI_MTP_WIDE"             }, // patches/0311

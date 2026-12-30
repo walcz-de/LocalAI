@@ -5,7 +5,7 @@ Credit goes to llama.cpp and to the authors of the upstream pull requests we car
 
 The backend pins `LLAMA_VERSION` in `Makefile` to llama.cpp commit
 `a1798caa4710c4e0a59bdad63f2e8aae69e1b65f`. Before the build, `prepare.sh`
-applies all 128 patches through `0352-cuda-int8-dense-reclaimable-memory.patch` in filename order.
+applies all 137 patches through `0361-server-prompt-lane.patch` in filename order.
 If a patch fails to apply, the build stops.
 
 This file is for the maintainer who bumps llama.cpp and has to keep the
@@ -167,9 +167,18 @@ description. `patch` ignores all of it.
 | `0350-mtp-prompt-lite.patch` | llama.cpp library, all backends; a model with an MTP head drafting (Qwen4, NemoChonk). While the target reads a prompt, and after each check of drafted tokens, the MTP draft context decodes the same tokens with no output row, only to leave the K/V and indexer cells of its block behind for the next drafts. It ran the whole block (query, attention, feed-forward network and experts, head). After the graph is built, every node that no write into the memory of the context depends on is set to `GGML_OP_NONE` in place, so the kept nodes keep their order, their use counts and their kernels, and the cells hold the same bits. The decode of that context also waited on the host for the target rows before it built its graph; the wait now comes right before the compute, so the graph is built while the target still runs. Off in the library. Automatic when unset: the server turns it on for a load whose GPUs are all NVIDIA GPUs that share the CPU memory, compute capability 11.0 or newer (DGX Spark, Jetson Thor); a discrete card keeps the whole block. `LLAMA_LOCALAI_MTP_PROMPT_LITE=1` (`localai_mtp_prompt_lite:true`) turns it on everywhere, `LLAMA_LOCALAI_MTP_PROMPT_LITE=0` (`localai_mtp_prompt_lite:false`) runs the whole block and waits first. Rules below. |
 | `0351-moe-fit-user-tier.patch` | `common/`, all backends. A MoE cache size that the user sets (`moe_cache_mib`) without a host tier size is kept exactly. The streaming fit (0083) used it as a minimum and grew it to the room on the GPU. Only a cache that the fit reserved itself is sized again. A user size also stays when the prompt ubatch does not fit (0089), and the read-ahead slots (0084) come on top of it, or read-ahead goes off. The rules are `grown_device_tier`, `device_tier_floor` and `place_read_ahead` in `moe_stream_policy.h` (unit tested). No switch: it is a fix. |
 | `0352-cuda-int8-dense-reclaimable-memory.patch` | CUDA, the int8 dense path of 0122 and 0146 on a GPU that shares the memory of the CPU (GB10, Jetson). The int8 rows of a weight are built only when the device has their bytes plus 1 GiB free. The check read the free memory of the driver, which leaves the file cache out: after a model file was read it failed with most of the memory available, and the weights that came later stayed on MMQ with no message. The check now counts the memory that the kernel gives back on demand (`MemAvailable`), as the memory report of the backend does at load, and the first failure writes one warning. A GPU with its own memory keeps the value of the driver. The output changes only where the old check failed. `LLAMA_LOCALAI_INT8_DENSE_FREE=driver` restores the old reading (tests, no model option). Rules below: "Rules for 0352". |
+| `0353-cuda-qkv-conv-replay.patch` | CUDA, the in-place convolution of 0322 in a context that keeps rollback snapshots (a drafter is loaded: MTP, a draft model or n-gram drafting), prompt batches of 64 tokens or more. In such a context the conv state of a recurrent layer is a history (`build_conv_state_replay`): `GET_ROWS` takes the window columns from the history and the store writes the last columns back, so the pattern of 0322 did not match and a NemoChonk Nano prompt kept the `CONCAT` copies of the q, k and v projections and the upstream kernel. `graph_optimize` now moves the `CONCAT` nodes in front of the `GET_ROWS`, and the kernel of 0322 reads the window through the column indices and writes the store with the strides of the history, with the arithmetic of `ssm_conv_state_f32`, so the output is bit-identical. On when unset wherever 0322 runs; it never runs where 0322 does not. `LLAMA_LOCALAI_QKV_CONV_REPLAY=0` (`localai_qkv_conv_replay:false`) keeps the `CONCAT` copy and the upstream kernel in such a context. `LLAMA_LOCALAI_QKV_CONV_TRACE` is for debugging. Rules below. |
+| `0354-cuda-mul-mat-strided-batched-dim3.patch` | Backport of ggml-org/llama.cpp#35989 (merged as `3c13a6e30951f860e91391cc898ed1407daa3c73`, 2026-12-27; not in the pin), by Pascal (@ServeurpersoCom). CUDA, the cuBLAS route of `MUL_MAT`: a batched product whose src0 is broadcast across dim 3 only (`r2 == 1`, `ne03 == 1`, `ne02 > 1`, src0 and src1 contiguous across dim 2) runs one `cublasGemmStridedBatchedEx` per dim 3 index, where the pin builds a pointer list for every matrix and calls `cublasGemmBatchedEx`. The Qwen4 conv layers of a prompt batch with many sequences have this shape. No switch (see "Rules for 0354"). **Drop it when the pin contains `3c13a6e30951f860e91391cc898ed1407daa3c73`.** |
+| `0355-prompt-cache-disk-content-id.patch` | `tools/server/`, all backends. The compat id of the disk prompt cache identifies a model file (also mmproj, draft, LoRA, control vector) by base name, size and the sha256 in `<file>.sha256`, when that file is not older than the model file; else by path, size and mtime as upstream. A copy of the same weights on another machine can then read an entry. Every shard of a split GGUF (`split.count`, `gguf_shards.h`) is identified this way, because the first shard can hold metadata only. Covered by `prompt_cache_disk_check`. |
+| `0356-logprobs-top-only.patch` | `tools/server/`, all backends; replies with log-probabilities. The server computes only the probabilities a reply reads: an exact path (always on) with upstream's steps into a kept array, dividing only the entries it returns, so every value is bit-identical; and a one-pass path that selects the top tokens with the top-k scan of 0021 and sums the exponentials with a vector exponential, with no candidate array. The one-pass probabilities differ from upstream's in the last digits; tokens and order do not. Automatic: on for a load whose GPUs share the memory of the CPU (measured on Jetson Thor), off elsewhere; `LLAMA_LOCALAI_FAST_LOGPROBS=0` (`localai_fast_logprobs:false`) keeps the exact path and `LLAMA_LOCALAI_FAST_LOGPROBS=1` (`localai_fast_logprobs:true`) takes the one pass on any device. See "Rules for 0356". |
+| `0357-sampler-chain-no-reserve.patch` | llama.cpp library, all backends; requests sampled on the backend. `set_sampler()` asks for a scheduler reserve only for a sequence the last reserve did not count or for a chain with more backend nodes, not for every request, and not when a sampler is removed; it marks the graphs of every arena as not allocated instead. Follows upstream ggml-org/llama.cpp#35544 (open), changed for the graph arenas of this series. Same output, so no switch. **Drop it when the pin contains #35544.** See "Rules for 0357". |
+| `0358-fast-sample-logit-bias.patch` | `common/`, all backends; host sampler chain. The argmax and top-k shortcuts of 0021 also run with a logit bias (`ignore_eos`, `ban_scripts`, a `logit_bias_file`, the suppress tokens of a vocabulary): they read a copy of the row with the biases added in the order of the logit bias sampler. Same token and candidates as before, so the switch of 0021 (`LLAMA_LOCALAI_FAST_SAMPLE=0`) covers it. See "Rules for 0358". |
+| `0359-mtp-prompt-tail.patch` | `common/speculative.cpp`, `tools/server/server-context.cpp` and the header `mtp_prompt_tail.h`, all backends; a model with an MTP head drafting (Qwen4, NemoChonk). While the target reads a prompt, the MTP draft context decodes the same tokens again only to leave its K/V and indexer cells for the later drafts (the catch-up of 0350). With the switch on, the catch-up reads only the last 4096 tokens of a prompt: the server tells the drafter where the prompt ends, a batch with no token to read runs no draft decode and waits for nothing, and the draft sequence restarts at the first token it reads, as after an idle stretch of the drafter. The target reads every token and checks every draft, so the output is the same; only the drafts can change. A prompt with images is read whole. Off by default. `LLAMA_LOCALAI_MTP_PROMPT_TAIL=1` (`localai_mtp_prompt_tail:true`) turns it on with a window of 4096 tokens, a number of 256 or more sets the window (tests, no model option), `0` (`localai_mtp_prompt_tail:false`) reads every token. Rules below. |
+| `0360-reuse-prompt-buffers.patch` | On a forced eviction of the sole RAM entry, reuse its exclusive target and draft buffers when their individual sizes, namespace and LoRA match. Requires persistable prompts and the disk tier off. Host RAM only, no GPU path, so no switch and no card is affected. Rules below: "Rules for 0360". |
 | `0345-moe-prefetch-recent.patch` | MoE streaming read-ahead (0084): picks the experts to read ahead by a moving average of the last micro-batches, never one that the device tier holds, and after the last layer of a skipping micro-batch (0344) reads ahead for the first layer. Same bytes, same result. The switch of 0084 covers it; `LLAMA_LOCALAI_MOE_PREFETCH_RECENT=0` picks as 0084 did. Rules below. |
 | `0348-ds4-gguf.patch` | DeepSeek V4.1, all backends. Loads the GGUF files that the ds4 engine publishes (one Engram table per layer in rows of E4M3 codes and scales, Hugging Face names for the hyperparameters) without a conversion. The format is detected from the metadata, so there is no switch; other files take the same path as before. The tables stay mapped from the file, and a CPU op decodes the rows that a batch looks up. Rules below. |
 | `0349-sampler-penalties-by-count.patch` | All backends, host sampler chain. The repeat, frequency and presence penalties visit the tokens of the penalty window and index the candidate directly, where they looked up all 248,000 candidates of the vocabulary in a hash map (about 2 ms per row per step on Qwen4). Same arithmetic and result, so no switch. See "Rules for 0349". |
+| `0361-server-prompt-lane.patch` | **Prototype, off by default.** `tools/server/`, CUDA: a long prompt with nothing to reuse is read in a second `llama_context` on the same model (the prompt lane) by a worker thread, beside the decode steps of the other slots, then copied into the slot. Only with `LLAMA_LOCALAI_PROMPT_LANE=1` or `localai_prompt_lane:true`. Also, not behind the switch: the int8 weight image of 0122 is published only after it is built. Rules below. |
 | `0144-kv-cache-swa-cache-types.patch` | Carry of ggml-org/llama.cpp#35154 (open, head `e09483ccbf39153b8b8825586cb5d0bf7006d7dc`): `--cache-type-k-swa` and `--cache-type-v-swa` give the sliding-window layers their own K and V cache types (Muse Glimmer 1.5, DeepSeek V4.1). The whole pull request with its tests and docs. **Drop it when the pin contains #35154.** |
 | `0240-cuda-ssm-conv-prefill-long-ubatch.patch` | CUDA, NVIDIA SM80, SM120, SM121 and SM110. The fused prefill convolution of 0109 and 0140 now takes ubatches of up to 16,384 tokens, not 2,048. A longer ubatch ran the unfused copy, the slow long-token convolution and the SiLU (about 300 ms more per 16K prompt). Same arithmetic, so the output is identical; ubatches of 2,048 tokens or fewer run as before. The switches of 0109 and 0140 cover it. Rules below. |
 | `prompt_chunk.h` | The backend (`grpc-server.cpp`, no patch), prompts of a model on a GPU whose batch size LocalAI chose: the batch and the micro-batch grow from 2048 to 4096 tokens, so a prompt is read in fewer chunks and a mixture-of-experts model reads its expert weights fewer times. **Changes the output** (the kernels sum in another order for another batch size). Automatic when unset: on for NVIDIA GB10 with one slot (parallel 1, after paged serving chose its slot count) when `LLAMA_LOCALAI_EXT_MOE_FP4` asks for the `localai.moe.fp4` node, the model has NVFP4 experts and the free memory holds the model, the node's copy of the experts twice and 4 GiB (`prompt_chunk_moe_fp4_expected`); off on every other load, discrete GPUs included. `LLAMA_LOCALAI_PROMPT_CHUNK=0` (`localai_prompt_chunk:false`) keeps 2048, `LLAMA_LOCALAI_PROMPT_CHUNK=1` (`localai_prompt_chunk:true`) turns it on for every GPU and any slot count, a number of 256 or more sets the chunk (tests); the Maximum level of Faster prompts sets it. A batch or micro-batch the user set, an embedding model and a CPU model keep their sizes. A second switch, `LLAMA_LOCALAI_PROMPT_CHUNK_SLOTS` (`localai_prompt_chunk_slots`, header only, same file), is automatic when unset and on: with several slots the Automatic rule then also applies, and the longer chunk runs only in steps where no slot decodes (a step with decoding slots holds the batch of 2048 the load had before the chunk); `LLAMA_LOCALAI_PROMPT_CHUNK_SLOTS=0` (`localai_prompt_chunk_slots:false`) keeps the earlier behaviour (Automatic needs one slot, an explicit chunk runs in every step), `LLAMA_LOCALAI_PROMPT_CHUNK_SLOTS=1` (`localai_prompt_chunk_slots:true`) is the default. It does nothing unless `localai_prompt_chunk` gives a longer chunk, and it is not a Maximum switch. Rules below. |
@@ -228,8 +237,8 @@ after a change. A difference without a written reason fails the test, and so
 does any change on the devices a switch was measured on. Change a rule only
 with a measurement in this file on the class of device it admits. These
 switches ask the rules: 0096, 0097 (through 0124), 0134, 0154, 0320, 0322,
-0327, 0251 (`localai_yield_park`), `localai_gpu_sample_temp`, `localai_gpu_sample_penalty` and the
-extension switches `localai_ext_hc_pre`, `localai_ext_hc_gate_tile`,
+0327, 0251 (`localai_yield_park`), `localai_gpu_sample_temp`, `localai_gpu_sample_penalty`, 0356
+(`localai_fast_logprobs`) and the extension switches `localai_ext_hc_pre`, `localai_ext_hc_gate_tile`,
 `localai_ext_ffn_post`, `localai_ext_hc_few`, `localai_ext_gdn` and `localai_ext_rows16`.
 
 The per-device rule of these switches is "an NVIDIA GPU that shares memory
@@ -251,8 +260,8 @@ no end-to-end speed run of them, so an Orin user gets them on by default with
 no speed measurement; the output does not change. `localai_hc_norm` and
 `localai_gdn_close_split` stay at 11.0: their op tests abort in
 `cublasCreate` on that board, with the switch on and off. The load rule of
-`localai_yield_park`, `localai_gpu_sample_temp`, `localai_gpu_sample_penalty` and the other unified-memory
-defaults of `grpc-server.cpp` is "every GPU of the load shares memory with the
+`localai_yield_park`, `localai_gpu_sample_temp`, `localai_gpu_sample_penalty`, `localai_fast_logprobs` and the
+other unified-memory defaults of `grpc-server.cpp` is "every GPU of the load shares memory with the
 CPU". It is unchanged, and it already covers Jetson AGX Orin, AMD APUs such as
 Strix Halo and integrated GPUs under Vulkan, where these defaults were not
 measured. Metal reports its device as a discrete GPU, so an Apple load is
@@ -3869,6 +3878,7 @@ CUDA or HIP switch comes from the patch's own code.
 | 0156 `localai_mmq_few_short` | `localai_mmq_few_short_state(cc)`: `not_used` unless the GPU is Thor or GB10 and the build has its device code, then `localai_mmq_few_short_enabled(cc)`: unset is `on` for Thor and `off` for GB10 |
 | 0320 `localai_gdn_heads` | `not_used` where `localai_gdn_ninfer_hw_ok(id)` is false (the hardware of 0128), then `localai_gdn_heads_enabled(id)`, which asks `localai_gdn_ninfer_enabled(id)` too |
 | 0322 `localai_qkv_conv` | `not_used` on a GPU that is not NVIDIA, then `localai_qkv_conv::enabled(id)` |
+| 0353 `localai_qkv_conv_replay` | `not_used` on a GPU that is not NVIDIA, then `localai_qkv_conv::replay_enabled(id)`: `on` where `localai_qkv_conv::enabled(id)` is true and the variable is not `0` |
 | 0327 `localai_gdn_close_split` | `not_used` on a GPU that is not NVIDIA, then `on` when `localai_gdn_close_split_enabled(id)` and `localai_gdn_close_enabled(id)` (0125) are both true |
 | 0342 `localai_int8_dense_band` | `not_used` on a GPU that is not NVIDIA, then `on` when `localai_int8_dense_band_enabled(cc)` and `localai_int8_dense_enabled(cc)` (0122) are both true |
 | 0333 `localai_q1_mmvq` | `not_used` on a GPU that is not NVIDIA, then `localai_q1_mmvq_enabled(id)` |
@@ -11114,3 +11124,321 @@ was filled until `MemFree` was under 600 MiB before the first prompt:
 On Thor the driver counts the file cache as free: the old reading built every row and the three arms are the same
 within 0.5%. So 0352 changes nothing there. The A/B on a GB10 with a full file cache (old reading against 0352) is
 not measured yet.
+
+## Rules for 0353 (the in-place convolution of 0322 with a drafter loaded)
+
+Status: carried, editor switch `localai_qkv_conv_replay` in the row "Faster prompts"; it does not take part in Maximum.
+Unset: on wherever 0322 runs (`localai_qkv_conv::enabled(id)`), so Automatic follows the rule of 0322: NVIDIA GPUs that
+share memory with the CPU, compute capability 8.0 or newer. A discrete card keeps the upstream path unless
+`LLAMA_LOCALAI_QKV_CONV=1` turns 0322 on there. `LLAMA_LOCALAI_QKV_CONV_REPLAY=0` turns only this graph off;
+`LLAMA_LOCALAI_QKV_CONV=0` turns both off. The output is bit-identical.
+
+Why. A context that can take back drafted tokens (a drafter is loaded: MTP, a draft model or n-gram drafting) keeps
+rollback snapshots, and the model builder then makes the conv state of a recurrent layer with
+`build_conv_state_replay`: the state is a history, `GET_ROWS` takes the window columns from it, and the store writes
+the last columns back. The run of nodes is
+
+    [CONCAT], CONCAT, RESHAPE, GET_ROWS, CONCAT, VIEW, RESHAPE, VIEW, CPY, TRANSPOSE, CONT, SSM_CONV, SILU
+
+and not the run that 0322 matches, so a NemoChonk Nano prompt with a draft model kept the `CONCAT` copies of the q, k
+and v projections (`concat_cont`) and the upstream kernel of the history (`ssm_conv_state_f32`). In a trace of one
+prompt of 16K tokens on GB10 the convolution, the pads and the copies of the 32 recurrent layers took 1,066 ms with
+the draft model and 549 ms without it.
+
+What it does. `graph_optimize` moves the `CONCAT` nodes of the projections and their `RESHAPE` in front of the
+`GET_ROWS` (the upstream gather has already put the `GET_ROWS`, the `CONCAT` with the window and the store in front of
+the `TRANSPOSE`), and keeps the projections allocated until the SiLU (`localai_qkv_conv::replay_gather()` asks the two
+switches alone, so the node order does not depend on the device test). The kernel of 0322 is now a template: with a
+history it reads the three window columns through the column indices of `GET_ROWS` and writes the store with the
+strides of the history; without one it is the kernel of 0322, unchanged. A thread owns one channel of one tile of
+tokens and reads its window before it stores, so the store may be the history itself. The checks are those of
+`ggml_cuda_try_fuse_ssm_conv_hist`, and three more: the batch has 64 tokens or more, the store keeps exactly the last
+window (a prompt batch keeps no token pending) and the store is the memory of the history. A batch that fails a check,
+a decode step and a batch with pending tokens keep the upstream kernels.
+
+Output. The arithmetic is that of `ssm_conv_state_f32`, so the output is bit-identical. The text of a greedy 64-token
+reply after a 512-token prompt was the same with the switch off and on in both rounds, and the same as the build
+without this patch.
+
+Speed, GB10 (DGX Spark), NemoChonk Nano (Mistral 5 Nano GGUF, MXFP4 experts) with its MTP draft file, the gRPC server
+with the default load (8 slots, micro-batch 2,048, every Automatic switch), time to the first token in ms, 4 samples
+per cell in 2 rounds with the arms alternated. The clocks were capped (2,184 to 2,190 MHz under load, maximum 3,003
+MHz), so the absolute times are below a stock GB10.
+
+| Prompt tokens | switch off | switch on | |
+|---:|---|---|---|
+| 512 | 453 (450 to 455) | 435 (428 to 438) | 3.9% shorter |
+| 4,096 | 2,143 (2,139 to 2,153) | 2,009 (1,997 to 2,013) | 6.2% shorter |
+| 16,384 | 8,656 (8,641 to 8,667) | 8,108 (8,097 to 8,118) | 6.3% shorter |
+
+The switch was faster in every round at every length (16K: 6.2% and 6.4%; 4K: 6.2% and 6.6%; 512: 5.3% and 2.9%), and
+with the switch off the times are those of the build without this patch (within 0.4%). The same load without a draft
+model takes 7,843 ms at 16K tokens (7,865 ms without this patch: no change): the draft model now costs 265 ms of a 16K
+prompt, not 813 ms.
+
+Discrete cards: the switch acts only where 0322 runs, and Automatic keeps 0322 off on a discrete card, so an RTX 5090
+or an RTX PRO 6000 runs the upstream path as before. Not measured there.
+
+Other NVIDIA devices that share memory with the CPU (the Jetson class) take the rule of 0322 too. The kernel compiles
+for them, but the tests and the speed were measured on the GB10 only.
+
+Tests: apply `patches/tests/0322-qkv-conv-tests.diff` and `patches/tests/0353-qkv-conv-replay-tests.diff` and run
+`test-backend-ops` (`-o QKV_CONV_REPLAY`, `-o QKV_CONV` and `-o SSM_CONV_STATE`) with
+`LLAMA_LOCALAI_QKV_CONV_REPLAY` unset and `=0`. `test_qkv_conv_replay` adds 5 cases on the graph of
+`build_conv_state_replay`: two and three projections, the widths of NemoChonk Nano, two and three sequences, a tail
+tile, and a batch too short to fuse. `LLAMA_LOCALAI_QKV_CONV_TRACE` prints the runs ("localai qkv conv replay").
+Also `patch_switches_test` and `patch_report_test`.
+
+## Rules for 0354 (strided batched GEMM for a MUL_MAT broadcast across dim 3, backport of #35989)
+
+Carried as the pull request has it: one new `else if` before the `cublasGemmBatchedEx` branch of
+`ggml_cuda_mul_mat_cublas_impl` (`ggml/src/ggml-cuda/mm.cu`), and one test case (`tests/0354-mul-mat-strided-batched-dim3-tests.diff`:
+`MUL_MAT` bf16 x f32, m 1, n 37, k 4, 8 matrices in dim 2, src1 repeated 3 times in dim 3).
+
+- **No switch.** The series does not require a switch for an upstream backport that is carried as the pull request has
+  it (0081 is the example: "unmodified ... No switch"). This one only chooses another way to run the same product, and
+  it is merged upstream, so it is not ours to keep optional. The arithmetic is the same: the same cuBLAS compute type and the same operand layout, only the call form
+  changes. cuBLAS may pick another kernel for the strided call, so the last bits of a result are not promised to be
+  the same; `test-backend-ops` compares them to the CPU with its usual error bound.
+- **Discrete GPUs.** The branch is not gated by the device: it is upstream's rule. Upstream measured it on an RTX PRO 6000
+  (prefill of 48 sequences 12,450 to 22,250 t/s, decode and one sequence unchanged).
+- **What the pin gains is not the upstream figure.** Upstream's base of the pull request called `cublasGemmEx` once per
+  matrix when the batch pointers were not 16-byte aligned. The pin has no such loop: it calls `cublasGemmBatchedEx` once
+  with a pointer list. The new branch makes `ne13` strided calls instead, so the gain on the pin is not known from the
+  upstream numbers.
+- **Drop** the patch and its test diff when the pin contains `3c13a6e30951f860e91391cc898ed1407daa3c73`; the new case then
+  comes with the pin.
+
+## Rules for 0356 (log-probabilities of the top tokens only)
+
+- `get_token_probabilities()` filled a candidate array of the whole vocabulary for every token of a reply with
+  log-probabilities, sorted its head, took the exponential of every logit and divided every entry by the sum. The
+  reply reads the `n_probs` most likely tokens and the probability of the sampled one. With the 248,000 tokens of
+  Qwen4 this took about 3.8 ms per row and step on the host of a Jetson Thor while the GPU waited (a trace of the
+  server loop: 3.77 ms per round with one request, 29.7 ms with eight).
+- Exact path, always on: the same fill, partial sort, maximum and sum of exponentials in the same order, into an
+  array kept between calls, and only the entries the reply reads are divided. Every value is the one upstream
+  returns: the text and the log-probabilities of every reply with one request were the same as master, in 4 of 4
+  requests in each of two rounds.
+- One-pass path, `localai_fast_logprobs` (`LLAMA_LOCALAI_FAST_LOGPROBS=1`): the `n_probs` largest logits by the
+  top-k scan of 0021, in the order of upstream's partial sort (ties included), and the sum of the exponentials in one
+  pass with a vector exponential on aarch64 (the polynomial of ggml's `ggml_v_expf`) or a scalar loop with a double
+  sum elsewhere. A probability differs from upstream's by the rounding of a float sum over the whole row: up to
+  about 2e-3 of its value with Qwen4 on Thor (5e-4 on random rows). In the measured Qwen4 replies the one-pass
+  values were lower than the exact path's by 0.0008 (median) to 0.0019. Whether they are nearer to the true value was
+  not measured on real rows, and this series does not claim it. `localai_fast_logprobs` off restores the exact path.
+  Tokens and their order do not change. It takes the exact path on a
+  NaN, a row without a finite maximum, a row of backend sampler candidates and `n_probs` above 64. Without backend
+  candidates `llama_get_sampled_candidates_ith()` returns the IDs of the whole vocabulary, not `nullptr`, so the test
+  for a full row is "no backend sampled logits and one entry per token of the vocabulary".
+- Microbenchmark, one row of 248,320 logits, top 5: Jetson AGX Orin (Cortex-A78AE) upstream 1.9 to 2.2 ms, exact
+  1.58 ms, one pass 0.47 ms; x86 (Ryzen) upstream 1.3 to 1.4 ms, exact 1.0 ms, one pass 0.81 ms.
+- Jetson Thor, Qwen4-35B-A3B NVFP4, 512-token prompts, 256 new tokens, greedy with `logprobs` (mean tokens per second
+  of one request; 4 requests at one stream, 8 and 16 at four and eight streams; two rounds of each build):
+
+| streams | master | exact path (switch off) | one pass (switch on) |
+|---|---|---|---|
+| 1 | 43.29 tok/s | 45.26 tok/s, 4.6% faster | 51.25 tok/s, 18.4% faster |
+| 4 | 20.70 tok/s | 22.70 tok/s, 9.7% faster | 28.47 tok/s, 37.5% faster |
+| 8 | 12.81 tok/s | 14.09 tok/s, 10.0% faster | 18.99 tok/s, 48.2% faster |
+
+  Master and the exact path ran one round in this job (master gave 43.21 and 43.31 tok/s at one stream in an
+  earlier job), the one-pass path two (51.34 and 51.16 at one stream, 28.37 and 28.57 at four, 18.91 and 19.07 at
+  eight). Both columns of the series include 0358, which with `ignore_eos` takes the sampler of these rows from
+  0.76 to 0.19 ms per round at one stream. Host time of the log-probabilities per round: 3.85 ms on master, 3.36 ms
+  exact, 1.07 ms one pass at one stream; 29.08, 26.32 and 8.49 ms at eight. The exact path gave the same text and
+  log-probabilities as master in 4 of 4 requests; the one-pass path the same text, tokens and top-token lists, with
+  log-probabilities lower by 0.0008 (median) to 0.0019. With
+  drafting and log-probabilities the one-pass path gave 71.07, 33.13 and 21.29 tok/s at one, four and eight
+  streams (master 56.45, 23.08 and 14.97 in the earlier job).
+
+- Automatic: on for a load whose GPUs share the memory of the CPU (`auto_fast_logprobs`, the load rule of
+  `grpc-server.cpp`), where it was measured. A discrete card and a CPU load keep the exact path: the host work is
+  the same on any GPU, but the change of the last digits was not measured against a discrete card's users, and the
+  x86 scalar path saves less (about 40% of the host time). It does nothing for a reply without log-probabilities.
+- Drop this patch when the server computes the log-probabilities without the full candidate array.
+
+## Rules for 0357 (no scheduler reserve for a sampler chain that fits)
+
+- The server sets a new backend sampler chain for every request, and `set_sampler()` asked for a scheduler reserve
+  each time. On Jetson Thor with Qwen4 every greedy request sampled on the backend paid one reserve of 14 to 20 ms
+  before its first token (the trace of the server counted 4 reserves for 4 requests).
+- The reserve sizes the scheduler from `graph_max_nodes()`, which counts the backend nodes of each sampler, so a
+  chain with no more nodes than the last reserve counted for its sequence fits. `sched_reserve()` now records those
+  counts, and `set_sampler()` asks for a reserve only for a sequence the last reserve did not count or for a chain
+  with more nodes, and not when a sampler is removed. The scheduler still grows a compute buffer that turns out too
+  small.
+- A new chain can get the address of a freed one, and graph reuse compares sampler pointers. Upstream resets the
+  previous graph; with the graph arenas of this series `set_sampler()` calls `gf_res_invalidate()`, so no graph of
+  any arena is reused after a new chain. That is one graph build per arena and request, where the reserve rebuilt
+  them all as well.
+- Same graph, same buffers big enough, same output: no switch. A host-side change that only removes work, so it
+  cannot make a discrete card slower; upstream measured it on an RTX 5090 (one reserve of 27 ms per request, 99 ms
+  to 71 ms per short request).
+
+- Jetson Thor, Qwen4-35B-A3B NVFP4, 512-token prompts, two rounds of each build: the greedy arm counted 19
+  reserves on master and 7 with this patch (28 requests). Time to first token with one request 497.4 ms on master
+  and 488.1 ms with the patch (1.9% less), with four 1287.5 and 1262.5 ms (1.9% less), with eight 2448.9 and
+  2430.1 ms (0.8% less). Decode speed did not change: 54.63 and 54.84 tok/s greedy, 54.68 and 54.52 tok/s sampled
+  (temperature 0.7, top-k 20, top-p 0.8) at one stream; the replies at one stream were the same as master's.
+
+- Drop this patch when the pin contains ggml-org/llama.cpp#35544.
+
+## Rules for 0358 (fast sampling with a logit bias)
+
+- The argmax and top-k shortcuts of 0021 gave up on any logit bias. A request with `ignore_eos` has one (a ban of
+  every end-of-generation token), and so do `ban_scripts`, a `logit_bias_file` and a vocabulary with suppress
+  tokens. Such a request filled a candidate array of the whole vocabulary for every row and ran the chain on it:
+  about 0.75 ms per row on the host of a Jetson Thor with Qwen4, for every row a drafting model checks (2.9 rows per
+  round with one request, 19 with eight). A request without a bias already took the shortcut.
+- The logit bias sampler is the head of the chain, and on a fresh candidate array it adds each bias to the logit of
+  its token in list order (the request's biases, then the suppress tokens). The shortcuts read a copy of the row
+  (kept per thread) with the same additions in the same order: the values the next sampler sees. The argmax takes any
+  bias. After the top-k prefix the rest of the chain runs from its head and adds the bias to the selection a second
+  time, so the top-k prefix takes only a bias that bans tokens (`-INFINITY` a second time leaves it as it is).
+- A check against upstream's steps (fill, bias in list order, partial sort) on 400 rows of 248,320 coarse logits
+  (many ties) with bans, finite biases, repeated tokens, tokens out of the row and suppress tokens: the same token in
+  374 argmax samples and the same 40 candidates and logits in 200 top-k samples; the other rows took the upstream
+  code (a tie at the maximum).
+
+- Jetson Thor, Qwen4-35B-A3B NVFP4 with its MTP head drafting (the default policy), greedy, `ignore_eos`, two rounds
+  of each build: one stream 73.62 tok/s on master and 77.66 tok/s with the patch (5.5% faster), four streams 34.73
+  and 37.72 tok/s (8.6% faster), eight streams 23.07 and 25.19 tok/s (9.2% faster); every round of the patch was
+  faster than every round of master. The target's sampler took 0.74 ms per verify row on master and 0.30 ms with the
+  patch (the copy of the row is most of what is left); per round at eight streams 16.02 ms on master and 5.91 ms.
+  Sampled drafting (temperature 0.7, seeded, one round): 73.60 to 78.06 tok/s at one stream (6.1% faster), 32.67 to
+  35.90 at four (9.9% faster), 22.05 to 24.62 at eight (11.7% faster). Without drafting, nothing changes (backend
+  sampling takes those rows). Drafted replies are not the same from run to run on master either (0 of 4 the same
+  between two master rounds), so the check of the token is the row check above.
+
+- The switch of 0021 covers it: `LLAMA_LOCALAI_FAST_SAMPLE=0` runs the upstream code for every token. Host-side, the
+  same token, less work: no device rule and no discrete-GPU exception.
+
+## Rules for 0360 (prompt buffer reuse)
+
+Keep the reuse check after the duplicate and size checks in
+`server_prompt_cache::alloc`. Count checkpoints in the capacity decision.
+Only storage survives eviction. The incoming prompt supplies all metadata
+and checkpoints. On a pin update verify that `server_slot::prompt_save`
+still fills both buffers before any reader can see them and removes the
+last entry on either short export. A disk writer can retain references
+to evicted storage, so keep disk-backed caches on the existing path.
+
+Run `ctest -R prompt_cache_disk_check --output-on-failure` in the backend
+test build. The check observes both allocations through weak references
+so it can distinguish reuse from a fresh allocation at the same address.
+
+## Rules for 0361 (the prompt lane, prototype)
+
+Status: prototype, off by default on every device class. The switch is the model option `localai_prompt_lane` (true
+writes `LLAMA_LOCALAI_PROMPT_LANE=1`) or the variable itself (only the exact value `1`), read once at model load. The
+device rule `auto_prompt_lane` (device_rules.h) is off for a load whose GPUs share the memory of the CPU and for a
+load of GPUs with their own memory, and `device_rules_test` pins it off on every class; it is in no speed row and
+not in Maximum, only in the list of single switches. Unset or `0`, the server takes the same code paths as without
+the patch: the lane is not created, every hook checks for it first, and ggml-cuda creates its streams as upstream
+does. The one change that applies without the switch is the int8 part below. `LLAMA_LOCALAI_PROMPT_LANE_MIN`,
+`_SHARE` and `_BUF_MIB` stay variables, for tuning.
+
+What it does:
+
+- At load, with the switch on, the server creates a second context on the model of the serving context: one sequence,
+  `n_ctx` the slot context, the batch and micro-batch of the serving context, one output. It is not created (a warning
+  says why) with one slot, a multimodal model, a draft model or MTP head (they read the prompt batches of the serving
+  context), an encoder-decoder, embedding, decision or audio model, LoRA adapters or control vectors, the MoE cache or
+  the KV offload, or a memory without sequence removal. A worker thread owns every `llama_decode` on it.
+- Admission (`prompt_lane::admit`): when a slot starts a prompt and the lane is idle, one or more other slots generate, the
+  part to read is at least `LLAMA_LOCALAI_PROMPT_LANE_MIN` tokens (default 4096), nothing is reused (`n_past` 0 after the
+  prefix, checkpoint and slot-attach logic), the prompt is text only, the task is a plain completion (not a child or a
+  parent, no shared prefix, no split point for a donor) and no LoRA is involved. Otherwise the normal path. A long prompt
+  that the rule keeps on the normal path gets a warning with the reason.
+- The worker reads `[0, n_prompt - tail)` into sequence 0, positions from 0, in the steps that the normal path takes for
+  that prompt read alone (`prompt_lane::plan_read`, below), and checks a stop flag between chunks. The serving thread
+  sets the flag when the request leaves the slot (cancel, release, preemption,
+  shutdown). The slot adds nothing to the batch meanwhile and is never a victim of `paged_preempt_pass`; with paged
+  serving its cells were already counted at admission, because its prompt is still pending.
+- Context checkpoints. When the memory of the model cannot be rolled back partially (`FULL` or `RS` memory, or SWA, with
+  `n_ctx_checkpoints` above 0), the normal path cuts the read of a prompt and makes a checkpoint before the step that
+  starts at the cut: at user message starts (the last one always, the others when the slot has no checkpoint or they
+  are more than `checkpoint_min_step` past the newest one), at the first near-end stop `n - min(n_batch, n_batch
+  option, 4 + n_ubatch)` when that step ends within `n_ubatch` of the end (with paged serving or a prefill budget,
+  `serving_policy::near_end_checkpoint` decides), and 4 tokens before the end. `prompt_lane::plan_read` follows the
+  prompt loop of `update_slots` step by step for a slot that reads alone and returns the start of every step and the
+  steps that checkpoint; at admission the serving thread gives it the user message starts of the task, the newest
+  checkpoint the slot holds and the options. The worker cuts its chunks at those starts, and before a chunk that the
+  plan marks, and at the end of its read, it takes the checkpoint with the call and the flags of `create_checkpoint`
+  (`llama_state_seq_get_data_ext`, `LLAMA_STATE_SEQ_FLAGS_PARTIAL_ONLY`) after `llama_synchronize`, with `pos_min` and
+  `pos_max` of its sequence. At the hand-over the serving thread registers them in order through `create_checkpoint`
+  (an optional argument takes the data of the lane): same fields, `id_task` of the task, the same thinning and
+  eviction when the list is longer than `n_ctx_checkpoints`, the same trace line with "in the prompt lane". The data
+  is the same bytes as a checkpoint of the serving context, except the source sequence id in the header of the state,
+  which a host restore reads and ignores; a checkpoint written from sequence 0 of the lane restores into the sequence
+  of the slot (`llama_state_seq_set_data_ext` with the destination sequence id).
+- Tail (`prompt_lane::tail_tokens`): 1 token when the model needs no context checkpoints, otherwise
+  `min(n_batch, n_batch option, 4)` tokens. The lane takes the checkpoint at `n - 4`, where its read ends; the step of
+  the serving context that starts there makes no second one (`lane_took_checkpoint`: the slot holds a checkpoint of
+  this task at that position, made in the lane). A user message start inside the tail is checkpointed by the serving
+  context as before.
+- A prompt keeps the normal path (verdict `PLAN`, with a warning) when the lane cannot end its read where the normal
+  path makes its last checkpoint, or when the step batch differs from the batch of the lane (a prompt sweep, 0344).
+  The think tail of the multimodal thinker is not followed: such a model has no lane. The plan is that of a prompt
+  read alone; a prompt read in shared steps beside decoding slots takes the same cuts, but a step that the batch or
+  the prefill budget ends near the end of the prompt can move the near-end checkpoint of the normal path there.
+- Hand-over in two parts. The lane worker copies the sequence state into a host buffer after the read
+  (`llama_state_seq_get_data_ext`). The buffer is reserved when the lane is created, a quarter more than the lane's
+  memory and at most `LLAMA_LOCALAI_PROMPT_LANE_BUF_MIB` (default 1024 MiB, 0: no reserve), kept between reads, and
+  grown once by a longer prompt. It is host memory of the first GPU device, discrete or integrated, that has a host
+  buffer type (pinned memory); otherwise plain memory, touched at the reserve. The worker reports, then clears the lane
+  memory. The serving thread, at the start
+  of a step, only restores the state into the slot's sequence (`llama_state_seq_set_data_ext`); the tokens go into the
+  slot's prompt as if decoded there. If the restore fails (no room in the serving context) the slot's cells are removed
+  and the prompt is read on the normal path.
+- Pacing: while the lane reads, a step with only decode tokens starts at least `median / share` after the previous one,
+  `median` the step time of the last 32 such steps with the lane idle, `share` from `LLAMA_LOCALAI_PROMPT_LANE_SHARE`
+  (default 0.45; 1 or more: no pacing). With nothing to decode the loop waits up to 20 ms for the lane instead of spinning.
+- CUDA, with the switch on: every stream that ggml-cuda creates gets the greatest priority, except on a thread that marked
+  itself with the proc address `ggml_backend_localai_prompt_lane_thread` of the CUDA registry (the lane worker, and the
+  serving thread while it creates, copies out of, clears or frees the lane context). A default stream has the lowest
+  priority, so the lane runs at the lowest and the serving context first. Not compiled for HIP and MUSA.
+- int8 dense (0122), not behind the switch: the lookup, the build and the publication of a weight's int8 image are one
+  critical section, and the entry is published after `cudaStreamSynchronize` of the builder's stream. Before, a second
+  context on another stream could take an image whose conversion was only queued, and two misses could both build one.
+  For one context the only change is a wait once per weight.
+
+Log lines: `prompt lane: created` (sizes) at load, `reading N of M prompt tokens in the lane (tail K, C chunks, P
+checkpoints, ...)`, `read N tokens in T ms (C chunks)`, `handed over N tokens (S MiB) and P checkpoints in T ms, state
+copied by the lane in U ms`, a warning on each fallback.
+
+Measured on a GPU that shares memory with the CPU (clocks capped below the stock maximum), Qwen4-35B-A3B NVFP4, the
+default load (batch 2048, paged serving, 8 slots), three replies decoding while a 16K-token prompt is read, 3 rounds of
+2 runs, the lane with its checkpoints and the 4-token tail: without the lane the prompt took 5,831 ms and the replies
+decoded at 4.9 of 41.8 tok/s per stream (12 percent of their speed alone), longest gap 248 ms. With the lane at the
+default share 0.45 the prompt took 5,995 ms (3 percent longer, worst run 4.9), the replies 18.3 of 41.2 tok/s (44
+percent), longest gap 101 ms; at share 0.5, 6,451 ms (11 percent longer), 20.4 of 41.4 tok/s (49 percent), longest gap
+102 ms. The two checkpoints and the state (463.8 MiB) moved in about 22 ms on the serving thread.
+
+On a GPU with its own memory (32 GB), same model and load, 3 rounds of 2 runs: with the switch off the reply to a fixed
+greedy request, the memory in use and the times equal the build without this patch. With the switch on the GPU holds
+2,304 MiB more (the second context and its compute buffer), a prompt read alone takes the same time (1,015 against
+1,024 ms), and beside three replies the prompt took 1,332 ms against 1,684 ms (21 percent shorter), the replies kept
+66.7 of 149.4 tok/s (45 percent) against 17.1 of 150.8 (11 percent), longest gap 34 ms against 80 ms.
+
+On a second, slower GPU that shares memory with the CPU, 2 rounds of 2 runs: prompt 12,615 ms against 12,456 ms (1
+percent longer), replies 15.2 of 34.4 tok/s (44 percent) against 2.3 (7 percent), 99th percentile gap 82 ms against
+520 ms. The longest gap was 107 to 538 ms against 527 ms: single stalls remain there in some runs, and their cause is
+not found.
+
+Tests: `prompt_lane_test.cpp` (run-unit-tests.sh and ctest) covers the switch values, the admission rule, the tail, the
+pacing and the checkpoint plan against hand-worked cases (no checkpoints, one user message, several closer and farther
+than the minimum step, a user start at, after and inside the near-end window, prompts shorter than the offsets, a small
+batch, a checkpoint the slot holds, a read that does not end at a step). Checked on CPU with LFM2-350M (a hybrid
+model whose memory needs checkpoints), 4 slots, one decoding stream and a 4282-token chat of three user messages,
+n_ubatch 2048 and 512: the lane made the same 5 checkpoints as the normal path in a fresh server with the switch
+off (positions, `pos_min`, `pos_max`, sizes and the hash of the data identical), and a follow-up with another last
+message restored the checkpoint at the last user message start and read 289 tokens in both. Earlier, on CPU with a
+135M Q8_0 model, 4 slots and 3 decoding streams: the lane reads, hands over and stops on cancel; an alone prompt, a
+reused prefix and a second long prompt take the normal path. The CPU kernels are
+not batch invariant, so a greedy reply can change with how the tokens were batched, with or without the lane. With
+the batches aligned (a prompt of 8 whole chunks plus 1, its reply decoded alone) the reply is identical to the reply
+with the switch off; the state that the hand-over copies is byte-identical to the state of the normal read. The CUDA
+lines are not compiled yet.
+

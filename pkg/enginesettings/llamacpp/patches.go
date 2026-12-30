@@ -335,6 +335,12 @@ var PatchSwitches = []PatchSwitch{
 	},
 	{
 		Row:    RowPrompts,
+		Option: "localai_qkv_conv_replay", Env: "LLAMA_LOCALAI_QKV_CONV_REPLAY",
+		Patch: "0353-cuda-qkv-conv-replay.patch", Default: PatchOn, Hardware: "Where localai_qkv_conv runs",
+		Doc: "Prompt speed, with a drafter loaded (MTP, a draft model or n-gram drafting), of models whose recurrent layers feed the short convolution with the concatenation of the query, key and value projections (NemoChonk Nano). A context that can take back drafted tokens keeps the state of the convolution as a history, and localai_qkv_conv did not run on that graph, so every prompt copied the projections into one tensor first. Now a prompt batch of 64 tokens or more reads each projection where it is, takes the window of the convolution from the history and writes its new columns back there, in one kernel. The arithmetic is the same: the output is bit-identical. It acts only where localai_qkv_conv runs. Off copies the projections first in such a context, as before.",
+	},
+	{
+		Row:    RowPrompts,
 		Option: "localai_gdn_close_split", Env: "LLAMA_LOCALAI_GDN_CLOSE_SPLIT",
 		Patch: "0327-cuda-gdn-close-split.patch", Default: PatchAuto, Hardware: "NVIDIA CUDA; Automatic: NVIDIA with shared memory, 11.0 or newer",
 		Doc: "Prompt processing of Qwen4 (qwen4exp) models whose file keeps the gate projection of the gated delta net layers as a tensor of its own (attn_gate, as the public NVFP4 file of Qwen4-35B-A3B does): the closing norm and the output gate of each such layer run in one kernel with the quantizer of the next matrix multiplication, as localai_glue does for a file with one merged projection, also when that multiplication takes the int8 path of localai_int8_dense. The arithmetic is the same: the output is bit-identical. On Jetson Thor (Qwen4-35B-A3B, public NVFP4 file) prompts of 512, 4K and 16K tokens ran 1.1%, 1.3% and 1.1% faster, and 0.3%, 1.2% and 1.0% faster with localai_int8_dense_wide on; on DGX Spark (GB10) prompts of 4K and 16K tokens ran 2.2% and 3.2% faster. Auto runs it on NVIDIA GPUs that share memory with the CPU, at compute capability 11.0 or newer. Discrete GPUs, the RTX 5090 included, keep the separate nodes unless it is on, because none was measured. On runs it on every NVIDIA GPU where localai_glue runs. Off keeps the separate nodes. No effect when localai_glue is off.",
@@ -550,6 +556,19 @@ var PatchSwitches = []PatchSwitch{
 		Doc: "Models with a multi-token prediction (MTP) drafter: while the model reads a prompt, and after each check of drafted tokens, the drafter runs its block over the same tokens only to fill its own key, value and indexer cache, which its next drafts read. It ran the whole block, with the attention, the feed-forward network and its experts, and nothing read the result. Now it computes only what the cache needs, and it prepares this step while the model still reads the prompt. The cache holds the same values, so the drafts and the output are the same. Automatic turns it on when every GPU of the load is an NVIDIA GPU that shares its memory with the CPU, compute capability 11.0 or newer (measured on DGX Spark and Jetson Thor). On a GPU with its own memory the block costs little and a short prompt was a little slower, so Automatic keeps it off there. Off runs the whole block, as before.",
 	},
 	{
+		Row: RowReplies, ChangesOutput: true,
+		Quality: "The tokens and their order are the same; a log-probability differs from the exact path's by the rounding of a float sum over the vocabulary, up to about 0.002 lower in the replies measured. Off restores the exact path. Qwen4-35B-A3B on Jetson Thor.",
+		Option:  "localai_fast_logprobs", Env: "LLAMA_LOCALAI_FAST_LOGPROBS",
+		Patch: "0356-logprobs-top-only.patch", Default: PatchAuto, Hardware: "Every backend; Automatic: GPU that shares memory with the CPU",
+		Doc: "Replies that return log-probabilities (logprobs, top_logprobs): for every token the server built a candidate list of the whole vocabulary, took the exponential of every logit and divided every entry, about 3.8 ms per request and step on the CPU of a Jetson Thor with a 248,000-token vocabulary while the GPU waited. Now it selects the requested top tokens in one scan of the row and adds the exponentials with a vector exponential. On a Jetson Thor with Qwen4-35B-A3B, greedy replies with log-probabilities were 18% faster with one request and 48% faster with eight at once. The tokens and their order are the same; the probabilities differ in the last digits (about 2e-3 of their value at most with Qwen4) because the sum is taken in another order. In the measured replies they were lower than the exact path's by up to about 0.002. A request without log-probabilities does not change. Without the switch the server uses the exact path, which computes the same values as upstream with less work. On by default when every GPU of the load shares its memory with the CPU, where it was measured; a GPU with its own memory and a CPU load keep the exact path until they are measured. Off uses the exact path.",
+	},
+	{
+		Row:    RowPrompts,
+		Option: "localai_mtp_prompt_tail", Env: "LLAMA_LOCALAI_MTP_PROMPT_TAIL",
+		Patch: "0359-mtp-prompt-tail.patch", Default: PatchOff, Hardware: "Every backend",
+		Doc: "Models with a multi-token prediction (MTP) drafter. While the model reads a long prompt, the drafter reads only the last 4096 tokens of it instead of every token, so a long prompt starts the reply sooner. The model still reads every token and checks every drafted token, so the output does not change. Only the drafts can change: after a long prompt, drafted decoding can accept fewer tokens. A prompt with images is read whole. Off makes the drafter read every token, as before.",
+	},
+	{
 		Row:    RowReplies,
 		Option: "localai_mtp_wide", Env: "LLAMA_LOCALAI_MTP_WIDE",
 		Patch: "0311-mtp-wide.patch", Default: PatchAuto, Hardware: "Every backend with native MTP",
@@ -606,6 +625,13 @@ var PatchSwitches = []PatchSwitch{
 		Option:  "localai_gpu_sample_penalty", Env: "LLAMA_LOCALAI_GPU_SAMPLE_PENALTY",
 		Patch: "backend_sampling.h", Default: PatchAuto, Hardware: "GPU that shares memory with the CPU",
 		Doc: "Replies with a repeat, frequency or presence penalty and a penalty window of 1 to 1024 tokens (several model families set a presence penalty by default): the GPU applies the penalty and picks the token, so a step no longer copies the logits of the whole vocabulary to the CPU and samples there. A request with DRY, XTC, typical-p, Mirostat, top-n-sigma, a logit bias, a grammar or token probabilities keeps the CPU path, as do a larger window, more than 8 requests at once and a model that drafts (MTP or a draft model). A presence or frequency penalty gives the same token as the CPU; with a repeat penalty the GPU multiplies by the inverse where the CPU divides, so in a rare near tie the other token can win. On by default when every GPU of the load shares its memory with the CPU. It was measured on NVIDIA GB10, Jetson Thor; the same rule also covers Jetson Orin, AMD APUs and integrated GPUs under Vulkan, where it was not measured. Off elsewhere.",
+	},
+	{
+		ChangesOutput: true,
+		Quality:       "The lane reads a prompt in the steps of a prompt read alone, so the output is that of the prompt read with no other request decoding. On the normal path a prompt read beside decoding requests can be cut into other steps, so the last bits, and a greedy reply, can differ from the reply with the lane off. On the CPU, with the steps aligned, the reply was the same and the moved state byte-identical.",
+		Option:        "localai_prompt_lane", Env: "LLAMA_LOCALAI_PROMPT_LANE",
+		Patch: "0361-server-prompt-lane.patch", Default: PatchOff, Hardware: "Every backend",
+		Doc: "Reply speed while a long prompt is read: a prompt of 4096 tokens or more, with nothing to reuse, that arrives while other requests write their replies is read in a second context on the same model, on a thread of its own, beside the decode steps of the other requests, and then moved into its slot. The replies slow down less during the read. On a GPU that shares memory with the CPU, with three replies and a 16K-token prompt (Qwen4-35B-A3B), they kept 44 percent of their speed instead of 12 percent at the default share of 0.45, and the prompt took about 3 percent longer. It costs a second context: memory for the context of one slot and its compute buffer, and a host buffer for the move (at most 1 GiB). The normal path stays for a prompt read alone, a shorter prompt, a prompt that reuses a cached prefix, a prompt with images or audio, a model with one slot, a draft model or an MTP head, LoRA adapters and the MoE cache. Context checkpoints are made at the same places as on the normal path. A prototype, off by default on every device; true turns it on.",
 	},
 }
 

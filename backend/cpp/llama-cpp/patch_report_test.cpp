@@ -87,6 +87,8 @@ int main() {
         EXPECT(state_of(r, "localai_kpool_reuse") == "on");
         EXPECT(state_of(r, "localai_kv_pad") == "on");
         EXPECT(state_of(r, "localai_mtp_prompt_lite") == "off"); // off by default
+        EXPECT(state_of(r, "localai_fast_logprobs") == "off"); // off by default
+        EXPECT(state_of(r, "localai_mtp_prompt_tail") == "off"); // off by default
         EXPECT(state_of(r, "localai_ext_gdn_replay") == "on");
         EXPECT(state_of(r, "localai_mtp_wide") == "off"); // off by default
         EXPECT(state_of(r, "localai_metal_fa_gqa") == "not_used");
@@ -270,6 +272,20 @@ int main() {
         EXPECT(state_of(unset, "localai_draft_window_price") == "off");
     }
 
+    // The prompt lane: off unless the variable is "1", on every backend; no device turns it on.
+    {
+        const auto on = build_engine_defaults({{"CUDA0", "CUDA", "NVIDIA GB10", true}}, gb10_report(), {}, env_of({{"LLAMA_LOCALAI_PROMPT_LANE", "1"}}));
+        EXPECT(state_of(on, "localai_prompt_lane") == "on");
+        const auto off = build_engine_defaults({{"CUDA0", "CUDA", "NVIDIA GB10", true}}, gb10_report(), {}, env_of({{"LLAMA_LOCALAI_PROMPT_LANE", "0"}}));
+        EXPECT(state_of(off, "localai_prompt_lane") == "off");
+        const auto shared = build_engine_defaults({{"CUDA0", "CUDA", "NVIDIA GB10", true}}, gb10_report(), {}, env_of({}));
+        EXPECT(state_of(shared, "localai_prompt_lane") == "off");
+        const auto own = build_engine_defaults({{"CUDA0", "CUDA", "NVIDIA GeForce RTX 5090", false}}, gb10_report(), {}, env_of({}));
+        EXPECT(state_of(own, "localai_prompt_lane") == "off");
+        const auto cpu = build_engine_defaults({}, nullptr, {}, env_of({{"LLAMA_LOCALAI_PROMPT_LANE", "1"}}));
+        EXPECT(state_of(cpu, "localai_prompt_lane") == "on");
+    }
+
     // Temperature sampling on the backend: on where the memory is shared, on elsewhere only when asked, off with "0".
     {
         const auto gb10 = build_engine_defaults({{"CUDA0", "CUDA", "NVIDIA GB10", true}}, gb10_report(), {}, env_of({}));
@@ -331,6 +347,7 @@ int main() {
         EXPECT(state_of(r, "localai_result_batch") == "off");
         EXPECT(state_of(r, "localai_kpool_reuse") == "on");
         EXPECT(state_of(r, "localai_mtp_prompt_lite") == "off");
+        EXPECT(state_of(r, "localai_mtp_prompt_tail") == "off");
         EXPECT(state_of(r, "localai_ext_gdn_replay") == "on");
         EXPECT(state_of(r, "localai_fast_sample") == "off");
         EXPECT(find_switch(r, "localai_fast_sample")->value("set_by", std::string()) == "model");

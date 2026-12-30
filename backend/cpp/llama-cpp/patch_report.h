@@ -24,6 +24,9 @@
 //   0253 kpool_reuse      every backend (it acts only on a model with a pooled indexer)
 //   0350 mtp_prompt_lite  every backend (an MTP draft context); off unless its variable is 1, which grpc-server.cpp
 //                         sets for a load of NVIDIA GPUs that share the CPU memory, 11.0 or newer
+//   0356 fast_logprobs    every backend (server, log-probabilities); off unless its variable is 1, which
+//                         grpc-server.cpp sets for a load whose GPUs share the CPU memory
+//   0359 mtp_prompt_tail  every backend (an MTP draft context); off unless its variable is 1 or a window of tokens
 //   0310 kv_pad           every backend (pads for several decoding sequences; grpc-server.cpp sets 0 for a load
 //                         that is not unified-memory)
 //   0311 mtp_wide         every backend (automatic MTP drafting at one stream); off unless its variable is 1,
@@ -38,6 +41,8 @@
 //   draft_policy.h (draft_window_price)
 //                         every backend; off unless the variable is 1, which grpc-server.cpp sets on a GPU load
 //                         with an MTP head in the model file
+//   0361 prompt_lane      every backend (server loop); off unless its variable is 1. The device rule of
+//                         grpc-server.cpp (device_rules.h, auto_prompt_lane) keeps it off on every load
 //   0070, 0071 (Metal)    a Metal device
 //   0082 moe_stream       any GPU (it acts only on a MoE model streamed from disk)
 // A switch this file does not know, or a CUDA switch without the CUDA report
@@ -171,6 +176,7 @@ inline report_rule report_rule_of(const std::string & option) {
         { "localai_gdn_ninfer",          report_rule::cuda           }, // 0128
         { "localai_gdn_heads",           report_rule::cuda           }, // 0320
         { "localai_qkv_conv",            report_rule::cuda           }, // 0322
+        { "localai_qkv_conv_replay",     report_rule::cuda           }, // 0353
         { "localai_gdn_close_split",     report_rule::cuda           }, // 0327
         { "localai_q1_mmvq",             report_rule::cuda           }, // 0333
         { "localai_prefill_fusion",      report_rule::cuda           }, // 0134
@@ -204,11 +210,14 @@ inline report_rule report_rule_of(const std::string & option) {
         { "localai_kpool_reuse",         report_rule::every_backend  }, // 0253
         { "localai_kv_pad",              report_rule::every_backend  }, // 0310
         { "localai_mtp_prompt_lite",     report_rule::every_backend_opt_in }, // 0350
+        { "localai_fast_logprobs",       report_rule::every_backend_opt_in }, // 0356
+        { "localai_mtp_prompt_tail",     report_rule::every_backend_opt_in }, // 0359
         { "localai_mtp_wide",            report_rule::every_backend_opt_in }, // 0311
         { "localai_mtp_one_stream",      report_rule::every_backend_opt_in }, // draft_policy.h (the variable is "1" on a GB10 MTP load)
         { "localai_mtp_vocab_paired",    report_rule::every_backend_opt_in }, // draft_vocab_policy.h
         { "localai_mtp_len_tune",        report_rule::every_backend_opt_in }, // draft_policy.h (the variable is "1" on a discrete NVIDIA MTP load)
         { "localai_draft_window_price",  report_rule::every_backend_opt_in }, // draft_policy.h (opt-in, no Automatic rule)
+        { "localai_prompt_lane",         report_rule::every_backend_opt_in }, // 0361 (off on every device class, device_rules.h)
         { "localai_mmq_few_dense",       report_rule::cuda           }, // 0155
         { "localai_mmq_few_short",       report_rule::cuda           }, // 0156
         { "localai_prompt_chunk",        report_rule::opt_in_gpu     }, // grpc-server.cpp, off unless asked or the moe.fp4 rule (report_mark_on)

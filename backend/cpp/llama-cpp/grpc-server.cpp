@@ -1365,6 +1365,17 @@ static void params_parse(server_context& /*ctx_server*/, const backend::ModelOpt
     if (localai_dev::auto_mtp_prompt_lite(localai_load_gpus())) {
         localai_default_env("LLAMA_LOCALAI_MTP_PROMPT_LITE", "1");
     }
+    // 0356 (log-probabilities in one pass over the row) is off in the library. It was measured faster on Jetson Thor,
+    // so it is on for a load whose GPUs share the memory of the CPU. localai_fast_logprobs and a variable of the caller
+    // are kept; a discrete card and a CPU load keep the exact path until they are measured.
+    if (localai_dev::auto_fast_logprobs(localai_load_gpus())) {
+        localai_default_env("LLAMA_LOCALAI_FAST_LOGPROBS", "1");
+    }
+    // 0361 (the prompt lane) is off in the library and off by its rule on every load (device_rules.h); only
+    // localai_prompt_lane or a variable of the caller turns it on.
+    if (localai_dev::auto_prompt_lane(localai_load_gpus())) {
+        localai_default_env("LLAMA_LOCALAI_PROMPT_LANE", "1");
+    }
 
     // this is comparable to: https://github.com/ggerganov/llama.cpp/blob/d9b33fe95bd257b36c84ee5769cc048230067d6f/examples/server/server.cpp#L1809
 
@@ -5002,6 +5013,8 @@ public:
             return grpc::Status(grpc::StatusCode::FAILED_PRECONDITION, "Model not loaded");
         }
         json data = parse_options(true, request, params_base, ctx_server.get_llama_context());
+        // A request with a plain prompt has no chat body to carry this option.
+        llama_grpc::request_stream_usage(data);
 
 
         //Raise error if embeddings is set to true
