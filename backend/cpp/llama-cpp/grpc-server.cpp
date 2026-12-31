@@ -927,6 +927,10 @@ static bool prompt_chunk_auto = false;
 // Whether the model options of this load carry cache_ram, set by params_parse. Without it (and
 // without --cache-ram) LoadModel sizes the RAM prompt cache after the load (prompt_cache_policy.h).
 static bool cache_ram_option_set = false;
+
+// Whether the model options of this load carry ubatch (n_ubatch), set by params_parse. An explicit micro-batch is the
+// user's, even when it equals the batch: the prompt chunk rules (prompt_chunk.h) leave it alone.
+static bool ubatch_option_set = false;
 // The prompt_cache entry of engine_defaults_report: the RAM prompt cache size of this load and who set
 // it. Null when the cache is off or this build cannot report it.
 static nlohmann::json prompt_cache_report;
@@ -935,7 +939,39 @@ static nlohmann::json prompt_cache_report;
 // option paged serving cannot run with; LoadModel fails with it.
 static std::string paged_load_error;
 
-// Whether every GPU the CUDA patch report (patches/0090) lists has this architecture ("sm_110" Thor,
+// The devices of the CUDA or HIP backend as JSON, {"devices":[{"index","name","arch","integrated"}]}, or null when
+// no backend gives them (a CPU load, Vulkan, Metal, a tree without the patches). The load rules ask this before
+// the model options are applied, and the Maximum level of a speed row asks it before it sets the variables of
+// its switches. So it must not run any switch reader: the patches read each variable once, the first time their
+// code runs, and the patch report of 0090 builds its text once from all of them. ggml_backend_localai_device_report
+// (patches/0364) lists the devices only. A tree without it falls back to the patch report, which fixes the state
+// of every switch at this first call: a variable that a later step sets (the Maximum level) is then missing from
+// the report and from the readers that it built.
+static nlohmann::json localai_device_report() {
+    if (!ggml_backend_reg_count()) {
+        ggml_backend_load_all();
+    }
+    for (const char * name : { "ggml_backend_localai_device_report", "ggml_backend_localai_patch_report" }) {
+        for (size_t i = 0; i < ggml_backend_reg_count(); i++) {
+            using report_fn = const char * (*)(void);
+            auto fn = (report_fn) ggml_backend_reg_get_proc_address(ggml_backend_reg_get(i), name);
+            if (fn == nullptr) {
+                continue;
+            }
+            const char * text = fn();
+            if (text == nullptr) {
+                continue;
+            }
+            nlohmann::json r = nlohmann::json::parse(text, nullptr, false);
+            if (!r.is_discarded()) {
+                return r;
+            }
+        }
+    }
+    return nullptr;
+}
+
+// Whether every GPU the CUDA device report (localai_device_report) lists has this architecture ("sm_110" Thor,
 // "sm_121" GB10). With igpu_only, every GPU device must also share the memory of the CPU (ggml device
 // type IGPU) and none may be a discrete GPU. A GGML_BACKEND_DL build registers no backend before model
 // load. False without the report (other backends, a tree without the patch).
@@ -954,24 +990,16 @@ static bool localai_gpus_arch(const char * arch, bool igpu_only) {
     if (igpu_only && !igpu) {
         return false;
     }
-    for (size_t i = 0; i < ggml_backend_reg_count(); i++) {
-        using report_fn = const char * (*)(void);
-        auto fn = (report_fn) ggml_backend_reg_get_proc_address(ggml_backend_reg_get(i), "ggml_backend_localai_patch_report");
-        if (fn == nullptr || fn() == nullptr) {
-            continue;
-        }
-        const nlohmann::json r = nlohmann::json::parse(fn(), nullptr, false);
-        if (r.is_discarded() || !r.contains("devices") || !r["devices"].is_array() || r["devices"].empty()) {
+    const nlohmann::json r = localai_device_report();
+    if (!r.is_object() || !r.contains("devices") || !r["devices"].is_array() || r["devices"].empty()) {
+        return false;
+    }
+    for (const auto & d : r["devices"]) {
+        if (!d.is_object() || d.value("arch", std::string()) != arch) {
             return false;
         }
-        for (const auto & d : r["devices"]) {
-            if (!d.is_object() || d.value("arch", std::string()) != arch) {
-                return false;
-            }
-        }
-        return true;
     }
-    return false;
+    return true;
 }
 
 // Whether the model runs on NVIDIA Thor: every GPU the CUDA patch report
@@ -994,7 +1022,7 @@ static bool localai_on_gb10() {
 }
 
 // The GPU devices of this process for the load rules of device_rules.h: one entry for each ggml device of type
-// GPU or IGPU, with memory shared with the CPU (type IGPU). When the CUDA or HIP patch report (patches/0090) lists
+// GPU or IGPU, with memory shared with the CPU (type IGPU). When the CUDA or HIP device report (localai_device_report) lists
 // as many devices as there are GPUs, each entry also gets the vendor and the compute capability of its "arch"
 // ("sm_121" = NVIDIA 1210, "gfx1151" = AMD 0x1151). Otherwise the vendor stays "other" and a rule that asks for one
 // does not admit the load.
@@ -1013,16 +1041,8 @@ static const std::vector<localai_dev::props> & localai_load_gpus() {
                 out.push_back(p);
             }
         }
-        for (size_t i = 0; i < ggml_backend_reg_count(); i++) {
-            using report_fn = const char * (*)(void);
-            auto fn = (report_fn) ggml_backend_reg_get_proc_address(ggml_backend_reg_get(i), "ggml_backend_localai_patch_report");
-            if (fn == nullptr || fn() == nullptr) {
-                continue;
-            }
-            const nlohmann::json r = nlohmann::json::parse(fn(), nullptr, false);
-            if (r.is_discarded() || !r.contains("devices") || !r["devices"].is_array() || r["devices"].size() != out.size()) {
-                break;
-            }
+        const nlohmann::json r = localai_device_report();
+        if (r.is_object() && r.contains("devices") && r["devices"].is_array() && r["devices"].size() == out.size()) {
             for (size_t k = 0; k < out.size(); k++) {
                 const auto & d = r["devices"][k];
                 const std::string arch = d.is_object() ? d.value("arch", std::string()) : std::string();
@@ -1035,7 +1055,6 @@ static const std::vector<localai_dev::props> & localai_load_gpus() {
                     out[k].cc = (int) std::strtol(arch.c_str() + 3, nullptr, 16);
                 }
             }
-            break;
         }
         return out;
     }();
@@ -1268,6 +1287,7 @@ static void params_parse(server_context& /*ctx_server*/, const backend::ModelOpt
     // already in the environment wins over the model option.
     patch_switch_origin.clear();
     cache_ram_option_set = false;
+    ubatch_option_set = false;
     prompt_cache_report = nullptr;
     for (const auto & sw : llama_grpc::patch_switches) {
         if (std::getenv(sw.env) != nullptr) {
@@ -1305,7 +1325,9 @@ static void params_parse(server_context& /*ctx_server*/, const backend::ModelOpt
 
     // The Maximum level of a speed row of the model editor (localai_maximum_prompts, localai_maximum_replies): turn on
     // each switch of the row whose Maximum class (device_rules.h) admits every GPU of this load. A switch the model
-    // or the environment set keeps that value.
+    // or the environment set keeps that value. The variables are set here, before anything runs a switch reader or
+    // builds the patch report: the devices come from localai_load_gpus (the device report, no switch state), and
+    // each patch reads its variable once, the first time its code runs.
     for (int i = 0; i < request->options_size(); i++) {
         const std::string & opt = request->options(i);
         const auto colon = opt.find(':');
@@ -1322,21 +1344,21 @@ static void params_parse(server_context& /*ctx_server*/, const backend::ModelOpt
         if (!on || !*on) {
             continue;
         }
-        for (const auto & m : localai_dev::max_rules()) {
-            const auto * sw = llama_grpc::find_patch_switch(m.option);
-            if (m.row != row || sw == nullptr || patch_switch_origin.count(sw->option) || std::getenv(sw->env) != nullptr) {
-                continue;
-            }
-            if (!localai_dev::max_admits(m, localai_load_gpus())) {
-                continue;
-            }
-            patch_switch_origin[sw->option] = "maximum";
+        localai_dev::apply_maximum(row, localai_load_gpus,
+            [](const localai_dev::max_rule & m) {
+                const auto * sw = llama_grpc::find_patch_switch(m.option);
+                return sw == nullptr || patch_switch_origin.count(sw->option) || std::getenv(sw->env) != nullptr;
+            },
+            [](const localai_dev::max_rule & m) {
+                const auto * sw = llama_grpc::find_patch_switch(m.option);
+                patch_switch_origin[sw->option] = "maximum";
+                SRV_INF("%s: on by the Maximum level (%s=1)\n", sw->option, sw->env);
 #ifdef _WIN32
-            _putenv_s(sw->env, "1");
+                _putenv_s(sw->env, "1");
 #else
-            setenv(sw->env, "1", 1);
+                setenv(sw->env, "1", 1);
 #endif
-        }
+            });
     }
 
     // Defaults that were measured on unified-memory GPUs only (GB10, Thor). A discrete card keeps the
@@ -1650,6 +1672,9 @@ static void params_parse(server_context& /*ctx_server*/, const backend::ModelOpt
         } else if (!strcmp(optname, "prompt_cache_disk_shared")) {
             // Read by LocalAI, which then sends the shared (empty) salt with
             // every request of this model. Nothing to do here.
+        } else if (!strcmp(optname, "prompt_cache_disk_cluster")) {
+            // Read by LocalAI, which copies the entries of this model between
+            // the workers of a cluster. Nothing to do here.
         } else if (!strcmp(optname, "slot_save_path")) {
             // Directory for SlotCache save/restore files. Take everything after
             // the first ':' so a path that contains one is kept whole. Without
@@ -1960,7 +1985,10 @@ static void params_parse(server_context& /*ctx_server*/, const backend::ModelOpt
         // option lets users decouple the two (useful for embeddings/rerank).
         } else if (!strcmp(optname, "n_ubatch") || !strcmp(optname, "ubatch")) {
             if (optval != NULL) {
-                try { params.n_ubatch = std::stoi(optval_str); } catch (...) {}
+                try {
+                    params.n_ubatch = std::stoi(optval_str);
+                    ubatch_option_set = true;
+                } catch (...) {}
             }
 
         // --- main-model batch threads (upstream -tb / --threads-batch) ---
@@ -3016,6 +3044,7 @@ static void params_parse(server_context& /*ctx_server*/, const backend::ModelOpt
         in.batch_managed = request->batchmanaged();
         in.n_batch       = request->nbatch();
         in.n_ubatch      = params.n_ubatch;
+        in.ubatch_option = ubatch_option_set;
         in.n_ctx         = params.n_ctx;
         in.gpu           = params.n_gpu_layers != 0;
         in.embedding     = params.embedding;
@@ -3028,7 +3057,7 @@ static void params_parse(server_context& /*ctx_server*/, const backend::ModelOpt
         // other conditions hold, so no other load reads the model file here.
         const bool unset = in.env == nullptr || *in.env == '\0';
         prompt_chunk_auto = false;
-        if (unset && (in.n_parallel == 1 || in.step_cap) && in.batch_managed && in.n_ubatch == in.n_batch && in.gpu && !in.embedding) {
+        if (unset && (in.n_parallel == 1 || in.step_cap) && llama_grpc::prompt_chunk_ubatch_is_default(in) && in.batch_managed && in.gpu && !in.embedding) {
             in.moe_fp4 = localai_moe_fp4_chunk_expected(params.model.path);
         }
         if (const int32_t chunk = llama_grpc::prompt_chunk_target(in)) {
@@ -3238,6 +3267,18 @@ static void params_parse(server_context& /*ctx_server*/, const backend::ModelOpt
                 if (!spec_n_max_set && localai_on_gb10() && request->draftmodel().empty()) {
                     localai_default_env("LLAMA_LOCALAI_SPEC_MULTI_STREAMS", "1");
                     localai_default_env("LLAMA_LOCALAI_SPEC_VOCAB_PAIRED", "1");
+                }
+            }
+            // localai_draft_accept_gate (draft_policy.h, mode_params::accept_gate) is opt-in: where the drafter
+            // drafts a fixed length, it drafts a longer one while the measured acceptance of the first two draft
+            // positions is high. A length the user set stays.
+            if (mtp_only && by_default && request->ngpulayers() != 0 && request->draftmodel().empty()) {
+                if (spec_n_max_set) {
+                    localai_default_env("LLAMA_LOCALAI_SPEC_ACCEPT_GATE", "0");
+                }
+                const char * ag = std::getenv("LLAMA_LOCALAI_SPEC_ACCEPT_GATE");
+                if (ag != nullptr && !strcmp(ag, "1")) {
+                    SRV_INF("%s", "spec_mode: the draft length follows the measured acceptance of the drafts (localai_draft_accept_gate)\n");
                 }
             }
             // MTP head, a discrete NVIDIA card: the draft length is measured on the machine (draft_policy.h,
@@ -4349,6 +4390,46 @@ public:
 #endif
     }
 
+    // reserve_state_arena (patches/0365, localai_state_arena) asks ggml-cuda for one pinned host arena, after the
+    // RAM prompt cache has its size, and hands it to the allocator of the state buffers (common_state_data). The
+    // batched state copy then registers nothing for a checkpoint, a prompt-cache save or a restore that fits in the
+    // arena. ggml-cuda gives 0 when the switch is off on one of its devices (the device rule: NVIDIA GPUs that share
+    // the memory of the CPU, 11.0 or newer). The size: prompt_cache_policy::state_arena_bytes, or
+    // LLAMA_LOCALAI_STATE_ARENA_MIB. The arena lives until the process exits.
+    void reserve_state_arena(const common_params & params) {
+#if LOCALAI_HAS_STATE_ARENA
+        ggml_backend_reg_t reg = ggml_backend_reg_by_name("CUDA");
+        if (reg == nullptr) {
+            return;
+        }
+        using reserve_fn = size_t (*)(size_t);
+        const auto reserve = (reserve_fn) ggml_backend_reg_get_proc_address(reg, "ggml_backend_localai_state_arena_reserve");
+        const auto alloc   = (common_state_arena_alloc_fn) ggml_backend_reg_get_proc_address(reg, "ggml_backend_localai_state_arena_alloc");
+        const auto release = (common_state_arena_free_fn) ggml_backend_reg_get_proc_address(reg, "ggml_backend_localai_state_arena_free");
+        if (reserve == nullptr || alloc == nullptr || release == nullptr) {
+            return;
+        }
+        long override_mib = 0;
+        if (const char * v = std::getenv("LLAMA_LOCALAI_STATE_ARENA_MIB")) {
+            override_mib = std::strtol(v, nullptr, 10);
+        }
+        const auto mem = localai_host_memory_now(0);
+        const uint64_t bytes = prompt_cache_policy::state_arena_bytes(params.cache_ram_mib, mem.first, mem.second, override_mib);
+        if (bytes == 0) {
+            return;
+        }
+        const size_t got = reserve((size_t) bytes);
+        if (got == 0) {
+            return;
+        }
+        common_state_arena_attach(alloc, release);
+        SRV_INF("state arena: %.0f MiB of pinned host memory for checkpoints and prompt-cache saves (%.0f MiB free of %.0f MiB, cache_ram %d MiB)\n",
+                got / 1048576.0, mem.first / 1048576.0, mem.second / 1048576.0, (int) params.cache_ram_mib);
+#else
+        (void) params;
+#endif
+    }
+
     // engine_defaults_report says which devices the model just loaded is on
     // (shared or separate memory, GPU generation) and what each patch switch
     // does there. The CUDA and HIP patches answer through the function
@@ -4744,6 +4825,7 @@ public:
         bool load_success = ctx_server.load_model(params);
         if (load_success) {
             size_prompt_cache(params);
+            reserve_state_arena(params);
         }
 #if LOCALAI_HAS_PROMPT_CACHE_DISK
         if (load_success && !params.cache_disk_path.empty()) {
@@ -4754,12 +4836,13 @@ public:
             {
                 // What an entry depends on, in clear, next to the entries. The
                 // file names carry hashes of it (directory: pin and model;
-                // compat: model file, KV types and layout, RoPE; namespace;
-                // prompt hash). A tier shared between nodes can read this to
+                // compat: model files, device class, KV types and layout, RoPE;
+                // namespace; prompt hash). A tier shared between nodes can read this to
                 // check that another node's entries fit before loading them.
                 {
                     std::error_code fec;
                     const auto mf = fs::u8path(params.model.path);
+                    const std::string device_class = server_prompt_cache_device_class(llama_get_model(ctx_server.get_llama_context()));
                     json manifest = {
                         { "format", 1 },
                         { "llama_pin", LOCALAI_LLAMA_PIN },
@@ -4771,7 +4854,8 @@ public:
                         { "cache_type_v", ggml_type_name(params.cache_type_v) },
                         { "flash_attn", (int) params.flash_attn_type },
                         { "swa_full", params.swa_full },
-                        { "compat", server_prompt_cache_disk_compat(params, id_tgt, id_dft) },
+                        { "device_class", device_class },
+                        { "compat", server_prompt_cache_disk_compat(params, device_class, id_tgt, id_dft) },
                         { "prefix_block_tokens", (int) prompt_cache_policy::block_tokens },
                         { "file_name", "<compat>-<namespace>-<prompt hash>.cache" },
                     };

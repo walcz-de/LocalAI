@@ -115,6 +115,17 @@ inline bool auto_gdn_close_split(const props & d) {
 inline bool auto_prefill_fusion(const props & d) {
     return nvidia_unified_op_tested(d); // Orin: op tests only
 }
+// An NVIDIA GPU of compute capability 11.0 that shares the memory of the CPU: Jetson Thor (the test that the patches
+// 0026 and 0121 write as `cc == 1100 && integrated`). The Thor-only Automatic rules below use it.
+inline bool nvidia_unified_thor(const props & d) {
+    return is_nvidia(d) && d.shares_cpu_memory && d.cc == 1100;
+}
+// 0366 localai_attn_glue (bit-identical: the output gate in the quantiser of wo, the q pad in the rope). Automatic runs
+// it on Jetson Thor only. On GB10 the 16K prompt was 1.8% faster in both rounds, but the 4K median was 1.3% slower
+// (one round 0.8% slower, spread larger than the gap), so it is not shown there yet. The value 1 turns it on anywhere.
+inline bool auto_attn_glue(const props & d) {
+    return nvidia_unified_thor(d);
+}
 // 0154 localai_softcap_relu_sqr (bit-identical)
 inline bool auto_softcap_relu_sqr(const props & d) {
     return nvidia_unified_op_tested(d); // Orin: op tests only
@@ -139,6 +150,11 @@ inline bool auto_ext_hc_few(const props & d) {
 inline bool auto_ext_q8_few(const props & d) {
     return nvidia_unified_measured(d);
 }
+// extension localai_ext_hc_few_pair (bit-identical: the down and inject rows of localai.hc.few in one few-row MMQ launch,
+// patch 0341); measured on GB10 and, with localai_ext_hc_few_tr on, on Jetson Thor
+inline bool auto_ext_hc_few_pair(const props & d) {
+    return nvidia_unified_measured(d);
+}
 // extension localai_ext_hc_few_tr (bit-identical: the warp sums of the gate kernel of localai.hc.few reduced together)
 inline bool auto_ext_hc_few_tr(const props & d) {
     return nvidia_unified_measured(d);
@@ -146,6 +162,15 @@ inline bool auto_ext_hc_few_tr(const props & d) {
 // extension localai_ext_moe_half (bit-identical: half a warp per short row in the MUL_MAT_ID mat-vec of 2 to 8 tokens)
 inline bool auto_ext_moe_half(const props & d) {
     return nvidia_unified_measured(d);
+}
+// extension localai_ext_moe_tiles (bit-identical: persistent blocks over the expert tiles in use in the MUL_MAT_ID
+// matmul of 9 to 32 tokens over NVFP4 experts). Measured faster on GB10, where the activations of these steps are FP4
+// (12.0 and newer). Not measured on Jetson Thor (11.0, 8-bit activations). On a discrete card (RTX 5090) it measured
+// 0.5% to 2.4% slower, so a discrete card is outside the rule.
+constexpr int nvidia_unified_moe_tiles_cc = 1200;
+
+inline bool auto_ext_moe_tiles(const props & d) {
+    return nvidia_unified_at_least(d, nvidia_unified_moe_tiles_cc);
 }
 // extension localai_ext_gdn (bit-identical while 0109 and 0128 run; the node also needs both of them on)
 inline bool auto_ext_gdn(const props & d) {
@@ -172,9 +197,34 @@ inline bool auto_ext_qsa_kv_max(const props & d) {
 inline bool auto_ext_moe_down(const props & d) {
     return nvidia_unified_measured(d);
 }
+// extension localai_ext_head_screen (the greedy token is the same: the largest logit of each column keeps its bits; the
+// other values of a greedy step are not read). The node needs the device greedy pick (Ampere and newer) and memory for
+// its planes. Measured on Jetson Thor; a discrete card is outside the rule (it reads fewer bytes there too, but the
+// planes take memory of the card and the kernel was not measured there).
+inline bool auto_ext_head_screen(const props & d) {
+    return nvidia_unified_measured(d);
+}
+// 0365 localai_state_arena (same output): the host buffers of state saves in one pinned arena that is registered once.
+// Measured on Jetson Thor and GB10. A discrete card is outside the rule: there the arena is host memory that the kernel cannot
+// page out, and the copy over PCIe was not measured.
+inline bool auto_state_arena(const props & d) {
+    return nvidia_unified_measured(d);
+}
 // extension localai_ext_rows16 (changes the output: 16-bit residual streams; its value 1 is this rule)
 inline bool auto_ext_rows16(const props & d) {
     return nvidia_unified_measured(d);
+}
+
+// 0026 localai_mmvq_geom and 0121 localai_moe_groups (change the output in the last bits): Automatic runs them on
+// Jetson Thor only, an NVIDIA GPU of compute capability 11.0 that shares the memory of the CPU (the test the two
+// patches write as `cc == 1100 && integrated`). On GB10 mmvq_geom measured 2% to 4% slower in plain decode and
+// moe_groups measured within noise, so neither is a default there. The Maximum rows of both switches use these
+// two rules (max_rules()), so Maximum never admits a device that Automatic leaves out.
+inline bool auto_mmvq_geom(const props & d) {
+    return nvidia_unified_thor(d);
+}
+inline bool auto_moe_groups(const props & d) {
+    return nvidia_unified_thor(d);
 }
 
 // ---- rules over all the devices of a load (grpc-server.cpp)
@@ -279,7 +329,9 @@ struct max_rule {
 
 inline const std::vector<max_rule> & max_rules() {
     // The Maximum rows were measured on Jetson Thor and GB10 (PATCHES.md, the speed rows and the rules of each
-    // patch). Nothing else is admitted yet. On the RTX 5090 (cc 12.0, 3 alternated rounds): mmvq_geom loses 3% decode
+    // patch). Nothing else is admitted yet. mmvq_geom and moe_groups follow their Automatic rules (Thor only): on GB10
+    // mmvq_geom loses 2% to 4% of plain decode and moe_groups is within noise, so Maximum leaves both off there.
+    // On the RTX 5090 (cc 12.0, 3 alternated rounds): mmvq_geom loses 3% decode
     // alone and 14% with int8_dense_wide under MTP, so both stay out; int8_dense and gdn_ninfer move the output past
     // the accepted KL; li_small_tile, moe_groups, prompt_chunk and gdn_heads have one round only; ext_moe_fp4 and
     // ext_rows16 do not run on 12.0. Admit a discrete class here only with a measurement of more than one round.
@@ -291,9 +343,9 @@ inline const std::vector<max_rule> & max_rules() {
         { "localai_int8_dense_wide", speed_row::prompts, nvidia_unified_measured, "0146 rules, Thor and GB10" },
         { "localai_ext_rows16",      speed_row::prompts, nvidia_unified_measured, "rows16 rules, Thor and GB10" },
         { "localai_prompt_chunk",    speed_row::prompts, nvidia_unified_measured, "prompt chunk rules, GB10 and Thor" },
-        { "localai_mmvq_geom",       speed_row::replies, nvidia_unified_measured, "0026 rules, Thor; GB10 kept on for Maximum as before" },
+        { "localai_mmvq_geom",       speed_row::replies, auto_mmvq_geom,          "0026 rules, Thor only (the Automatic rule); GB10 plain decode 2% to 4% slower" },
         { "localai_li_small_tile",   speed_row::replies, nvidia_unified_measured, "0096 rules, Thor and GB10" },
-        { "localai_moe_groups",      speed_row::replies, nvidia_unified_measured, "0121 rules, Thor; GB10 kept on for Maximum as before" },
+        { "localai_moe_groups",      speed_row::replies, auto_moe_groups,         "0121 rules, Thor only (the Automatic rule); GB10 within noise" },
     };
     return rules;
 }
@@ -309,6 +361,34 @@ inline bool max_admits(const max_rule & r, const std::vector<props> & gpus) {
         }
     }
     return true;
+}
+
+// Turns on the Maximum steps of one row for a load. gpus_fn returns the GPU devices of the load; skip(rule) says
+// that the step is not Maximum's to turn on (the model or the environment set it, or this build has no such
+// switch); turn_on(rule) writes the variable of the step. Returns the number of steps turned on.
+//
+// The order matters and the test holds it: the devices are asked once, before the first turn_on, and only when a
+// step is a candidate. gpus_fn must not run any switch reader or build the patch report, because the patches read
+// each variable once, the first time their code runs, and the report fixes its text at its first call: a variable
+// written after that is not seen by the readers that already ran, and the report shows the step as off.
+template <class GpusFn, class SkipFn, class OnFn>
+inline int apply_maximum(speed_row row, GpusFn && gpus_fn, SkipFn && skip, OnFn && turn_on) {
+    const std::vector<props> * gpus = nullptr;
+    int turned = 0;
+    for (const max_rule & m : max_rules()) {
+        if (m.row != row || skip(m)) {
+            continue;
+        }
+        if (gpus == nullptr) {
+            gpus = &gpus_fn();
+        }
+        if (!max_admits(m, *gpus)) {
+            continue;
+        }
+        turn_on(m);
+        turned++;
+    }
+    return turned;
 }
 
 // ---- the memory a device can take now

@@ -11,6 +11,10 @@
 
 struct llm_graph_context;
 
+// the graph runs in F32 activations (the default). With upstream's opt-in BF16 activations (--act-type bf16) every extension
+// helper returns before it creates a node: the extension ops read F32 streams, so the graph is the upstream graph.
+bool localai_ext_act_f32(const llm_graph_context & g);
+
 // localai.hc.pre for the mix of a hyper-connection layer (qwen4exp build_hc_mix). w_down_inject is the merged weight,
 // or null with w_down and w_inject for the split layout. On true, *mixed is the [n_embd, T] stream and *inject the
 // [hc, T] scatter weights.
@@ -90,3 +94,8 @@ ggml_tensor * localai_ext_build_qsa_pick(const llm_graph_context & g, ggml_tenso
 // localai.qsa.score (localai-ext-qsa.cpp) for the block scores of a prompt batch of qwen4exp (build_qsa_mask, the grouped
 // path), in place of the ggml_lightning_indexer node `score`. Returns the node, or null: the caller keeps `score`.
 ggml_tensor * localai_ext_build_qsa_score(const llm_graph_context & g, ggml_tensor * score, int64_t n_group, int il);
+
+// localai.head.screen (localai-ext-head-screen.cpp) for the output head of a step whose only consumer is the greedy pick
+// (llm_graph_params::localai_greedy_head): the node in place of mul_mat(w, cur), or null: the caller builds the upstream
+// head. Every column of the node has the largest value of mul_mat(w, cur) with its bits; see localai-ext-head-screen.h.
+ggml_tensor * localai_ext_build_head_screen(const llm_graph_context & g, ggml_tensor * w, ggml_tensor * cur);

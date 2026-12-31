@@ -170,6 +170,7 @@ func newAuthModesServer(ownership string, opts ...config.AppOption) (*applicatio
 var adminOnlyAddonRoutes = []string{
 	"GET /api/addons/apps",
 	"GET /api/addons/:id/recovery",
+	"GET /api/addons/recovery/retained",
 	"POST /api/addons/apps/:id/start",
 	"POST /api/addons/apps/:id/stop",
 	"POST /api/addons/:id/upgrade",
@@ -206,12 +207,16 @@ var humanOnlyChatsRoutes = map[string]bool{
 	"DELETE /api/chats/files/shares/:id/grants/:principal": true,
 	"GET /api/chats/files/shares/:id/users":                true,
 	// Sharing a page and allowing it to run are the owner's decisions too.
-	"PUT /api/chats/pages/:name/consent":              true,
-	"DELETE /api/chats/pages/:name/consent":           true,
-	"GET /api/chats/pages/shares/search":              true,
-	"GET /api/chats/pages/:name/shares":               true,
-	"PUT /api/chats/pages/:name/shares":               true,
-	"DELETE /api/chats/pages/:name/shares/:principal": true,
+	"PUT /api/chats/pages/:name/consent":    true,
+	"DELETE /api/chats/pages/:name/consent": true,
+	// So is publishing a model or an agent for a page: only the author can.
+	"GET /api/chats/pages/:name/grants":                        true,
+	"PUT /api/chats/pages/:name/grants/published":              true,
+	"DELETE /api/chats/pages/:name/grants/published/:kind/:id": true,
+	"GET /api/chats/pages/shares/search":                       true,
+	"GET /api/chats/pages/:name/shares":                        true,
+	"PUT /api/chats/pages/:name/shares":                        true,
+	"DELETE /api/chats/pages/:name/shares/:principal":          true,
 	// The choice of an action on an add-on message is the person's: no model
 	// or add-on may answer for them.
 	"POST /api/chats/:id/addon-actions": true,

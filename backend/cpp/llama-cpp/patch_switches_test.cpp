@@ -73,6 +73,7 @@ int main() {
         { "localai_qkv_conv_replay",      "LLAMA_LOCALAI_QKV_CONV_REPLAY",      "0353" },
         { "localai_prompt_lane",          "LLAMA_LOCALAI_PROMPT_LANE",          "0361" },
         { "localai_gdn_close_split",      "LLAMA_LOCALAI_GDN_CLOSE_SPLIT",      "0327" },
+        { "localai_attn_glue",            "LLAMA_LOCALAI_ATTN_GLUE",            "0366" },
         { "localai_q1_mmvq",              "LLAMA_LOCALAI_Q1_MMVQ",              "0333" },
         { "localai_prefill_fusion",       "LLAMA_LOCALAI_PREFILL_FUSION",       "0134" },
         { "localai_ext_hc_pre",           "LLAMA_LOCALAI_EXT_HC_PRE",           "ggml-ext" },
@@ -88,6 +89,8 @@ int main() {
         { "localai_ext_hc_few_tr",        "LLAMA_LOCALAI_EXT_HC_FEW_TR",        "ggml-ext" },
         { "localai_ext_moe_down",         "LLAMA_LOCALAI_EXT_MOE_DOWN",         "ggml-ext" },
         { "localai_ext_moe_half",         "LLAMA_LOCALAI_EXT_MOE_HALF",         "ggml-ext" },
+        { "localai_ext_moe_tiles",        "LLAMA_LOCALAI_EXT_MOE_TILES",        "ggml-ext" },
+        { "localai_ext_head_screen",      "LLAMA_LOCALAI_EXT_HEAD_SCREEN",      "ggml-ext" },
         { "localai_ext_gdn",              "LLAMA_LOCALAI_EXT_GDN",              "ggml-ext" },
         { "localai_ext_gdn_replay",       "LLAMA_LOCALAI_EXT_GDN_REPLAY",       "ggml-ext" },
         { "localai_ext_hc_link",          "LLAMA_LOCALAI_EXT_HC_LINK",          "ggml-ext" },
@@ -107,6 +110,7 @@ int main() {
         { "localai_mtp_prompt_lite",      "LLAMA_LOCALAI_MTP_PROMPT_LITE",      "0350" },
         { "localai_fast_logprobs",        "LLAMA_LOCALAI_FAST_LOGPROBS",        "0356" },
         { "localai_mtp_prompt_tail",      "LLAMA_LOCALAI_MTP_PROMPT_TAIL",      "0359" },
+        { "localai_state_arena",          "LLAMA_LOCALAI_STATE_ARENA",          "0365" },
         { "localai_mmq_few_dense",        "LLAMA_LOCALAI_MMQ_FEW_DENSE",        "0155" },
         { "localai_mmq_few_short",        "LLAMA_LOCALAI_MMQ_FEW_SHORT",        "0156" },
         { "localai_mtp_wide",             "LLAMA_LOCALAI_MTP_WIDE",             "0311" },
@@ -118,6 +122,7 @@ int main() {
         { "localai_mtp_vocab_paired",     "LLAMA_LOCALAI_SPEC_VOCAB_PAIRED",    "draft_vocab_policy.h" },
         { "localai_mtp_len_tune",         "LLAMA_LOCALAI_SPEC_LEN_TUNE",        "draft_policy.h" },
         { "localai_draft_window_price",   "LLAMA_LOCALAI_SPEC_WINDOW_PRICE",    "draft_policy.h" },
+        { "localai_draft_accept_gate",    "LLAMA_LOCALAI_SPEC_ACCEPT_GATE",     "draft_policy.h" },
     };
     for (const auto & e : expected) {
         const auto * sw = find_patch_switch(e.option);

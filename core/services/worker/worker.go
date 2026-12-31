@@ -244,6 +244,7 @@ func run(parent context.Context, cfg *Config, opts ServeOptions) error {
 		&diskreclaim.BackendsSource{BackendsPath: cfg.BackendsPath},
 	)
 	promptCache.Attach(promptCacheNode)
+	cacheCopier := newPromptCacheCopier(promptCacheNode, promptCache, regClient, cfg.linkInfo)
 	ml.SetBackendEnv(promptCacheNode.BackendEnv)
 	promptCacheNode.Start(shutdownCtx)
 
@@ -432,6 +433,9 @@ func run(parent context.Context, cfg *Config, opts ServeOptions) error {
 		// NotifyTermination also covers a stop request from the Windows service
 		// manager, which is not a signal.
 		signals.NotifyTermination(sigCh)
+		served := make(chan struct{})
+		defer close(served)
+		holdTermination(cfg, served)
 	}
 
 	// Set the data plane token once before any backends are started
@@ -542,6 +546,9 @@ func run(parent context.Context, cfg *Config, opts ServeOptions) error {
 		if err := registerPromptCacheVerbs(control, promptCache); err != nil {
 			return fmt.Errorf("serving the prompt cache verbs: %w", err)
 		}
+		if err := registerPromptCachePull(control, cacheCopier); err != nil {
+			return fmt.Errorf("serving promptcache.pull: %w", err)
+		}
 		if err := registerReclaimVerbs(control, reclaimControl); err != nil {
 			return fmt.Errorf("serving the storage reclaim verbs: %w", err)
 		}
@@ -554,6 +561,10 @@ func run(parent context.Context, cfg *Config, opts ServeOptions) error {
 		return nil
 	}
 	plane.setServe(registerVerbs)
+
+	// The cluster copy of the disk prompt cache: it uploads nothing before the
+	// first sync, and nothing at all while the cluster keeps it off.
+	cacheCopier.start(shutdownCtx, nodeID)
 
 	// Hold every route from here on. A route that cannot be attached now is
 	// tried again in the background, and the worker serves on the others.
@@ -622,8 +633,12 @@ func run(parent context.Context, cfg *Config, opts ServeOptions) error {
 		RequestWait: parseShutdownWindow("LOCALAI_SHUTDOWN_REQUEST_WAIT", cfg.ShutdownRequestWait, workerregistry.DefaultShutdownRequestWait),
 		Timeout:     parseShutdownWindow("LOCALAI_SHUTDOWN_TIMEOUT", cfg.ShutdownTimeout, workerregistry.DefaultShutdownTimeout),
 	})
-	supervisor.stopAllBackends(false, model.StopShutdown)
-	nodes.ShutdownFileTransferServer(httpServer)
+	stopAndFlush(
+		func() { supervisor.stopAllBackends(false, model.StopShutdown) },
+		cacheCopier,
+		parseShutdownWindow("LOCALAI_SHUTDOWN_CACHE_FLUSH_WAIT", cfg.ShutdownCacheFlushWait, defaultShutdownCacheFlushWait),
+		func() { nodes.ShutdownFileTransferServer(httpServer) },
+	)
 	if opts.embedded {
 		select {
 		case <-stopByServer:

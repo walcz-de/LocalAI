@@ -164,6 +164,25 @@ static void test_retention() {
     }
 }
 
+static void test_state_arena() {
+    // the cache limit plus a quarter (at least 512 MiB) for the checkpoints
+    EXPECT(state_arena_bytes(8192, 70 * GiB, 128 * GiB) == 10240 * MiB, "8 GiB cache, 70 of 128 GiB free: 10 GiB");
+    EXPECT(state_arena_bytes(1024, 70 * GiB, 128 * GiB) == 1536 * MiB, "1 GiB cache: 512 MiB more");
+    EXPECT(state_arena_bytes(-1, 70 * GiB, 128 * GiB) == 10240 * MiB, "no limit: the llama.cpp default");
+    EXPECT(state_arena_bytes(0, 70 * GiB, 128 * GiB) == 512 * MiB, "no cache: the checkpoints only");
+    // the caps: an eighth of the host, half of the free memory
+    EXPECT(state_arena_bytes(8192, 70 * GiB, 32 * GiB) == 4 * GiB, "32 GiB host: an eighth");
+    EXPECT(state_arena_bytes(8192, 3 * GiB, 128 * GiB) == 1536 * MiB, "3 GiB free: half of it");
+    EXPECT(state_arena_bytes(8192, 400 * MiB, 128 * GiB) == 0, "under 512 MiB free: no arena");
+    EXPECT(state_arena_bytes(8192, 0, 128 * GiB) == 0, "unknown free memory: no arena");
+    EXPECT(state_arena_bytes(8192, 70 * GiB, 0) == 0, "unknown host memory: no arena");
+    // the size override is still at most half of the free memory, and not under 256 MiB
+    EXPECT(state_arena_bytes(8192, 70 * GiB, 128 * GiB, 300) == 300 * MiB, "override 300 MiB");
+    EXPECT(state_arena_bytes(8192, 70 * GiB, 16 * GiB, 4096) == 4 * GiB, "override above an eighth of the host");
+    EXPECT(state_arena_bytes(8192, 2 * GiB, 128 * GiB, 4096) == 1 * GiB, "override above half of the free memory");
+    EXPECT(state_arena_bytes(8192, 70 * GiB, 128 * GiB, 100) == 0, "override under 256 MiB: no arena");
+}
+
 static void test_auto_cache_ram() {
     EXPECT(auto_cache_ram(false, false), "nothing set: the backend sizes the cache");
     EXPECT(!auto_cache_ram(true, false), "cache_ram in the model file wins");
@@ -516,6 +535,23 @@ static void test_fork() {
     EXPECT(!is_fork(0, 0), "fork");
 }
 
+// The device class in the compat id (patches/0361): one class per kind of
+// device, CUDA and ROCm share, and a split model is a class of its own.
+static void test_device_class() {
+    EXPECT(device_class({ "CUDA", "CUDA" }) == "gpu", "device class");
+    EXPECT(device_class({ "ROCm", "ROCm" }) == "gpu", "device class");
+    EXPECT(device_class({ "CPU" }) == "cpu", "device class");
+    EXPECT(device_class({ "MTL" }) == "metal", "device class");
+    EXPECT(device_class({ "Vulkan" }) == "vulkan", "device class");
+    EXPECT(device_class({ "SYCL" }) == "sycl", "device class");
+    EXPECT(device_class({ "CUDA", "CPU" }) == "gpu+cpu", "device class");
+    EXPECT(device_class({ "CPU", "CUDA", "CPU" }) == "gpu+cpu", "the order of the layers does not count");
+    EXPECT(device_class({ "Vulkan", "CUDA" }) == device_class({ "CUDA", "Vulkan" }), "device class");
+    EXPECT(device_class({ "Foo" }) == "foo", "unknown stays separate");
+    EXPECT(device_class({ "RPC[127.0.0.1:50052]" }) == "rpc", "not the endpoint, its port can change at each start");
+    EXPECT(device_class({}) == "cpu", "device class");
+}
+
 int main() {
     test_env();
     test_salt();
@@ -527,6 +563,7 @@ int main() {
     test_watermarks();
     test_auto_cache_ram();
     test_paged_stash_floor();
+    test_state_arena();
     test_plan_cache_ram();
     test_free_after_load();
     test_memory_kind();
@@ -535,6 +572,7 @@ int main() {
     test_block_chain();
     test_resolve();
     test_fork();
+    test_device_class();
     if (failures > 0) {
         std::fprintf(stderr, "%d prompt cache policy check(s) failed\n", failures);
         return 1;

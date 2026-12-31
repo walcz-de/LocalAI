@@ -17,7 +17,7 @@ and the one action that fits the state: **Open**, **Update** or **Set up**.
 **Pin**, **Details** and **Remove** are in the menu of the row.
 
 When something needs setup, one strip above the list says so. It names each
-add-on that failed to start and each add-on with a connection that cannot answer
+add-on that is not running and each add-on with a connection that cannot answer
 yet, for example because no token is saved. **Set up** opens the details of that
 add-on.
 
@@ -402,7 +402,9 @@ the zip. The server checks the file and shows the install dialog. Then:
   is that an administrator can [move an uploaded add-on to a
   library](#move-an-uploaded-add-on-to-a-library) and keep the data.
 
-From a terminal, `local-ai addons inspect <file>` checks a zip on your machine
+From a terminal, `local-ai addons lint <file>` checks a zip against the add-on
+contract and lists every problem (see [Lint an add-on]({{% relref "/addons/lint" %}})).
+`local-ai addons inspect <file>` checks a zip on your machine
 and prints what it holds. `local-ai addons install <file>` checks it, uploads it
 to a running server and prints the link of the page that finishes the install:
 
@@ -505,9 +507,10 @@ identity or identity pattern, and source repository). A package that an earlier
 release installed records only the label, and only the label is compared.
 Otherwise the install is refused with `identity_changed`
 or `incompatible_data_format`. Data that an unsigned zip wrote is not given to a
-signed file, also after an uninstall that kept the data. Delete the data to
-switch, or [move the add-on to a library](#move-an-uploaded-add-on-to-a-library)
-that offers it.
+signed file, also after an uninstall that kept the data. To switch,
+[delete the data]({{% relref "manage-addons#purge-of-retained-data" %}}), or
+[move the add-on to a library](#move-an-uploaded-add-on-to-a-library) that
+offers it.
 
 `local-ai addons inspect` and `local-ai addons install` read add-on zips only.
 

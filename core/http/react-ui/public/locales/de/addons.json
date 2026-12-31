@@ -202,7 +202,7 @@
     "busy": "Der Add-on-Server ist beschäftigt und hat nicht rechtzeitig geantwortet. Versuche es gleich noch einmal.",
     "needsNewerHost": "Dieses Add-on braucht ein neueres LocalAI. Aktualisiere LocalAI und versuche es erneut. Es wurde nichts installiert.",
     "requiredByDeployment": "Dieser Server benötigt dieses Add-on. Es wurde nichts geändert.",
-    "identityChanged": "Diese Datei stammt aus einer anderen Bibliothek, einem anderen Kanal oder von einem anderen Unterzeichner als das Add-on, das auf diesem Server installiert ist oder Daten hat. Deinstallieren Sie es und löschen Sie zuerst seine Daten.",
+    "identityChanged": "Dieser Build stammt aus einer anderen Bibliothek, einem anderen Kanal oder von einem anderen Unterzeichner als das Add-on, das auf diesem Server installiert ist oder Daten hat. Deinstallieren Sie das Add-on und löschen Sie dann seine Daten auf der Seite Add-ons unter „Deinstallierte Add-ons mit Daten“.",
     "incompatibleData": "Diese Version kann die Daten nicht lesen, die das Add-on auf diesem Server hat."
   },
   "installed": {
@@ -599,6 +599,16 @@
     "stopped": "Ich habe die Listener auf dem Quellsystem gestoppt",
     "resume": "Konnektoren fortsetzen"
   },
+  "retained": {
+    "title": "Deinstallierte Add-ons mit Daten",
+    "lead": "Beim Entfernen eines Add-ons bleiben seine Daten erhalten und werden bei erneuter Installation übernommen. Solange die Daten hier sind, kann kein Build aus einer anderen Bibliothek, einem anderen Kanal oder von einem anderen Unterzeichner installiert werden.",
+    "data": "Daten: {{size}}",
+    "backups": "Sicherungen: {{count}} ({{size}})",
+    "copies": "Beiseitegelegte Kopien: {{count}}",
+    "noData": "Die Daten sind gelöscht, daher kann jeder Build dieses Add-ons installiert werden. Was hier aufgeführt ist, wird noch aufbewahrt.",
+    "delete": "Daten löschen…",
+    "deleteNamed": "Daten von {{name}} löschen…"
+  },
   "recovery": {
     "title": "Datenwiederherstellung",
     "loading": "Wiederherstellungsstatus wird gelesen",
@@ -931,9 +941,10 @@
   "attention": {
     "label": "Braucht Aufmerksamkeit",
     "failedTitle": "{{name}} wurde angehalten.",
-    "failedRestarts_one": "Der Start ist {{count}}-mal in Folge fehlgeschlagen.",
-    "failedRestarts_other": "Der Start ist {{count}}-mal in Folge fehlgeschlagen.",
-    "failedOnce": "Es ist nicht gestartet.",
+    "failedRestarts_one": "Es wurde {{count}}-mal in Folge beendet oder konnte nicht starten. LocalAI versucht weiter, es zu starten.",
+    "failedRestarts_other": "Es wurde {{count}}-mal in Folge beendet oder konnte nicht starten. LocalAI versucht weiter, es zu starten.",
+    "failedOnce": "Es wurde beendet oder ist nicht gestartet.",
+    "retry": "Erneut versuchen",
     "toolsOff_one": "Sein {{count}} Chat-Werkzeug ist aus, bis es wieder läuft.",
     "toolsOff_other": "Seine {{count}} Chat-Werkzeuge sind aus, bis es wieder läuft.",
     "pageOff": "Seine Seite ist nicht verfügbar, bis es wieder läuft.",
@@ -947,7 +958,7 @@
     "count_other": "{{count}} brauchen deine Aufmerksamkeit",
     "reviewAll": "Alle ansehen",
     "hide": "Liste ausblenden",
-    "sumFailed": "{{name}} ließ sich nicht starten",
+    "sumFailed": "{{name}} läuft nicht",
     "sumSetup": "{{name}} braucht Einrichtung"
   },
   "meta": {

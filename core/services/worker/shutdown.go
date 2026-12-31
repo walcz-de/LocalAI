@@ -7,8 +7,10 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/mudler/LocalAI/core/cli/workerregistry"
 	"github.com/mudler/LocalAI/core/services/workerctl"
 	"github.com/mudler/LocalAI/pkg/model"
+	"github.com/mudler/LocalAI/pkg/signals"
 	"github.com/mudler/xlog"
 )
 
@@ -27,7 +29,9 @@ import (
 //     worker that died.
 //
 // The replicas that serve keep serving through the graceful window, then the
-// worker deregisters and stops its backends.
+// worker deregisters and stops its backends. With the cluster copy of the
+// prompt cache on, it then uploads the entries that the backends wrote last
+// (stopAndFlush).
 
 // defaultStoppingWait bounds how long a model.stop request waits for a
 // process that another stop is already ending. A forced stop ends a process
@@ -203,6 +207,36 @@ func waitStoppedUntil(bp *backendProcess, deadline time.Time) bool {
 		return false
 	}
 }
+
+// defaultBackendsStopWait is the share of shutdownBudget for the stop of the
+// backends, one after the other.
+const defaultBackendsStopWait = 5 * time.Minute
+
+// shutdownBudget is the longest the shutdown of a worker takes. Each step has
+// its own bound; this one only stops a worker that hangs between them.
+func shutdownBudget(cfg *Config) time.Duration {
+	return parseShutdownWindow("LOCALAI_SHUTDOWN_ABORT_WAIT", cfg.ShutdownAbortWait, defaultShutdownAbortWait) +
+		parseShutdownWindow("LOCALAI_SHUTDOWN_TIMEOUT", cfg.ShutdownTimeout, workerregistry.DefaultShutdownTimeout) +
+		defaultBackendsStopWait +
+		parseShutdownWindow("LOCALAI_SHUTDOWN_CACHE_FLUSH_WAIT", cfg.ShutdownCacheFlushWait, defaultShutdownCacheFlushWait)
+}
+
+// holdTermination makes the termination hooks of the process wait until served
+// closes. They stop every backend process at once and then exit, which would
+// cut short the requests in flight, the last save of the prompt cache and its
+// upload. A second signal still exits at once.
+func holdTermination(cfg *Config, served <-chan struct{}) {
+	signals.SetDrainTimeout(shutdownBudget(cfg))
+	registerDrain(func(ctx context.Context) {
+		select {
+		case <-served:
+		case <-ctx.Done():
+		}
+	})
+}
+
+// registerDrain is replaced by tests.
+var registerDrain = signals.RegisterDrainHandler
 
 // parseShutdownWindow reads a shutdown window setting, or returns def when it
 // is empty or invalid.
