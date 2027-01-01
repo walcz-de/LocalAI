@@ -33,14 +33,20 @@
 //                         which grpc-server.cpp sets on NVIDIA Thor for an MTP head in the model file
 //   ggml-ext gdn_replay   every backend (it acts only where localai.gdn runs, in a context with a drafter)
 //   draft_policy.h, draft_vocab_policy.h (mtp_one_stream, mtp_vocab_paired)
-//                         every backend; off unless the variable is 1, which grpc-server.cpp sets on a GB10
-//                         load with an MTP head in the model file (mtp_one_stream false writes 2)
+//                         every backend; off unless the variable is 1, which grpc-server.cpp sets on a GB10 or
+//                         AMD shared-memory load with an MTP head in the model file (mtp_one_stream false writes 2)
 //   draft_policy.h (mtp_len_tune)
 //                         every backend; off unless the variable is 1, which grpc-server.cpp sets on a load
 //                         whose GPUs are all NVIDIA cards with their own memory, for an MTP head in the model file
 //   draft_policy.h (draft_window_price, draft_accept_gate)
 //                         every backend; off unless the variable is 1, which grpc-server.cpp sets on a GPU load
 //                         with an MTP head in the model file
+//   draft_policy.h (dflash_one_stream)
+//                         every backend; off unless the variable is 1, which grpc-server.cpp sets on a GPU load with
+//                         a DFlash-family drafter by its device rule (device_rules.h, auto_dflash_one_stream)
+//   draft_quant.h (draft_quant)
+//                         every backend; off unless the variable is 1. grpc-server.cpp writes it when the device
+//                         rule (device_rules.h, auto_draft_quant) turns it on for a load with a draft model
 //   0361 prompt_lane      every backend (server loop); off unless its variable is 1. The device rule of
 //                         grpc-server.cpp (device_rules.h, auto_prompt_lane) keeps it off on every load
 //   0070, 0071 (Metal)    a Metal device
@@ -179,6 +185,9 @@ inline report_rule report_rule_of(const std::string & option) {
         { "localai_qkv_conv_replay",     report_rule::cuda           }, // 0353
         { "localai_gdn_close_split",     report_rule::cuda           }, // 0327
         { "localai_attn_glue",           report_rule::cuda           }, // 0366
+        { "localai_moe_reduce_order",    report_rule::cuda           }, // 0377 (CUDA and HIP)
+        { "localai_verify_ids",          report_rule::cuda           }, // 0367
+        { "localai_verify_ids_taps",     report_rule::cuda           }, // 0390
         { "localai_q1_mmvq",             report_rule::cuda           }, // 0333
         { "localai_prefill_fusion",      report_rule::cuda           }, // 0134
         { "localai_ext_hc_pre",          report_rule::cuda           }, // ggml-ext
@@ -187,6 +196,7 @@ inline report_rule report_rule_of(const std::string & option) {
         { "localai_ext_hc_post",         report_rule::cuda           }, // ggml-ext
         { "localai_ext_ffn_post",        report_rule::cuda           }, // ggml-ext
         { "localai_ext_moe_fp4",         report_rule::cuda           }, // ggml-ext
+        { "localai_ext_moe_mxfp4",       report_rule::cuda           }, // ggml-ext, the MXFP4 form of localai.moe.fp4
         { "localai_ext_moe_few",         report_rule::cuda           }, // ggml-ext
         { "localai_ext_hc_few",          report_rule::cuda           }, // ggml-ext
         { "localai_ext_hc_few_pair",     report_rule::cuda           }, // ggml-ext, patch 0341
@@ -199,6 +209,7 @@ inline report_rule report_rule_of(const std::string & option) {
         { "localai_state_arena",         report_rule::cuda           }, // 0365
         { "localai_ext_gdn",             report_rule::cuda           }, // ggml-ext
         { "localai_ext_gdn_replay",      report_rule::every_backend  }, // ggml-ext, localai.gdn in a replay context
+        { "localai_gdn_qkv_bf16",        report_rule::cuda           }, // 0376
         { "localai_ext_hc_link",         report_rule::cuda           }, // ggml-ext
         { "localai_ext_qsa_pick",        report_rule::cuda           }, // ggml-ext
         { "localai_ext_qsa_score",       report_rule::cuda           }, // ggml-ext
@@ -217,12 +228,14 @@ inline report_rule report_rule_of(const std::string & option) {
         { "localai_fast_logprobs",       report_rule::every_backend_opt_in }, // 0356
         { "localai_mtp_prompt_tail",     report_rule::every_backend_opt_in }, // 0359
         { "localai_mtp_wide",            report_rule::every_backend_opt_in }, // 0311
-        { "localai_mtp_one_stream",      report_rule::every_backend_opt_in }, // draft_policy.h (the variable is "1" on a GB10 MTP load)
+        { "localai_mtp_one_stream",      report_rule::every_backend_opt_in }, // draft_policy.h (the variable is "1" on a GB10 or AMD shared-memory MTP load)
         { "localai_mtp_vocab_paired",    report_rule::every_backend_opt_in }, // draft_vocab_policy.h
         { "localai_mtp_len_tune",        report_rule::every_backend_opt_in }, // draft_policy.h (the variable is "1" on a discrete NVIDIA MTP load)
         { "localai_draft_window_price",  report_rule::every_backend_opt_in }, // draft_policy.h (opt-in, no Automatic rule)
         { "localai_prompt_lane",         report_rule::every_backend_opt_in }, // 0361 (off on every device class, device_rules.h)
         { "localai_draft_accept_gate",   report_rule::every_backend_opt_in }, // draft_policy.h (opt-in, no Automatic rule)
+        { "localai_dflash_one_stream",   report_rule::every_backend_opt_in }, // draft_policy.h (the variable is "1" on a Thor or GB10 DFlash load)
+        { "localai_draft_quant",         report_rule::every_backend_opt_in }, // grpc-server.cpp, draft_quant.h (the server writes the variable when the device rule turns it on)
         { "localai_mmq_few_dense",       report_rule::cuda           }, // 0155
         { "localai_mmq_few_short",       report_rule::cuda           }, // 0156
         { "localai_prompt_chunk",        report_rule::opt_in_gpu     }, // grpc-server.cpp, off unless asked or the moe.fp4 rule (report_mark_on)

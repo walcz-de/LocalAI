@@ -95,7 +95,7 @@ test('engine settings: blocks follow the schema groups; composite settings are l
 
 test('engine settings: the patch switches carry their variable and hardware, in a group of their own', () => {
   const patches = groupItems(schema).find(g => g.id === 'localai_patches')
-  assert.deepEqual(patches.items.map(i => i.id), ['options.localai_mmq_stream_k_order', 'options.localai_fa_ncols2', 'options.localai_pdl_stage', 'options.localai_mmq_few_start', 'options.localai_moe_group_small', 'options.localai_drop_page_cache', 'options.localai_fast_sample', 'options.localai_graph_arenas', 'options.localai_split_gate', 'options.localai_small_k_inclusive', 'options.localai_mmvq_geom', 'options.localai_li_small_tile', 'options.localai_hc_norm', 'options.localai_rdna35_q6k_mmq', 'options.localai_rdna35_fa_wmma_nogqa', 'options.localai_metal_moe_fewrow', 'options.localai_metal_fa_gqa', 'options.localai_moe_stream', 'options.localai_moe_prefetch', 'options.localai_moe_cache_preload', 'options.localai_prompt_sweep', 'options.localai_mmq_fused_iq', 'options.localai_fa_q4_0_rows', 'options.localai_ngram_auto', 'options.localai_mtp_lookup', 'options.localai_mmq_group', 'options.localai_gdn_mma', 'options.localai_ssm_conv_prefill', 'options.localai_direct_pack', 'options.localai_expert_pf', 'options.localai_moe_groups', 'options.localai_int8_dense', 'options.localai_glue', 'options.localai_gdn_ninfer', 'options.localai_gdn_heads', 'options.localai_qkv_conv', 'options.localai_qkv_conv_replay', 'options.localai_gdn_close_split', 'options.localai_attn_glue', 'options.localai_prefill_fusion', 'options.localai_ext_hc_pre', 'options.localai_ext_hc_gate_mma', 'options.localai_ext_hc_gate_tile', 'options.localai_ext_moe_fp4', 'options.localai_ext_hc_post', 'options.localai_ext_ffn_post', 'options.localai_int8_dense_wide', 'options.localai_int8_dense_band', 'options.localai_ext_rows16', 'options.localai_nvfp4_mmvq_geom', 'options.localai_ext_moe_few', 'options.localai_ext_hc_few', 'options.localai_ext_gdn', 'options.localai_ext_gdn_replay', 'options.localai_ext_hc_link', 'options.localai_q1_mmvq', 'options.localai_ext_hc_few_pair', 'options.localai_ext_qsa_pick', 'options.localai_ext_qsa_score', 'options.localai_ext_qsa_kv_max', 'options.localai_ext_q8_few', 'options.localai_ext_hc_few_tr', 'options.localai_ext_moe_down', 'options.localai_ext_moe_half', 'options.localai_ext_moe_tiles', 'options.localai_ext_head_screen', 'options.localai_mxfp4_gb10', 'options.localai_result_batch', 'options.localai_yield_park', 'options.localai_kpool_reuse', 'options.localai_kv_pad', 'options.localai_mtp_prompt_lite', 'options.localai_fast_logprobs', 'options.localai_mtp_prompt_tail', 'options.localai_state_arena', 'options.localai_softcap_relu_sqr', 'options.localai_mmq_few_dense', 'options.localai_mmq_few_short', 'options.localai_mtp_wide', 'options.localai_mtp_one_stream', 'options.localai_mtp_vocab_paired', 'options.localai_mtp_len_tune', 'options.localai_draft_window_price', 'options.localai_draft_accept_gate', 'options.localai_prompt_chunk', 'options.localai_prompt_chunk_slots', 'options.localai_gpu_sample_temp', 'options.localai_gpu_sample_penalty', 'options.localai_prompt_lane'])
+  assert.deepEqual(patches.items.map(i => i.id), ['options.localai_mmq_stream_k_order', 'options.localai_fa_ncols2', 'options.localai_pdl_stage', 'options.localai_mmq_few_start', 'options.localai_moe_group_small', 'options.localai_drop_page_cache', 'options.localai_fast_sample', 'options.localai_graph_arenas', 'options.localai_split_gate', 'options.localai_small_k_inclusive', 'options.localai_mmvq_geom', 'options.localai_li_small_tile', 'options.localai_hc_norm', 'options.localai_rdna35_q6k_mmq', 'options.localai_rdna35_fa_wmma_nogqa', 'options.localai_moe_reduce_order', 'options.localai_metal_moe_fewrow', 'options.localai_metal_fa_gqa', 'options.localai_moe_stream', 'options.localai_moe_prefetch', 'options.localai_moe_cache_preload', 'options.localai_prompt_sweep', 'options.localai_mmq_fused_iq', 'options.localai_fa_q4_0_rows', 'options.localai_ngram_auto', 'options.localai_mtp_lookup', 'options.localai_mmq_group', 'options.localai_gdn_mma', 'options.localai_ssm_conv_prefill', 'options.localai_direct_pack', 'options.localai_expert_pf', 'options.localai_moe_groups', 'options.localai_int8_dense', 'options.localai_glue', 'options.localai_gdn_ninfer', 'options.localai_gdn_heads', 'options.localai_qkv_conv', 'options.localai_qkv_conv_replay', 'options.localai_gdn_close_split', 'options.localai_attn_glue', 'options.localai_prefill_fusion', 'options.localai_ext_hc_pre', 'options.localai_ext_hc_gate_mma', 'options.localai_ext_hc_gate_tile', 'options.localai_ext_moe_fp4', 'options.localai_ext_moe_mxfp4', 'options.localai_ext_hc_post', 'options.localai_ext_ffn_post', 'options.localai_int8_dense_wide', 'options.localai_int8_dense_band', 'options.localai_ext_rows16', 'options.localai_nvfp4_mmvq_geom', 'options.localai_ext_moe_few', 'options.localai_ext_hc_few', 'options.localai_ext_gdn', 'options.localai_ext_gdn_replay', 'options.localai_gdn_qkv_bf16', 'options.localai_ext_hc_link', 'options.localai_q1_mmvq', 'options.localai_ext_hc_few_pair', 'options.localai_ext_qsa_pick', 'options.localai_ext_qsa_score', 'options.localai_ext_qsa_kv_max', 'options.localai_ext_q8_few', 'options.localai_ext_hc_few_tr', 'options.localai_ext_moe_down', 'options.localai_ext_moe_half', 'options.localai_ext_moe_tiles', 'options.localai_ext_head_screen', 'options.localai_verify_ids', 'options.localai_verify_ids_taps', 'options.localai_mxfp4_gb10', 'options.localai_result_batch', 'options.localai_yield_park', 'options.localai_kpool_reuse', 'options.localai_kv_pad', 'options.localai_mtp_prompt_lite', 'options.localai_fast_logprobs', 'options.localai_mtp_prompt_tail', 'options.localai_state_arena', 'options.localai_softcap_relu_sqr', 'options.localai_mmq_few_dense', 'options.localai_mmq_few_short', 'options.localai_mtp_wide', 'options.localai_mtp_one_stream', 'options.localai_mtp_vocab_paired', 'options.localai_mtp_len_tune', 'options.localai_draft_window_price', 'options.localai_draft_accept_gate', 'options.localai_dflash_one_stream', 'options.localai_draft_quant', 'options.localai_prompt_chunk', 'options.localai_prompt_chunk_slots', 'options.localai_gpu_sample_temp', 'options.localai_gpu_sample_penalty', 'options.localai_prompt_lane'])
   // Every switch is a bool of the LocalAI backend with its variable and hardware.
   for (const i of patches.items) {
     assert.equal(i.type, 'bool', i.id)
@@ -122,6 +122,7 @@ test('engine settings: the patch switches carry their variable and hardware, in 
     'options.localai_hc_norm': 'NVIDIA CUDA and AMD ROCm, RDNA3.5; Automatic: NVIDIA with shared memory, 11.0 or newer, and RDNA3.5',
     'options.localai_rdna35_q6k_mmq': 'AMD ROCm, RDNA3.5',
     'options.localai_rdna35_fa_wmma_nogqa': 'AMD ROCm, RDNA3.5',
+    'options.localai_moe_reduce_order': 'AMD ROCm and NVIDIA CUDA; Automatic: AMD RDNA3.5 with shared memory',
     'options.localai_metal_moe_fewrow': 'Apple Metal',
     'options.localai_metal_fa_gqa': 'Apple Metal',
     'options.localai_moe_stream': 'Any GPU, for mixture-of-experts models that run partly from disk',
@@ -145,12 +146,15 @@ test('engine settings: the patch switches carry their variable and hardware, in 
     'options.localai_qkv_conv': 'NVIDIA CUDA; Automatic: NVIDIA with shared memory, 8.0 or newer',
     'options.localai_qkv_conv_replay': 'Where localai_qkv_conv runs',
     'options.localai_gdn_close_split': 'NVIDIA CUDA; Automatic: NVIDIA with shared memory, 11.0 or newer',
-    'options.localai_attn_glue': 'NVIDIA CUDA; Automatic: Jetson Thor only',
+    'options.localai_attn_glue': 'NVIDIA CUDA; Automatic: NVIDIA with shared memory, 11.0 or newer',
+    'options.localai_verify_ids': 'NVIDIA CUDA; Automatic: NVIDIA with shared memory, 11.0 or newer',
+    'options.localai_verify_ids_taps': 'NVIDIA CUDA; Automatic: NVIDIA with shared memory, 11.0 or newer',
     'options.localai_prefill_fusion': 'NVIDIA CUDA; Automatic: NVIDIA with shared memory, 8.0 or newer',
     'options.localai_ext_hc_pre': 'NVIDIA CUDA; Automatic: NVIDIA with shared memory, 8.0 or newer',
     'options.localai_ext_hc_gate_mma': 'NVIDIA CUDA',
     'options.localai_ext_hc_gate_tile': 'NVIDIA CUDA; Automatic: NVIDIA with shared memory, 8.0 or newer',
     'options.localai_ext_moe_fp4': 'NVIDIA CUDA',
+    'options.localai_ext_moe_mxfp4': 'NVIDIA CUDA, FP4 tensor cores (compute capability 12.0 and 12.1); Automatic: NVIDIA with shared memory, 12.0 or newer, when the copy fits',
     'options.localai_ext_hc_post': 'NVIDIA CUDA',
     'options.localai_ext_ffn_post': 'NVIDIA CUDA; Automatic: NVIDIA with shared memory, 8.0 or newer',
     'options.localai_int8_dense_wide': 'NVIDIA CUDA',
@@ -163,6 +167,7 @@ test('engine settings: the patch switches carry their variable and hardware, in 
     'options.localai_ext_hc_few': 'NVIDIA CUDA; Automatic: NVIDIA with shared memory, 8.0 or newer',
     'options.localai_ext_gdn': 'NVIDIA CUDA; Automatic: NVIDIA with shared memory, 11.0 or newer',
     'options.localai_ext_gdn_replay': 'Where localai_ext_gdn runs',
+    'options.localai_gdn_qkv_bf16': 'NVIDIA CUDA',
     'options.localai_ext_hc_link': 'NVIDIA CUDA; Automatic: NVIDIA with shared memory, 11.0 or newer',
     'options.localai_q1_mmvq': 'NVIDIA CUDA',
     'options.localai_ext_hc_few_pair': 'NVIDIA CUDA; Automatic: NVIDIA with shared memory, 11.0 or newer',
@@ -183,16 +188,18 @@ test('engine settings: the patch switches carry their variable and hardware, in 
     'options.localai_prompt_lane': 'Every backend',
     'options.localai_kpool_reuse': 'Every backend',
     'options.localai_kv_pad': 'Every backend',
-    'options.localai_mtp_prompt_lite': 'Every backend; Automatic: NVIDIA with shared memory, 11.0 or newer',
+    'options.localai_mtp_prompt_lite': 'Every backend; Automatic: NVIDIA or AMD with shared memory, NVIDIA 11.0 or newer',
     'options.localai_fast_logprobs': 'Every backend; Automatic: GPU that shares memory with the CPU',
     'options.localai_mtp_prompt_tail': 'Every backend',
     'options.localai_state_arena': 'NVIDIA CUDA; Automatic: NVIDIA with shared memory, 11.0 or newer',
     'options.localai_mtp_wide': 'Every backend with native MTP',
-    'options.localai_mtp_one_stream': 'DGX Spark (GB10), a model with its MTP head inside the file',
-    'options.localai_mtp_vocab_paired': 'DGX Spark (GB10) and Jetson Thor, a model with its MTP head inside the file',
+    'options.localai_mtp_one_stream': 'DGX Spark (GB10) and AMD GPU that shares memory with the CPU, a model with its MTP head inside the file',
+    'options.localai_mtp_vocab_paired': 'DGX Spark (GB10), Jetson Thor and AMD GPU that shares memory with the CPU, a model with its MTP head inside the file (GB10 and Jetson Thor also with the head in a separate draft file)',
     'options.localai_mtp_len_tune': 'NVIDIA GPU with its own memory, a model with its MTP head inside the file',
     'options.localai_draft_window_price': 'Any GPU, a model with its MTP head inside the file',
     'options.localai_draft_accept_gate': 'Any GPU, a model with its MTP head inside the file',
+    'options.localai_dflash_one_stream': 'Any GPU, a DFlash-family drafter; Automatic: NVIDIA with shared memory, 11.0 or newer',
+    'options.localai_draft_quant': 'Any GPU with a full-precision drafter file; Automatic: NVIDIA with shared memory, 11.0 or newer',
     'options.localai_softcap_relu_sqr': 'NVIDIA CUDA; Automatic: NVIDIA with shared memory, 8.0 or newer',
     'options.localai_mmq_few_dense': 'NVIDIA Thor',
     'options.localai_mmq_few_short': 'NVIDIA GB10 and Thor',
@@ -244,6 +251,7 @@ test('engine settings: the MoE group switch is Auto when unset, and On or Off wr
   assert.equal(byId['options.localai_ext_hc_gate_mma'].default, 'auto')
   assert.equal(byId['options.localai_ext_hc_gate_tile'].default, 'auto')
   assert.equal(byId['options.localai_ext_moe_fp4'].default, 'off')
+  assert.equal(byId['options.localai_ext_moe_mxfp4'].default, 'auto')
   assert.equal(byId['options.localai_ext_hc_post'].default, 'auto')
   assert.equal(byId['options.localai_ext_ffn_post'].default, 'auto')
   assert.equal(byId['options.localai_int8_dense_wide'].default, 'auto')
@@ -260,6 +268,8 @@ test('engine settings: the MoE group switch is Auto when unset, and On or Off wr
   assert.equal(byId['options.localai_mtp_len_tune'].default, 'auto')
   assert.equal(byId['options.localai_draft_window_price'].default, 'off')
   assert.equal(byId['options.localai_draft_accept_gate'].default, 'off')
+  assert.equal(byId['options.localai_dflash_one_stream'].default, 'auto')
+  assert.equal(byId['options.localai_draft_quant'].default, 'auto')
   assert.equal(byId['options.localai_nvfp4_mmvq_geom'].default, 'auto')
   assert.equal(byId['options.localai_ext_moe_few'].default, 'auto')
   assert.equal(byId['options.localai_ext_hc_few'].default, 'auto')
@@ -276,6 +286,8 @@ test('engine settings: the MoE group switch is Auto when unset, and On or Off wr
   assert.equal(byId['options.localai_ext_moe_half'].default, 'auto')
   assert.equal(byId['options.localai_ext_moe_tiles'].default, 'auto')
   assert.equal(byId['options.localai_ext_head_screen'].default, 'auto')
+  assert.equal(byId['options.localai_verify_ids'].default, 'auto')
+  assert.equal(byId['options.localai_verify_ids_taps'].default, 'auto')
   assert.equal(byId['options.localai_state_arena'].default, 'auto')
   assert.equal(byId['options.localai_softcap_relu_sqr'].default, 'auto')
   assert.equal(byId['options.localai_mmq_few_dense'].default, 'on')

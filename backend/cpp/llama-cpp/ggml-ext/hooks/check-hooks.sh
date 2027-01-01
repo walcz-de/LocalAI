@@ -188,6 +188,8 @@ need ggml/src/ggml-cuda/localai-ssm-conv-prefill.cuh 'out[i*channels] = ggml_cud
 need ggml/src/ggml-cuda/localai-ssm-conv-prefill.cuh 'return tokens >= 512 && tokens <= 16384 && seqs >= 1 && seqs <= 4 && x->ne[0] == channels && x->ne[3] == 1 &&'
 need ggml/src/ggml-cuda/localai-ssm-conv-prefill.cuh '(x->nb[1] == channels*sizeof(float) || x->nb[1] == 12288*sizeof(float)) &&'
 need ggml/src/ggml-cuda/localai-ssm-conv-prefill.cuh '(seqs == 1 || x->nb[2] == x->nb[1]*tokens) && store->nb[1] == 3*channels*sizeof(float) &&'
+need ggml/src/ggml-cuda/localai-gdn-ninfer.cuh 'bool          x_bf16;     // LocalAI 0376: x holds BF16 values (else F32)'
+need ggml/src/ggml-cuda/localai-int8-dense-cast.cuh 'bool localai_int8_dense_takes_on(int device, const ggml_tensor * src0, int64_t T);'
 need ggml/src/ggml-cuda/norm.cu 'tmp += xs[k].x*xs[k].x + xs[k].y*xs[k].y + xs[k].z*xs[k].z + xs[k].w*xs[k].w;'
 need ggml/src/ggml-cuda/norm.cu 'const float scale = rsqrtf(tmp / ncols + eps);'
 # the members of the graph context that the builder reads
@@ -236,6 +238,14 @@ need src/llama-hparams.h 'std::array<float, LLAMA_MAX_LAYERS> swiglu_clamp_exp;'
 need src/llama-hparams.h 'uint32_t n_expert_used(uint32_t il = 0) const;'
 need src/llama-model.h '    bool no_alloc() const;'
 need src/llama-model.h 'std::unordered_map<const ggml_tensor *, ggml_prec> prec_src1;'
+# the MXFP4 form (localai_ext_moe_mxfp4_new): the squared ReLU of build_moe_ffn with the soft cap of build_relu_clamp,
+# the MXFP4 block of ggml (17 bytes: E8M0 scale, then the codes, value j and j + 16 in one byte), and the layers it counts
+need src/llama-graph.cpp 'cur = build_relu_clamp(ctx0, cur, hparams.relu_clamp);'
+need src/llama-graph.cpp '        x = ggml_scale(ctx, ggml_tanh(ctx, ggml_scale(ctx, x, 1.0f/limit)), limit);'
+need src/llama-hparams.h '    float    relu_clamp = 0.0f;'
+need src/llama-model.h '    std::vector<llama_layer> layers;'
+need ggml/src/ggml-common.h '    uint8_t e; // E8M0'
+need ggml/src/ggml-quants.c '            y[i*qk + j + qk/2] = x1*d;'
 # the quantiser of the upstream NVFP4 matmul, which the node repeats (ext_moe_quantize_group, ext_moe_quantize_column)
 need ggml/src/ggml-cuda/quantize.cu 'warp_amax[0] = amax / (6.0f * 448.0f);'
 need ggml/src/ggml-cuda/quantize.cu 'static constexpr int test_offsets[5] = { 0, -1, 1, -2, 2 };'

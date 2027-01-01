@@ -121,10 +121,33 @@ inline bool nvidia_unified_thor(const props & d) {
     return is_nvidia(d) && d.shares_cpu_memory && d.cc == 1100;
 }
 // 0366 localai_attn_glue (bit-identical: the output gate in the quantiser of wo, the q pad in the rope). Automatic runs
-// it on Jetson Thor only. On GB10 the 16K prompt was 1.8% faster in both rounds, but the 4K median was 1.3% slower
-// (one round 0.8% slower, spread larger than the gap), so it is not shown there yet. The value 1 turns it on anywhere.
+// it on the unified-memory class measured end to end: Jetson Thor and GB10. On GB10 (new pin, 8 boots) the 4K prompt was
+// 1.4% faster, every round faster, and the 16K prompt 1.0% faster by the mean (3 of 4 rounds faster, the fourth 0.09%
+// slower, inside the boot spread). Discrete cards were not measured.
 inline bool auto_attn_glue(const props & d) {
-    return nvidia_unified_thor(d);
+    return nvidia_unified_measured(d);
+}
+// 0367 localai_verify_ids (bit-identical: the greedy token of each verify row of speculative decoding is picked on the device
+// by the reduction of 0108, a tie, NaN or infinity leaving the row to the host sampler). Automatic runs it on the unified-memory
+// class measured end to end: Jetson Thor and GB10. On Thor the host argmax over the 248,320 logits of a row costs 0.2 ms per
+// row and the GPU idles meanwhile: 8 streams 5.5% to 5.7% faster. On GB10 (2 boots per arm, ABBA) every group of 8 streams
+// was faster (struct 3.7%, docs 2.3% by the mean), 1 stream 1.4% to 1.5% faster, no cell slower, and the row check compared
+// 18,000 rows with no difference. A discrete card has its own memory and was not measured. The value 1 turns it on anywhere.
+inline bool auto_verify_ids(const props & d) {
+    return nvidia_unified_measured(d);
+}
+// 0377 localai_moe_reduce_order (bit-identical: the weighted sum of the routed experts with the blocks of one token
+// together). Automatic runs it on an AMD RDNA3.5 GPU that shares the memory of the CPU (the Ryzen AI and Strix Halo
+// APUs), where the upstream grid read a quarter of the memory bandwidth. A discrete AMD card was not measured and an
+// NVIDIA GPU keeps the upstream grid; the value 1 turns it on anywhere.
+inline bool auto_moe_reduce_order(const props & d) {
+    return amd_rdna3_5(d) && d.shares_cpu_memory;
+}
+// 0390 localai_verify_ids_taps (bit-identical: the device pick of 0367 also in the verify steps that hand layer inputs to a
+// block drafter of the DFlash family). The same class as 0367: Jetson Thor and GB10, where the host argmax of a row costs
+// 0.2 ms and 0.08 ms and the GPU idles meanwhile. A discrete card has its own memory and was not measured.
+inline bool auto_verify_ids_taps(const props & d) {
+    return nvidia_unified_measured(d);
 }
 // 0154 localai_softcap_relu_sqr (bit-identical)
 inline bool auto_softcap_relu_sqr(const props & d) {
@@ -210,6 +233,15 @@ inline bool auto_ext_head_screen(const props & d) {
 inline bool auto_state_arena(const props & d) {
     return nvidia_unified_measured(d);
 }
+// extension localai_ext_moe_mxfp4 (changes the output, measured at the accepted level on GB10): the MXFP4 form of
+// localai.moe.fp4 needs the FP4 tensor-core instruction (cc 12.x) and keeps a copy of the expert weights, about as
+// large as the experts. Automatic on an NVIDIA GPU that shares the CPU memory, cc 12.0 or newer, with the FP4
+// instruction in the build; the memory rule of the node then decides at load time (the copy of all the layers and a
+// margin must fit in the free memory). A discrete card is outside the rule: the node was not measured there, and for
+// the model it was measured with the weights and the copy do not fit in the memory of one card.
+inline bool auto_ext_moe_mxfp4(const props & d) {
+    return nvidia_unified_at_least(d, 1200) && d.fp4_mma;
+}
 // extension localai_ext_rows16 (changes the output: 16-bit residual streams; its value 1 is this rule)
 inline bool auto_ext_rows16(const props & d) {
     return nvidia_unified_measured(d);
@@ -243,15 +275,35 @@ inline bool load_shares_cpu_memory(const std::vector<props> & gpus) {
     return true;
 }
 
-// 0350 localai_mtp_prompt_lite (same output): on for a load whose GPUs are NVIDIA GPUs that share the memory of the CPU,
-// compute capability 11.0 or newer. Measured faster there; on a discrete card the MTP block of a prompt costs little
-// and the 512-token cell was a little slower, so it stays off there.
+// 0350 localai_mtp_prompt_lite (same output): on for a load whose GPUs share the memory of the CPU and are either NVIDIA GPUs
+// of compute capability 11.0 or newer or GPUs of another vendor that a compute backend named (AMD). Measured faster on
+// the NVIDIA parts, and a little faster on a Strix Halo (first token 1% to 2% shorter, same decode speed, 2 rounds).
+// On a discrete card the MTP block of a prompt costs little and the 512-token cell was a little slower, so it stays
+// off there.
 inline bool auto_mtp_prompt_lite(const std::vector<props> & gpus) {
     if (gpus.empty()) {
         return false;
     }
     for (const props & d : gpus) {
-        if (!nvidia_unified_at_least(d, 1100)) {
+        if (!nvidia_unified_at_least(d, 1100) && !(d.v == vendor::amd && d.shares_cpu_memory)) {
+            return false;
+        }
+    }
+    return true;
+}
+
+// localai_prompt_chunk, the rule of the device class (prompt_chunk.h; changes the output as any change of the batch
+// size): the 4096 chunk with the variable unset, for a load whose model has a measured architecture
+// (prompt_chunk_arch_measured), with one slot or with the step limit of localai_prompt_chunk_slots (several slots: the
+// chunk is held only in steps where no slot decodes). On for a load whose GPUs are NVIDIA GPUs that share the memory of the CPU, compute
+// capability 11.0 or newer, where it was measured faster. A discrete card keeps 2048: there the micro-batch of 2048
+// already fills the GPU and it was not measured.
+inline bool auto_prompt_chunk_one_slot(const std::vector<props> & gpus) {
+    if (gpus.empty()) {
+        return false;
+    }
+    for (const props & d : gpus) {
+        if (!nvidia_unified_measured(d)) {
             return false;
         }
     }
@@ -294,16 +346,89 @@ inline bool auto_gpu_sample_penalty(const std::vector<props> & gpus) {
     return load_shares_cpu_memory(gpus);
 }
 
+// localai_draft_quant (draft_quant.h; the target checks every draft token): a full-precision drafter is quantized
+// once to Q8_0 next to it and that copy is loaded. On for a load whose GPUs are NVIDIA GPUs that share the memory of
+// the CPU, compute capability 11.0 or newer, where the drafter's weight reads are a measured part of the round. A
+// discrete card loads the drafter as it is until it is measured.
+inline bool auto_draft_quant(const std::vector<props> & gpus) {
+    if (gpus.empty()) {
+        return false;
+    }
+    for (const props & d : gpus) {
+        if (!nvidia_unified_at_least(d, 1100)) {
+            return false;
+        }
+    }
+    return true;
+}
+
+// localai_dflash_one_stream (draft_policy.h, mode_params::one_fixed_len; drafting only changes how many tokens the model
+// checks at once): a DFlash-family drafter at one decoding stream drafts a fixed block at every step instead of the
+// arms of automatic mode, which rest the drafter between drafts. On for a load whose GPUs are NVIDIA GPUs that share
+// the memory of the CPU, compute capability 11.0 or newer, where it was measured faster. A discrete card keeps the
+// arms until it is measured.
+inline bool auto_dflash_one_stream(const std::vector<props> & gpus) {
+    if (gpus.empty()) {
+        return false;
+    }
+    for (const props & d : gpus) {
+        if (!nvidia_unified_at_least(d, 1100)) {
+            return false;
+        }
+    }
+    return true;
+}
+
 // localai_mtp_len_tune (draft_policy.h, same output: drafting only changes how many tokens the model checks at once):
 // the draft length of an MTP head is measured on the machine instead of fixed. On for a load whose every GPU is an
-// NVIDIA card with its own memory. The unified-memory NVIDIA parts (Jetson Thor, GB10) keep the fixed lengths that
-// were measured on them; other vendors keep the controller of automatic mode.
+// NVIDIA card with its own memory (measured on an RTX 5090). A GPU with its own memory of another vendor keeps the
+// controller of automatic mode: it was not measured. The GPUs that share the memory of the CPU keep fixed lengths
+// (Jetson Thor and GB10, and auto_mtp_shared_fixed below).
 inline bool auto_mtp_len_tune(const std::vector<props> & gpus) {
     if (gpus.empty()) {
         return false;
     }
     for (const props & d : gpus) {
         if (!is_nvidia(d) || d.shares_cpu_memory) {
+            return false;
+        }
+    }
+    return true;
+}
+
+// localai_mtp_vocab_paired for an MTP head in a separate draft file (draft_vocab_policy.h; same output: the shortlist only
+// changes which tokens the drafter scores, the model verifies every draft token over the full vocabulary). The guard of
+// the draft vocabulary compares the shortlist and the full head in paired probes, with a cost rule and a vote of two
+// probes, in place of the windows that flip on noise. On for a load whose GPUs are NVIDIA GPUs that share the memory of
+// the CPU, compute capability 11.0 or newer: there the 262K-token head of the draft file reads 1.6 GB at every drafted
+// token and costs about 6 ms of a 12 ms draft. The windows of the earlier rule already held the shortlist for most of a run
+// on Jetson Thor (NemoChonk), so the paired probes change the speed little there; they remove the flips to the full head. A discrete card keeps the windows until it is measured (a head inside the model file has its own
+// rule, see grpc-server.cpp).
+inline bool auto_mtp_file_vocab_paired(const std::vector<props> & gpus) {
+    if (gpus.empty()) {
+        return false;
+    }
+    for (const props & d : gpus) {
+        if (!nvidia_unified_at_least(d, 1100)) {
+            return false;
+        }
+    }
+    return true;
+}
+
+// localai_mtp_one_stream and localai_mtp_vocab_paired on a GPU that shares the memory of the CPU and is not NVIDIA
+// (an AMD APU), a model with its MTP head inside the file (draft_policy.h, same output). The drafter drafts a fixed
+// length of 3 tokens at every step of one stream, the draft vocabulary guard compares its two heads on the same replies,
+// and from two streams the fixed drafts of the GB10 policy apply. The NVIDIA parts that share memory keep their own
+// rules: GB10 and Jetson Thor in grpc-server.cpp.
+// Measured on a Strix Halo (Qwen4-35B-A3B IQ2_XS): automatic mode, which drafts up to 6 tokens and flips between
+// lengths, decoded below stock llama.cpp at depth 2 on two of three documents, and a fixed length did not.
+inline bool auto_mtp_shared_fixed(const std::vector<props> & gpus) {
+    if (gpus.empty()) {
+        return false;
+    }
+    for (const props & d : gpus) {
+        if (d.v == vendor::none || d.v == vendor::other || is_nvidia(d) || !d.shares_cpu_memory) {
             return false;
         }
     }
@@ -342,6 +467,7 @@ inline const std::vector<max_rule> & max_rules() {
         { "localai_ext_moe_fp4",     speed_row::prompts, nvidia_unified_measured, "localai.moe.fp4 rules, GB10; the node declines without FP4" },
         { "localai_int8_dense_wide", speed_row::prompts, nvidia_unified_measured, "0146 rules, Thor and GB10" },
         { "localai_ext_rows16",      speed_row::prompts, nvidia_unified_measured, "rows16 rules, Thor and GB10" },
+        { "localai_gdn_qkv_bf16",    speed_row::prompts, nvidia_unified_measured, "0376 rules, Thor and GB10" },
         { "localai_prompt_chunk",    speed_row::prompts, nvidia_unified_measured, "prompt chunk rules, GB10 and Thor" },
         { "localai_mmvq_geom",       speed_row::replies, auto_mmvq_geom,          "0026 rules, Thor only (the Automatic rule); GB10 plain decode 2% to 4% slower" },
         { "localai_li_small_tile",   speed_row::replies, nvidia_unified_measured, "0096 rules, Thor and GB10" },

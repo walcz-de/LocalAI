@@ -313,7 +313,7 @@ test.describe('Runtime tuning: speed rows', () => {
     await level(page, 'prompts', 'off').click()
     await expect(level(page, 'prompts', 'off')).toHaveAttribute('aria-checked', 'true')
     await expect(page.getByTestId('rt-speed-prompts-line')).toHaveText('Off: every step of this row is off, as in plain llama.cpp.')
-    await expect(page.getByTestId('rt-applied')).toContainText('Faster prompts: Off: 39 settings changed')
+    await expect(page.getByTestId('rt-applied')).toContainText('Faster prompts: Off: 41 settings changed')
     await expect(level(page, 'replies', 'auto')).toHaveAttribute('aria-checked', 'true')
     await save(page).click()
     await expect.poll(() => state.patches.length).toBe(1)
@@ -367,7 +367,7 @@ test.describe('Runtime tuning: speed rows', () => {
     await save(page).click()
     await expect.poll(() => state.patches.length).toBe(1)
     const written = lastPatch(state).options
-    expect(written).toHaveLength(1 + 39 + 39 + 4)
+    expect(written).toHaveLength(1 + 41 + 43 + 4)
     // The steps for one kind of hardware are not written.
     expect(written).not.toContain('localai_metal_fa_gqa:false')
   })
@@ -428,6 +428,7 @@ test.describe('Runtime tuning: speed rows', () => {
       localai_hc_norm: 'NVIDIA CUDA and AMD ROCm, RDNA3.5; Automatic: NVIDIA with shared memory, 11.0 or newer, and RDNA3.5',
       localai_rdna35_q6k_mmq: 'AMD ROCm, RDNA3.5',
       localai_rdna35_fa_wmma_nogqa: 'AMD ROCm, RDNA3.5',
+      localai_moe_reduce_order: 'AMD ROCm and NVIDIA CUDA; Automatic: AMD RDNA3.5 with shared memory',
       localai_metal_moe_fewrow: 'Apple Metal',
       localai_metal_fa_gqa: 'Apple Metal',
       localai_moe_stream: 'Any GPU, for mixture-of-experts models that run partly from disk',
@@ -451,12 +452,15 @@ test.describe('Runtime tuning: speed rows', () => {
       localai_qkv_conv: 'NVIDIA CUDA; Automatic: NVIDIA with shared memory, 8.0 or newer',
       localai_qkv_conv_replay: 'Where localai_qkv_conv runs',
       localai_gdn_close_split: 'NVIDIA CUDA; Automatic: NVIDIA with shared memory, 11.0 or newer',
-      localai_attn_glue: 'NVIDIA CUDA; Automatic: Jetson Thor only',
+      localai_attn_glue: 'NVIDIA CUDA; Automatic: NVIDIA with shared memory, 11.0 or newer',
+      localai_verify_ids: 'NVIDIA CUDA; Automatic: NVIDIA with shared memory, 11.0 or newer',
+      localai_verify_ids_taps: 'NVIDIA CUDA; Automatic: NVIDIA with shared memory, 11.0 or newer',
       localai_prefill_fusion: 'NVIDIA CUDA; Automatic: NVIDIA with shared memory, 8.0 or newer',
       localai_ext_hc_pre: 'NVIDIA CUDA; Automatic: NVIDIA with shared memory, 8.0 or newer',
       localai_ext_hc_gate_mma: 'NVIDIA CUDA',
       localai_ext_hc_gate_tile: 'NVIDIA CUDA; Automatic: NVIDIA with shared memory, 8.0 or newer',
       localai_ext_moe_fp4: 'NVIDIA CUDA',
+      localai_ext_moe_mxfp4: 'NVIDIA CUDA, FP4 tensor cores (compute capability 12.0 and 12.1)',
       localai_ext_hc_post: 'NVIDIA CUDA',
       localai_ext_ffn_post: 'NVIDIA CUDA; Automatic: NVIDIA with shared memory, 8.0 or newer',
       localai_int8_dense_wide: 'NVIDIA CUDA',
@@ -469,6 +473,7 @@ test.describe('Runtime tuning: speed rows', () => {
       localai_ext_hc_few: 'NVIDIA CUDA; Automatic: NVIDIA with shared memory, 8.0 or newer',
       localai_ext_gdn: 'NVIDIA CUDA; Automatic: NVIDIA with shared memory, 11.0 or newer',
       localai_ext_gdn_replay: 'Where localai_ext_gdn runs',
+      localai_gdn_qkv_bf16: 'NVIDIA CUDA',
       localai_ext_hc_link: 'NVIDIA CUDA; Automatic: NVIDIA with shared memory, 11.0 or newer',
       localai_q1_mmvq: 'NVIDIA CUDA',
       localai_ext_hc_few_pair: 'NVIDIA CUDA; Automatic: NVIDIA with shared memory, 11.0 or newer',
@@ -487,16 +492,18 @@ test.describe('Runtime tuning: speed rows', () => {
       localai_gpu_sample_penalty: 'GPU that shares memory with the CPU',
       localai_kpool_reuse: 'Every backend',
       localai_kv_pad: 'Every backend',
-      localai_mtp_prompt_lite: 'Every backend; Automatic: NVIDIA with shared memory, 11.0 or newer',
+      localai_mtp_prompt_lite: 'Every backend; Automatic: NVIDIA or AMD with shared memory, NVIDIA 11.0 or newer',
       localai_fast_logprobs: 'Every backend; Automatic: GPU that shares memory with the CPU',
       localai_mtp_prompt_tail: 'Every backend',
       localai_state_arena: 'NVIDIA CUDA; Automatic: NVIDIA with shared memory, 11.0 or newer',
       localai_mtp_wide: 'Every backend with native MTP',
-      localai_mtp_one_stream: 'DGX Spark (GB10), a model with its MTP head inside the file',
-      localai_mtp_vocab_paired: 'DGX Spark (GB10) and Jetson Thor, a model with its MTP head inside the file',
+      localai_mtp_one_stream: 'DGX Spark (GB10) and AMD GPU that shares memory with the CPU, a model with its MTP head inside the file',
+      localai_mtp_vocab_paired: 'DGX Spark (GB10), Jetson Thor and AMD GPU that shares memory with the CPU, a model with its MTP head inside the file (GB10 and Jetson Thor also with the head in a separate draft file)',
       localai_mtp_len_tune: 'NVIDIA GPU with its own memory, a model with its MTP head inside the file',
       localai_draft_window_price: 'Any GPU, a model with its MTP head inside the file',
       localai_draft_accept_gate: 'Any GPU, a model with its MTP head inside the file',
+      localai_dflash_one_stream: 'Any GPU, a DFlash-family drafter; Automatic: NVIDIA with shared memory, 11.0 or newer',
+      localai_draft_quant: 'Any GPU with a full-precision drafter file; Automatic: NVIDIA with shared memory, 11.0 or newer',
       localai_prompt_lane: 'Every backend',
       localai_softcap_relu_sqr: 'NVIDIA CUDA; Automatic: NVIDIA with shared memory, 8.0 or newer',
       localai_mxfp4_gb10: 'NVIDIA GB10',

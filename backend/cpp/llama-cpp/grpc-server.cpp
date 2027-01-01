@@ -101,6 +101,8 @@
 #include "patch_switches.h"
 #include "patch_report.h"
 #include "device_rules.h"
+#include "draft_quant.h"
+#include "gguf.h"
 #include "prefill_recipes.h"
 #include "passthrough_options.h"
 #include "cached_tokens.h"
@@ -123,6 +125,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <filesystem>
+#include <chrono>
 #include <fstream>
 #include <iterator>
 #include <list>
@@ -923,6 +926,8 @@ static constexpr bool mtp_fixed_default = false;
 static nlohmann::json prefill_budget_report;
 // Whether the prompt chunk of this load is on by its rule with the variable unset (prompt_chunk.h).
 static bool prompt_chunk_auto = false;
+// Which rule turned it on: "moe_fp4" or "one_slot" (the detail of the patch report row).
+static std::string prompt_chunk_auto_detail;
 
 // Whether the model options of this load carry cache_ram, set by params_parse. Without it (and
 // without --cache-ram) LoadModel sizes the RAM prompt cache after the load (prompt_cache_policy.h).
@@ -1112,6 +1117,20 @@ static bool localai_moe_fp4_chunk_expected(const std::string & model_path) {
     return on;
 }
 
+// The architecture of the model file (general.architecture), for the rule for one slot of the prompt chunk
+// (prompt_chunk.h). Read only when the other conditions of that rule hold. Empty when the file cannot be read.
+static std::string localai_model_arch(const std::string & model_path) {
+    std::unique_ptr<gguf_context, decltype(&gguf_free)> ctx(gguf_init_from_file(model_path.c_str(), { true, nullptr }), gguf_free);
+    if (!ctx) {
+        return "";
+    }
+    const int64_t key = gguf_find_key(ctx.get(), "general.architecture");
+    if (key < 0 || gguf_get_kv_type(ctx.get(), key) != GGUF_TYPE_STRING) {
+        return "";
+    }
+    return gguf_get_val_str(ctx.get(), key);
+}
+
 // What a loaded context holds, for the size of the RAM prompt cache: the weights on devices and in
 // host memory, and the KV cache and recurrent state (llama_get_memory_breakdown). known is false on
 // a tree without the breakdown.
@@ -1275,6 +1294,87 @@ static bool localai_on_strix_vulkan() {
     return strix;
 }
 
+// localai_draft_quant (draft_quant.h): a full-precision drafter (BF16, F16, F32 weight matrices) is quantized
+// once to Q8_0 into `.localai-draft-cache/` next to it and that copy is loaded. Its weights are read at every
+// drafted round: Qwen4-35B-A3B's DFlash2 drafter is 754 MiB in BF16 and 401 MiB in Q8_0, and one stream decoded
+// 3.5 to 4.8% faster with the copy on Jetson Thor. Unset: the device rule (auto_draft_quant); 0 loads the file as
+// it is. Any error loads the file as it is.
+static bool localai_gguf_full_precision(const std::string & path) {
+    gguf_init_params gp = { /*no_alloc=*/true, /*ctx=*/nullptr };
+    gguf_context * g = gguf_init_from_file(path.c_str(), gp);
+    if (g == nullptr) {
+        return false;
+    }
+    bool full = true;
+    int64_t matrices = 0;
+    for (int64_t i = 0; i < gguf_get_n_tensors(g); ++i) {
+        const ggml_type t = gguf_get_tensor_type(g, i);
+        const std::string name = gguf_get_tensor_name(g, i);
+        if (name.size() > 5 && name.compare(name.size() - 5, 5, ".bias") == 0) {
+            continue;
+        }
+        if (t == GGML_TYPE_BF16 || t == GGML_TYPE_F16) {
+            matrices++;
+        } else if (t != GGML_TYPE_F32) {
+            full = false;
+        }
+    }
+    gguf_free(g);
+    return full && matrices > 0;
+}
+
+static std::string localai_draft_quant_path(const std::string & src) {
+    const char * e = std::getenv("LLAMA_LOCALAI_DRAFT_QUANT");
+    const bool on = e != nullptr ? !strcmp(e, "1") : localai_dev::auto_draft_quant(localai_load_gpus());
+    if (!on || src.empty()) {
+        return src;
+    }
+    if (e == nullptr) {
+        localai_default_env("LLAMA_LOCALAI_DRAFT_QUANT", "1");   // the report shows the switch on
+    }
+    draft_quant::io f;
+    f.full_precision = localai_gguf_full_precision;
+    f.make_dir = [](const std::string & d) {
+        std::error_code ec;
+        std::filesystem::create_directories(d, ec);
+        return !ec && std::filesystem::is_directory(d, ec);
+    };
+    f.read_text = [](const std::string & p, std::string & t) {
+        std::ifstream in(p);
+        if (!in) {
+            return false;
+        }
+        std::getline(in, t);
+        return true;
+    };
+    f.write_text = [](const std::string & p, const std::string & t) {
+        std::ofstream out(p, std::ios::trunc);
+        out << t << "\n";
+        out.close();
+        return (bool) out;
+    };
+    f.quantize = [](const std::string & s, const std::string & d) {
+        llama_model_quantize_params qp = llama_model_quantize_default_params();
+        qp.ftype = LLAMA_FTYPE_MOSTLY_Q8_0;
+        qp.nthread = (int32_t) std::max(1u, std::thread::hardware_concurrency());
+        return llama_model_quantize(s.c_str(), d.c_str(), &qp) == 0;
+    };
+    f.rename = [](const std::string & a, const std::string & b) {
+        std::error_code ec;
+        std::filesystem::rename(a, b, ec);
+        return !ec;
+    };
+    f.remove = [](const std::string & p) {
+        std::error_code ec;
+        std::filesystem::remove(p, ec);
+    };
+    const auto t0 = std::chrono::steady_clock::now();
+    const draft_quant::result r = draft_quant::resolve(src, "q8_0", f);
+    const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
+    SRV_INF("localai_draft_quant: %s (%.0f ms)\n", r.note.c_str(), ms);
+    return r.path;
+}
+
 static void params_parse(server_context& /*ctx_server*/, const backend::ModelOptions* request,
                                 common_params & params) {
 
@@ -1408,7 +1508,7 @@ static void params_parse(server_context& /*ctx_server*/, const backend::ModelOpt
 
     // Draft model for speculative decoding
     if (!request->draftmodel().empty()) {
-        params.speculative.draft.mparams.path = request->draftmodel();
+        params.speculative.draft.mparams.path = localai_draft_quant_path(request->draftmodel());
         // Default to draft type if a draft model is set but no explicit type.
         // Upstream made the speculative type a vector (ggml-org/llama.cpp#22838)
         // and renamed COMMON_SPECULATIVE_TYPE_DRAFT -> ..._DRAFT_SIMPLE (#22964).
@@ -1881,6 +1981,15 @@ static void params_parse(server_context& /*ctx_server*/, const backend::ModelOpt
                 params.swa_full = true;
             } else if (optval_str == "false" || optval_str == "0" || optval_str == "no" || optval_str == "off" || optval_str == "disabled") {
                 params.swa_full = false;
+            }
+        } else if (!strcmp(optname, "act_type")) {
+            // upstream --act-type: the data type of the activations, f32 or bf16.
+            if (optval_str == "f32") {
+                params.act_type = GGML_TYPE_F32;
+            } else if (optval_str == "bf16") {
+                params.act_type = GGML_TYPE_BF16;
+            } else {
+                SRV_WRN("act_type: ignoring invalid value '%s' (expected f32 or bf16)\n", optval_str.c_str());
             }
         } else if (!strcmp(optname, "cont_batching") || !strcmp(optname, "continuous_batching")) {
             if (optval_str == "true" || optval_str == "1" || optval_str == "yes" || optval_str == "on" || optval_str == "enabled") {
@@ -3036,7 +3145,7 @@ static void params_parse(server_context& /*ctx_server*/, const backend::ModelOpt
 
     // Maximum level: a longer prompt chunk (prompt_chunk.h). Decided here, on the
     // final batch sizes and after paged serving chose the slot count (the rule
-    // with the variable unset needs one slot), before the memory fit sizes the
+    // with the variable unset needs one slot or the step limit), before the memory fit sizes the
     // compute buffer from them.
     {
         llama_grpc::prompt_chunk_in in;
@@ -3060,10 +3169,20 @@ static void params_parse(server_context& /*ctx_server*/, const backend::ModelOpt
         if (unset && (in.n_parallel == 1 || in.step_cap) && llama_grpc::prompt_chunk_ubatch_is_default(in) && in.batch_managed && in.gpu && !in.embedding) {
             in.moe_fp4 = localai_moe_fp4_chunk_expected(params.model.path);
         }
+        // Unset: the rule of the device class, for a measured architecture, with one slot or with the step limit.
+        std::string arch;
+        if (unset && !in.moe_fp4 && (in.n_parallel == 1 || in.step_cap) && in.batch_managed && llama_grpc::prompt_chunk_ubatch_is_default(in) && in.gpu && !in.embedding &&
+            localai_dev::auto_prompt_chunk_one_slot(localai_load_gpus())) {
+            arch = localai_model_arch(params.model.path);
+            in.one_slot_rule = llama_grpc::prompt_chunk_arch_measured(arch);
+            SRV_INF("prompt chunk rule of the device class: architecture '%s': %s\n", arch.c_str(),
+                    in.one_slot_rule ? "measured, chunk on" : "not measured, chunk off");
+        }
         if (const int32_t chunk = llama_grpc::prompt_chunk_target(in)) {
             prompt_chunk_auto = unset;
+            prompt_chunk_auto_detail = in.moe_fp4 ? "moe_fp4" : "one_slot";
             SRV_INF("prompt chunk: batch and micro-batch %d -> %d (localai_prompt_chunk%s)\n", params.n_batch, chunk,
-                    unset ? ", automatic with localai_ext_moe_fp4" : "");
+                    !unset ? "" : in.moe_fp4 ? ", automatic with localai_ext_moe_fp4" : ", automatic with one slot");
 #if LOCALAI_HAS_SERVING_POLICY
             params.prefill_step_cap = llama_grpc::prompt_chunk_step_cap(in, chunk);
             if (params.prefill_step_cap > 0) {
@@ -3176,7 +3295,11 @@ static void params_parse(server_context& /*ctx_server*/, const backend::ModelOpt
         const auto mtp_fixed_env = serving_policy::parse_mtp_fixed_env(std::getenv("LLAMA_LOCALAI_MTP_FIXED"));
         const bool mtp_only = !drafters.empty() && std::all_of(drafters.begin(), drafters.end(),
             [](serving_policy::drafter_kind k) { return k == serving_policy::drafter_kind::mtp; });
-        const bool mtp_device = mtp_only && !mtp_fixed_env && request->ngpulayers() != 0 && (localai_on_gb10() || localai_on_thor());
+        // A GPU that shares the memory of the CPU and is not NVIDIA (an AMD APU) takes the GB10 fixed drafts (device_rules.h,
+        // auto_mtp_shared_fixed). The device is asked only for an MTP load on a GPU.
+        const bool mtp_shared_fixed = mtp_only && !mtp_fixed_env && request->ngpulayers() != 0 &&
+                                      localai_dev::auto_mtp_shared_fixed(localai_load_gpus());
+        const bool mtp_device = mtp_only && !mtp_fixed_env && request->ngpulayers() != 0 && (localai_on_gb10() || localai_on_thor() || mtp_shared_fixed);
         // Wide MTP drafts (serving_policy.h mtp_auto_ceiling, patches/0311): a ceiling of 16 and the floor arm of
         // automatic mode. Measured faster on NVIDIA Thor with the MTP head of the model file (Qwen4) and not on
         // the GB10, so on for such a load on Thor. A separate MTP draft file (NemoChonk) was slower with wide drafts
@@ -3235,7 +3358,7 @@ static void params_parse(server_context& /*ctx_server*/, const backend::ModelOpt
             params.spec_auto_p_min = p_min_auto;
             // a length the user set is also the many-stream length (it still has to pay)
             params.spec_auto_len = spec_n_max_set ? params.speculative.draft.n_max : 0;
-            // the MTP default on the GB10 and Thor: from two streams a fixed draft of 2 at every step, no
+            // the MTP default on the GB10, Thor and an AMD APU: from two streams a fixed draft of 2 at every step, no
             // verdicts (draft_policy.h multi_fixed); one stream keeps the controller. A length the user set stays.
             mtp_fixed_many = mtp_policy == serving_policy::mtp_draft::fixed_many && by_default;
             if (mtp_fixed_many) {
@@ -3248,24 +3371,32 @@ static void params_parse(server_context& /*ctx_server*/, const backend::ModelOpt
 #else
                 setenv("LLAMA_LOCALAI_SPEC_MULTI_FIXED", "1", 1);
 #endif
-                // GB10: up to 4 streams draft 3 tokens a step, 2 above (measured 3 rounds, Qwen4-35B-A3B NVFP4,
+                // GB10 and an AMD APU: up to 4 streams draft 3 tokens a step, 2 above (GB10 measured 3 rounds, Qwen4-35B-A3B NVFP4,
                 // against the better of stock llama.cpp lengths 2 and 3; draft_policy.h, multi_few_len). A length
                 // the user set stays at every number of streams, and so does the environment of the caller.
-                if (!spec_n_max_set && localai_on_gb10() && std::getenv("LLAMA_LOCALAI_SPEC_MULTI_FEW_LEN") == nullptr) {
+                if (!spec_n_max_set && (localai_on_gb10() || mtp_shared_fixed) && std::getenv("LLAMA_LOCALAI_SPEC_MULTI_FEW_LEN") == nullptr) {
 #ifdef _WIN32
                     _putenv_s("LLAMA_LOCALAI_SPEC_MULTI_FEW_LEN", "3");
 #else
                     setenv("LLAMA_LOCALAI_SPEC_MULTI_FEW_LEN", "3", 1);
 #endif
                 }
-                // GB10, an MTP head inside the model file: one stream takes the same fixed drafts of 3 (no
+                // GB10 and an AMD APU, an MTP head inside the model file: one stream takes the same fixed drafts of 3 (no
                 // arms, no rests of the drafter, no confidence cut), and the draft vocabulary guard compares
                 // the shortlist and the full head in paired probes on the same replies (draft_vocab_policy.h).
                 // Qwen4-35B-A3B NVFP4, one stream: the arms rested the drafter on 15% to 36% of the steps and
                 // the window guard kept the full head (2.7 ms a drafted token against 1.0) on about half the
                 // replies. LLAMA_LOCALAI_SPEC_MULTI_STREAMS=2 and LLAMA_LOCALAI_SPEC_VOCAB_PAIRED=0 go back.
-                if (!spec_n_max_set && localai_on_gb10() && request->draftmodel().empty()) {
+                if (!spec_n_max_set && (localai_on_gb10() || mtp_shared_fixed) && request->draftmodel().empty()) {
                     localai_default_env("LLAMA_LOCALAI_SPEC_MULTI_STREAMS", "1");
+                    localai_default_env("LLAMA_LOCALAI_SPEC_VOCAB_PAIRED", "1");
+                }
+                // An MTP head in a separate draft file (NemoChonk) on NVIDIA GPUs that share the memory of the CPU: the same
+                // paired probes. Its head scores 262K tokens (1.6 GB read at every drafted token, about 6 ms of a 12 ms
+                // draft on Jetson Thor); the windows of the guard can flip to the full head, the probes vote twice first.
+                // The model verifies every draft token, so the output is the same. A value of the caller stays;
+                // LLAMA_LOCALAI_SPEC_VOCAB_PAIRED=0 goes back.
+                if (!request->draftmodel().empty() && localai_dev::auto_mtp_file_vocab_paired(localai_load_gpus())) {
                     localai_default_env("LLAMA_LOCALAI_SPEC_VOCAB_PAIRED", "1");
                 }
             }
@@ -3283,7 +3414,7 @@ static void params_parse(server_context& /*ctx_server*/, const backend::ModelOpt
             }
             // MTP head, a discrete NVIDIA card: the draft length is measured on the machine (draft_policy.h,
             // mode_params::len_tune) and one stream takes the same path as several, a drafter that never rests.
-            // The unified-memory parts keep the fixed lengths measured on them (mtp_policy above). A length the
+            // The GPUs that share the memory of the CPU keep their fixed lengths (mtp_policy above). A length the
             // user set (spec_n_max, a flag) stays, and so does a value of the caller or of localai_mtp_len_tune; so does
             // LLAMA_LOCALAI_MTP_FIXED, which names the policy for every device.
             if (mtp_only && by_default && request->ngpulayers() != 0 && request->draftmodel().empty()) {
@@ -3310,6 +3441,33 @@ static void params_parse(server_context& /*ctx_server*/, const backend::ModelOpt
                 if (wp != nullptr && !strcmp(wp, "1")) {
                     SRV_INF("%s", "spec_mode: the draft length of each round is priced on this machine (localai_draft_window_price)\n");
                 }
+            }
+            // localai_dflash_one_stream (draft_policy.h, mode_params::one_fixed_len): a DFlash-family drafter alone, automatic
+            // mode by default, no draft length set. One decoding stream drafts a fixed 3 tokens at every step on the
+            // many-stream path, 7 while its acceptance gate is open (no arms, no rests of the drafter, no verdicts); two
+            // and more streams keep their verdicts.
+            // The arms rested the drafter on 40% of the steps of structured output (GB10, Qwen4-35B-A3B NVFP4, DFlash2).
+            // Unset: the device rule (device_rules.h, auto_dflash_one_stream). 0 keeps the arms, 1 turns it on.
+            const bool block_only = !drafters.empty() && std::all_of(drafters.begin(), drafters.end(),
+                [](serving_policy::drafter_kind k) { return k == serving_policy::drafter_kind::block; });
+            if (block_only && by_default && !spec_n_max_set && request->ngpulayers() != 0) {
+                const char * os = std::getenv("LLAMA_LOCALAI_DFLASH_ONE_STREAM");
+                const bool on = os != nullptr ? !strcmp(os, "1") : localai_dev::auto_dflash_one_stream(localai_load_gpus());
+                if (on) {
+                    localai_default_env("LLAMA_LOCALAI_DFLASH_ONE_STREAM", "1");
+                    localai_default_env("LLAMA_LOCALAI_SPEC_MULTI_STREAMS", "1");
+                    SRV_INF("%s", "spec_mode: one stream drafts a fixed block at every step (localai_dflash_one_stream)\n");
+                }
+            }
+            // any other load: the switch is off (an MTP head on the GB10 also starts the path at one stream)
+            const char * os_any = std::getenv("LLAMA_LOCALAI_DFLASH_ONE_STREAM");
+            if (os_any != nullptr && !strcmp(os_any, "1") && !(block_only && by_default && !spec_n_max_set && request->ngpulayers() != 0)) {
+#ifdef _WIN32
+                _putenv_s("LLAMA_LOCALAI_DFLASH_ONE_STREAM", "0");
+#else
+                setenv("LLAMA_LOCALAI_DFLASH_ONE_STREAM", "0", 1);
+#endif
+                SRV_INF("%s", "spec_mode: localai_dflash_one_stream acts only for a DFlash-family drafter in automatic mode with no draft length set; it is off for this load\n");
             }
 #endif
 #if LOCALAI_HAS_SERVING_POLICY
@@ -4484,7 +4642,7 @@ public:
             out["switches"].push_back(prefill_budget_report);
         }
         if (prompt_chunk_auto) {
-            llama_grpc::report_mark_on(out, "localai_prompt_chunk", "moe_fp4");
+            llama_grpc::report_mark_on(out, "localai_prompt_chunk", prompt_chunk_auto_detail);
         }
         if (!prompt_cache_report.is_null() && out.is_object()) {
             out["prompt_cache"] = prompt_cache_report;

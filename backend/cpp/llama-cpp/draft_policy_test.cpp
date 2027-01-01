@@ -857,12 +857,16 @@ struct multi_sim {
     double carry = 0.0;
     bool   idle_seen = false;
     int    cap = 8;
+    int64_t task = 1;  // the request of every stream; a new value is a new request on each
+    int    long_steps = 0; // steps with a draft of 7 or more
+    int    start_steps = 0;  // the first steps of each run_multi call (a new request) accept start_acc
+    double start_acc = 1.0;
 };
 
 static void run_multi(policy & pol, multi_sim & m, int steps) {
     std::vector<slot_in> in;
     for (int i = 0; i < m.n; ++i) {
-        in.push_back({ i, 1, m.cap, 100 });
+        in.push_back({ i, m.task, m.cap, 100 });
     }
     for (int s = 0; s < steps; ++s) {
         const auto k = pol.plan(in);
@@ -878,7 +882,8 @@ static void run_multi(policy & pol, multi_sim & m, int steps) {
         for (int i = 0; i < m.n; ++i) {
             if (k[i] > 0) {
                 m.max_len = std::max(m.max_len, (int) k[i]);
-                m.carry += m.acc;
+                m.long_steps += (i == 0 && k[i] >= 7) ? 1 : 0;
+                m.carry += s < m.start_steps ? m.start_acc : m.acc;
                 const int a = std::min((int) m.carry, (int) k[i]);
                 m.carry -= a;
                 pol.observe_accept(i, k[i], a, nullptr);
@@ -924,6 +929,219 @@ static void test_multi_recovers() {
     m.draft_steps = 0; m.steps = 0; m.tokens = 0.0; m.us = 0.0;
     run_multi(pol, m, 3000);
     EXPECT(m.draft_steps > 0.7 * m.steps, "drafts again after acceptance rises");
+}
+
+// The hold after a lost verdict: level text (ratio between 1/1.03 and 1.03) keeps the short hold, a clear
+// loss doubles it, and new requests end a long hold (multi_hold_fix).
+static void test_multi_hold_fix() {
+    for (int fix = 0; fix < 2; ++fix) {
+        mode_params mp = waking_multi();
+        mp.multi_hold_fix = fix != 0;
+        // level: (1 + 1.15) * 60 / 130 = 0.99
+        multi_sim lv; lv.acc = 1.15;
+        policy pl(params(), true, mp);
+        run_multi(pl, lv, 4000);
+        const double share = (double) lv.draft_steps / lv.steps;
+        if (fix) {
+            EXPECT(share > 0.2, "level text: drafting is measured again after the short hold");
+        } else {
+            EXPECT(share < 0.12, "level text without the fix: the hold doubles up to 512 steps");
+        }
+        // a clear loss (0.92x) for long, then new requests that draft well (1.66x)
+        multi_sim m; m.acc = 1.0;
+        policy pol(params(), true, mp);
+        run_multi(pol, m, 3000);
+        EXPECT(m.draft_steps < 0.15 * m.steps, "mostly plain while drafts lose clearly");
+        m.task = 2; m.acc = 2.6;
+        m.draft_steps = 0; m.steps = 0;
+        run_multi(pol, m, 300);
+        if (fix) {
+            EXPECT(m.draft_steps > 0.6 * m.steps, "new requests end the long hold");
+        } else {
+            EXPECT(m.draft_steps < 0.5 * m.steps, "without the fix the long hold goes on into new requests");
+        }
+    }
+    setenv("LLAMA_LOCALAI_SPEC_MULTI_HOLD_FIX", "0", 1);
+    EXPECT(!mode_params().multi_hold_fix, "LLAMA_LOCALAI_SPEC_MULTI_HOLD_FIX=0 turns it off");
+    unsetenv("LLAMA_LOCALAI_SPEC_MULTI_HOLD_FIX");
+    EXPECT(mode_params().multi_hold_fix, "on by default");
+}
+
+// The acceptance gate forgets the text of the earlier requests (gate_forget). One stream, a fixed block of 3 and a
+// gate length of 7. Every request starts with 12 steps that accept one token a draft (the first drafts of a reply
+// accept less on all text). Structured requests accept 2.8 tokens a draft, documents 1.5 (score 0.75, under the
+// close mark). The gate must stay open from one structured request to the next and close early on documents.
+static void test_gate_forgets_across_requests() {
+    int struct_long[2] = { 0, 0 }, docs_long[2] = { 0, 0 };
+    for (int fg = 0; fg < 2; ++fg) {
+        mode_params mp = waking_multi();
+        mp.multi_len = 3;
+        mp.multi_fixed = false;
+        mp.multi_streams = 1;
+        mp.one_fixed_len = 3;
+        mp.one_gate_len = 7;
+        mp.gate_forget = fg != 0;
+        policy pol(params(), true, mp);
+        multi_sim m;
+        m.n = 1;
+        m.start_steps = 12;
+        m.start_acc = 1.0;
+        for (int r = 0; r < 5; ++r) { // structured requests
+            m.task++;
+            m.acc = 2.8;
+            m.long_steps = 0;
+            run_multi(pol, m, 150);
+            if (r >= 2) {
+                struct_long[fg] += m.long_steps;
+            }
+        }
+        m.task++; // the first documents request after them
+        m.acc = 1.5;
+        m.long_steps = 0;
+        run_multi(pol, m, 150);
+        docs_long[fg] = m.long_steps;
+        if (std::getenv("DPT_DEBUG")) {
+            std::fprintf(stderr, "gate_forget %d: long steps in structured requests 3 to 5: %d of 450; in the documents: %d of 150\n",
+                         fg, struct_long[fg], docs_long[fg]);
+        }
+    }
+    EXPECT(struct_long[1] >= struct_long[0] - 10, "the gate stays open from one structured request to the next");
+    EXPECT(struct_long[1] > 400, "structured requests draft the gate length");
+    EXPECT(docs_long[1] < 70, "documents after structured requests close the gate after the fresh drafts");
+    EXPECT(docs_long[0] > docs_long[1] + 30, "without gate_forget the old memory keeps the gate open longer");
+    // a closed gate does not open on the fresh drafts: prose that never opens it stays at the fixed length
+    {
+        mode_params mp = waking_multi();
+        mp.multi_len = 3;
+        mp.multi_fixed = false;
+        mp.multi_streams = 1;
+        mp.one_fixed_len = 3;
+        mp.one_gate_len = 7;
+        policy pol(params(), true, mp);
+        multi_sim m;
+        m.n = 1;
+        m.acc = 1.5;
+        for (int r = 0; r < 6; ++r) {
+            m.task++;
+            run_multi(pol, m, 100);
+        }
+        EXPECT(m.max_len == 3, "documents alone never open the gate");
+    }
+    setenv("LLAMA_LOCALAI_SPEC_GATE_FORGET", "0", 1);
+    EXPECT(!mode_params().gate_forget, "LLAMA_LOCALAI_SPEC_GATE_FORGET=0 turns it off");
+    unsetenv("LLAMA_LOCALAI_SPEC_GATE_FORGET");
+    EXPECT(mode_params().gate_forget, "on by default");
+}
+
+// A random one-stream sim of the acceptance gate: position i of a draft is accepted with probability p[i] once the
+// earlier ones were; the first start_rounds rounds of a request accept with p scaled by start_scale (the first drafts
+// of a reply accept less on all text). Returns the share of rounds with a draft of 7 or more.
+struct rand_text {
+    std::vector<double> p;
+};
+static const rand_text TEXT_STRUCT = { { 0.87, 0.87, 0.80, 0.75, 0.70, 0.65, 0.60 } };
+static const rand_text TEXT_DOCS   = { { 0.81, 0.77, 0.70, 0.60, 0.55, 0.50, 0.45 } };
+static const rand_text TEXT_PROSE  = { { 0.72, 0.68, 0.60, 0.50, 0.45, 0.40, 0.35 } };
+
+struct rand_one {
+    uint64_t rng = 1;
+    int64_t  task = 100;
+    int      start_rounds = 10;
+    double   start_scale = 0.8;
+    double   tok = 0.0, us = 0.0; // of the last request
+    double next() {
+        rng = rng * 6364136223846793005ULL + 1442695040888963407ULL;
+        return (double) (rng >> 11) / (double) (1ULL << 53);
+    }
+    double request(policy & pol, const rand_text & t, int rounds) {
+        task++;
+        int lng = 0;
+        tok = 0.0;
+        us = 0.0;
+        for (int r = 0; r < rounds; ++r) {
+            const auto k = pol.plan({ { 0, task, 8, 100 } });
+            pol.observe_step(30000 + 1000 * k[0], 1 + k[0], true);
+            us += 30000 + 1000 * k[0];
+            tok += 1;
+            if (k[0] <= 0) {
+                continue;
+            }
+            lng += k[0] >= 7;
+            int a = 0;
+            while (a < k[0] && a < (int) t.p.size() && next() < t.p[a] * (r < start_rounds ? start_scale : 1.0)) {
+                a++;
+            }
+            pol.observe_accept(0, k[0], a, nullptr);
+            tok += a;
+        }
+        return (double) lng / rounds;
+    }
+};
+
+static mode_params one_gate_params() {
+    mode_params mp = waking_multi();
+    mp.multi_len = 3;
+    mp.multi_fixed = false;
+    mp.multi_streams = 1;
+    mp.one_fixed_len = 3;
+    mp.one_gate_len = 7;
+    return mp;
+}
+
+// The gate at one stream, random acceptance (rand_one). After 3 prose requests, 4 structured ones, then documents and
+// prose. Mean over seeds of the share of long rounds in each request.
+static void gate_rand_scenario(const mode_params & mp, int seeds, double out[9], double spd[9] = nullptr) {
+    double dummy[9];
+    if (!spd) spd = dummy;
+    for (int i = 0; i < 9; ++i) out[i] = spd[i] = 0.0;
+    for (int sd = 0; sd < seeds; ++sd) {
+        policy pol(params(), true, mp);
+        rand_one g;
+        g.rng = 1000 + 7919 * (uint64_t) sd;
+        for (int i = 0; i < 3; ++i) g.request(pol, TEXT_PROSE, 100);
+        const rand_text * seq[9] = { &TEXT_STRUCT, &TEXT_STRUCT, &TEXT_STRUCT, &TEXT_STRUCT, &TEXT_DOCS, &TEXT_DOCS,
+                                     &TEXT_PROSE, &TEXT_PROSE, &TEXT_DOCS };
+        for (int i = 0; i < 9; ++i) {
+            out[i] += g.request(pol, *seq[i], 100) / seeds;
+            spd[i] += 1e6 * g.tok / g.us / seeds;
+        }
+    }
+}
+
+// gate_fresh_open: structured requests after prose open the gate within the request; documents and prose are not
+// slower (random acceptance, 400 seeds, sim time of a round 30 ms plus 1 ms a draft token).
+static void test_gate_fresh_open() {
+    double o_off[9], v_off[9], o_on[9], v_on[9];
+    mode_params mp = one_gate_params();
+    mp.gate_fresh_open = false;
+    gate_rand_scenario(mp, 400, o_off, v_off);
+    mp.gate_fresh_open = true;
+    gate_rand_scenario(mp, 400, o_on, v_on);
+    EXPECT(v_on[0] > 1.04 * v_off[0] && v_on[1] > 1.04 * v_off[1], "the first structured requests after prose are faster");
+    EXPECT(o_on[1] > 0.5, "the second structured request drafts the gate length for most of its rounds");
+    for (int i = 2; i < 9; ++i) {
+        EXPECT(v_on[i] > 0.985 * v_off[i], "no request is slower");
+    }
+    EXPECT(o_on[6] < 0.06 && o_on[7] < 0.02, "prose seldom opens the gate");
+    setenv("LLAMA_LOCALAI_SPEC_GATE_FRESH_OPEN", "0", 1);
+    EXPECT(!mode_params().gate_fresh_open, "LLAMA_LOCALAI_SPEC_GATE_FRESH_OPEN=0 turns it off");
+    unsetenv("LLAMA_LOCALAI_SPEC_GATE_FRESH_OPEN");
+    EXPECT(mode_params().gate_fresh_open, "on by default");
+}
+
+static void test_gate_rand_report() {
+    if (!std::getenv("DPT_GATE_RAND")) {
+        return;
+    }
+    for (const double at : { 0.0, 0.84, 0.86, 0.88 }) {
+        mode_params mp = one_gate_params();
+        mp.gate_fresh_open = at > 0.0;
+        mp.gate_fresh_open_at = at;
+        double o[9], v[9];
+        gate_rand_scenario(mp, 400, o, v);
+        std::fprintf(stderr, "fresh_open at %.2f: long share struct %.2f %.2f %.2f %.2f | docs %.3f %.3f | prose %.3f %.3f | docs %.3f\n", at, o[0], o[1], o[2], o[3], o[4], o[5], o[6], o[7], o[8]);
+        std::fprintf(stderr, "                  tok/s    struct %.2f %.2f %.2f %.2f | docs %.3f %.3f | prose %.3f %.3f | docs %.3f\n", v[0], v[1], v[2], v[3], v[4], v[5], v[6], v[7], v[8]);
+    }
 }
 
 static void test_multi_respects_caps_and_one_stream() {
@@ -1177,6 +1395,66 @@ static void test_multi_fixed_from_one_stream() {
     EXPECT(mode_params().multi_streams == 1, "the variable sets the first stream count of the path");
     unsetenv("LLAMA_LOCALAI_SPEC_MULTI_STREAMS");
     EXPECT(mode_params().multi_streams == 2, "two streams when unset");
+}
+
+static void test_one_fixed_len_one_stream_only() {
+    // localai_dflash_one_stream: one stream drafts a fixed block (no arms, no rests, no verdicts); two and more
+    // streams keep the verdicts of the many-stream path
+    mode_params mp = waking_multi();
+    mp.multi_len = 3;
+    mp.multi_fixed = false;
+    mp.multi_streams = 1;
+    mp.one_fixed_len = 3;
+    mp.one_gate_len = 7;
+    multi_sim one;
+    one.n = 1;
+    one.acc = 0.3; // drafts that lose: the fixed length is drafted anyway, and the gate stays closed
+    policy pol(params(), true, mp);
+    run_multi(pol, one, 500);
+    EXPECT(one.draft_steps >= one.steps - mp.wake - 1, "one stream drafts at every step");
+    EXPECT(one.max_len == 3, "one stream drafts the fixed length while few drafts are accepted");
+    EXPECT(!one.idle_seen, "the drafter never rests");
+    EXPECT(!pol.mode().settled(1), "the arms of one stream are not used");
+    multi_sim good;
+    good.n = 1;
+    good.acc = 2.8; // the first two positions are nearly always accepted: the gate opens
+    policy pg(params(), true, mp);
+    run_multi(pg, good, 600);
+    EXPECT(good.max_len == 7, "one stream drafts the gate length on text that accepts the drafts");
+    mp.one_gate_len = 0;
+    multi_sim nogate;
+    nogate.n = 1;
+    nogate.acc = 2.8;
+    policy pn(params(), true, mp);
+    run_multi(pn, nogate, 600);
+    EXPECT(nogate.max_len == 3, "without the gate length one stream keeps the fixed length");
+    mp.one_gate_len = 7;
+    multi_sim many;
+    many.n = 4;
+    many.acc = 0.3;
+    policy p4(params(), true, mp);
+    run_multi(p4, many, 4000);
+    EXPECT(many.max_len == 3, "four streams keep the many-stream length");
+    EXPECT(many.draft_steps < 0.15 * many.steps, "four streams keep the verdicts");
+    mp.multi_streams = 2; // the path does not start at one stream: the length is not used
+    multi_sim off;
+    off.n = 1;
+    policy po(params(), true, mp);
+    for (int i = 0; i < 400; ++i) {
+        const auto q = po.plan({ { 0, 1, 8, 100 } });
+        po.observe_step(10000 + 2000 * q[0], 1 + q[0], true);
+    }
+    EXPECT(po.mode().settled(1), "without the path at one stream, one stream keeps the controller");
+    setenv("LLAMA_LOCALAI_SPEC_ONE_FIXED_LEN", "7", 1);
+    EXPECT(mode_params().one_fixed_len == 7, "the variable sets the length");
+    unsetenv("LLAMA_LOCALAI_SPEC_ONE_FIXED_LEN");
+    EXPECT(mode_params().one_fixed_len == 0, "off when unset");
+    setenv("LLAMA_LOCALAI_DFLASH_ONE_STREAM", "1", 1);
+    EXPECT(mode_params().one_fixed_len == 3, "the switch drafts 3 tokens");
+    EXPECT(mode_params().one_gate_len == 7, "and 7 while the gate is open");
+    setenv("LLAMA_LOCALAI_DFLASH_ONE_STREAM", "0", 1);
+    EXPECT(mode_params().one_fixed_len == 0, "the switch at 0 is off");
+    unsetenv("LLAMA_LOCALAI_DFLASH_ONE_STREAM");
 }
 
 static void test_short_mtp_group() {
@@ -1709,10 +1987,15 @@ int main() {
     test_multi_drafts_when_it_pays();
     test_multi_falls_back_to_plain();
     test_multi_recovers();
+    test_multi_hold_fix();
+    test_gate_forgets_across_requests();
+    test_gate_fresh_open();
+    test_gate_rand_report();
     test_multi_respects_caps_and_one_stream();
     test_multi_fixed_from_two_streams();
     test_multi_fixed_few_streams_length();
     test_multi_fixed_from_one_stream();
+    test_one_fixed_len_one_stream_only();
     test_multi_takes_the_users_length();
     test_tune_finds_the_best_length();
     test_tune_follows_the_text();

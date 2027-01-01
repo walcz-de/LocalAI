@@ -156,15 +156,27 @@ const std::vector<rule> & rules() {
         { "localai_ext_hc_few_pair",  per_device([](const props & d) { return old_gb10(d) || old_thor(d); }), per_device(auto_ext_hc_few_pair) },
         { "localai_ext_moe_tiles",    per_device(old_gb10), per_device(auto_ext_moe_tiles) },
         { "localai_ext_rows16",        per_device(old_thor_or_gb10), per_device(auto_ext_rows16) },
+        // new with its rule: the state measured on GB10 is the first state of the table (the memory rule of the node then
+        // decides at load time; discrete cards are outside the rule)
+        { "localai_ext_moe_mxfp4",     per_device(auto_ext_moe_mxfp4), per_device(auto_ext_moe_mxfp4) },
         { "localai_ext_hc_link",       per_device(old_thor_or_gb10), per_device(auto_ext_hc_link) },
         { "localai_yield_park",        old_unified_load, auto_yield_park },
         { "localai_gpu_sample_temp",   old_unified_load, auto_gpu_sample_temp },
         { "localai_gpu_sample_penalty", old_unified_load, auto_gpu_sample_penalty },
         { "localai_mtp_len_tune",      [](const std::vector<props> &) { return false; }, auto_mtp_len_tune },
+        // the GB10 rule of grpc-server.cpp (a GB10 load), and the same fixed drafts for an AMD APU
+        { "localai_mtp_one_stream",    per_device(old_gb10), [](const std::vector<props> & g) { return per_device(old_gb10)(g) || auto_mtp_shared_fixed(g); } },
+        { "localai_mtp_vocab_paired",  per_device(old_gb10), [](const std::vector<props> & g) { return per_device(old_gb10)(g) || auto_mtp_shared_fixed(g); } },
         // new with its rule: off on every class (a choice, not a default; see device_rules.h)
         { "localai_prompt_lane",       [](const std::vector<props> &) { return false; }, auto_prompt_lane },
         // new with its rule: the state measured on GB10 and Jetson Thor is the first state of the table
-        { "localai_mtp_prompt_lite",   auto_mtp_prompt_lite, auto_mtp_prompt_lite },
+        { "localai_mtp_prompt_lite",   [](const std::vector<props> & g) { // the rule before the AMD part: every GPU an NVIDIA GPU with shared memory, 11.0 or newer
+            bool all = !g.empty();
+            for (const props & d : g) { all = all && nvidia_unified_at_least(d, 1100); }
+            return all; }, auto_mtp_prompt_lite },
+        // new with its rule: the state measured on GB10 and Jetson Thor is the first state of the table
+        { "localai_dflash_one_stream", auto_dflash_one_stream, auto_dflash_one_stream },
+        { "localai_draft_quant", auto_draft_quant, auto_draft_quant },
         { "localai_fast_logprobs",     auto_fast_logprobs, auto_fast_logprobs },
         // new with its rule: the state measured on Jetson Thor (and GB10 by the same rule) is the first state of the table
         { "localai_ext_head_screen",   per_device(auto_ext_head_screen), per_device(auto_ext_head_screen) },
@@ -173,8 +185,16 @@ const std::vector<rule> & rules() {
         { "localai_moe_groups",        per_device(old_thor), per_device(auto_moe_groups) },
         // new with its rule: the state measured on Jetson Thor (and GB10 by the same rule) is the first state of the table
         { "localai_state_arena",       per_device(auto_state_arena), per_device(auto_state_arena) },
-        // Thor only: on GB10 the 4K median was 1.3% slower, so the rule is `cc == 1100 && integrated`, written apart here
-        { "localai_attn_glue",         per_device(old_thor), per_device(auto_attn_glue) },
+        // Thor and GB10 (cc 11.0 and 12.1, shared memory), off on discrete cards: written apart here from the rule
+        { "localai_attn_glue",         per_device(old_thor_or_gb10), per_device(auto_attn_glue) },
+        // new with its rule (the one-slot chunk): the state measured on GB10 and Jetson Thor is the first state of the table
+        { "localai_prompt_chunk_one_slot", auto_prompt_chunk_one_slot, auto_prompt_chunk_one_slot },
+        // Thor and GB10 (cc 11.0 and 12.1, shared memory), off on discrete cards: written apart here from the rule
+        { "localai_verify_ids",        per_device(old_thor_or_gb10), per_device(auto_verify_ids) },
+        // Thor and GB10 (cc 11.0 and 12.1, shared memory), off on discrete cards: the class of 0367
+        { "localai_verify_ids_taps",   per_device(old_thor_or_gb10), per_device(auto_verify_ids_taps) },
+        // new with its rule: AMD RDNA3.5 that shares the CPU memory, measured on Strix Halo; every NVIDIA class stays off
+        { "localai_moe_reduce_order",  per_device(auto_moe_reduce_order), per_device(auto_moe_reduce_order) },
     };
     static bool filled = false;
     if (!filled) {
@@ -211,7 +231,8 @@ const std::map<std::pair<std::string, std::string>, std::string> & changes() {
                                 "localai_ext_hc_pre", "localai_ext_hc_gate_tile", "localai_ext_ffn_post", "localai_ext_hc_few", "localai_ext_gdn",
                                 "localai_ext_rows16", "localai_ext_hc_link",
                                 "localai_ext_qsa_pick", "localai_ext_qsa_score", "localai_ext_qsa_kv_max",
-                                "localai_ext_q8_few", "localai_ext_hc_few_tr", "localai_ext_moe_down", "localai_ext_moe_half" }) {
+                                "localai_ext_q8_few", "localai_ext_hc_few_tr", "localai_ext_moe_down", "localai_ext_moe_half", "localai_attn_glue", "localai_verify_ids",
+                                "localai_verify_ids_taps" }) {
             c[{ o, "integrated NVIDIA cc 13.0 (hypothetical)" }] = later;
             c[{ o, "discrete NVIDIA cc 12.1 (hypothetical)" }]   = disc;
         }
@@ -223,12 +244,21 @@ const std::map<std::pair<std::string, std::string>, std::string> & changes() {
         c[{ "localai_ext_hc_few_pair", "integrated NVIDIA cc 13.0 (hypothetical)" }] = later;
         c[{ "localai_ext_hc_few_pair", "discrete NVIDIA cc 12.1 (hypothetical)" }]   = disc;
         // the bit-identical switches whose op tests pass on Jetson AGX Orin: floor 8.0 with shared memory
-        // the measured draft length is new: on for a discrete NVIDIA load, where fixed 3 and fixed 4 beat automatic mode
-        // and stock llama.cpp by 4% to 16% (RTX 5090, Qwen4-35B-A3B NVFP4 MTP, 3 rounds)
+        // the measured draft length is new: on for a discrete NVIDIA card, where fixed 3 and fixed 4 beat automatic mode
+        // and stock llama.cpp by 4% to 16% (RTX 5090, Qwen4-35B-A3B NVFP4 MTP, 3 rounds). A GPU with its own memory of
+        // another vendor (a discrete AMD card) stays off: it was not measured.
         for (const device_class & dc : classes()) {
             if (!dc.gpus.empty() && auto_mtp_len_tune(dc.gpus)) {
                 c[{ "localai_mtp_len_tune", dc.name }] = "discrete NVIDIA card: the draft length is measured on the machine (RTX 5090, MTP, 3 rounds)";
             }
+        }
+        // the fixed one-stream drafts and the paired vocabulary guard of the GB10, for a GPU of the same property
+        // (shares the CPU memory, not NVIDIA): a Strix Halo
+        for (const char * o : { "localai_mtp_one_stream", "localai_mtp_vocab_paired", "localai_mtp_prompt_lite" }) {
+            c[{ o, "Strix Halo (gfx1151, integrated)" }] =
+                std::strcmp(o, "localai_mtp_prompt_lite") == 0
+                    ? "AMD APU (shares the CPU memory): the first token is 1% to 2% shorter, same output (Strix Halo, Qwen4-35B-A3B IQ2_XS, PATCHES.md)"
+                    : "AMD APU: the fixed drafts of 3 and the paired guard replace automatic mode, which decoded below stock llama.cpp (Strix Halo, Qwen4-35B-A3B IQ2_XS, PATCHES.md)";
         }
         const char * orin = "bit-identical, checked on Orin by op tests, no end-to-end speed measurement";
         for (const char * o : { "localai_qkv_conv", "localai_prefill_fusion", "localai_softcap_relu_sqr", "localai_ext_hc_pre",
@@ -437,6 +467,38 @@ int main(int argc, char ** argv) {
         std::fprintf(stderr, "FAIL: localai_prompt_lane is on by default for a device class\n");
         failures++;
     }
+    // The block order of the expert sum (0377) is an AMD rule: on Strix Halo only, off for every NVIDIA class, a discrete
+    // AMD card, Apple and the CPU, so the NVIDIA path does not change.
+    for (const device_class & dc : classes()) {
+        const bool on   = per_device(auto_moe_reduce_order)(dc.gpus);
+        const bool want = std::strncmp(dc.name, "Strix Halo", 10) == 0;
+        if (on != want) {
+            std::fprintf(stderr, "FAIL: localai_moe_reduce_order is %s on %s\n", on ? "on" : "off", dc.name);
+            failures++;
+        }
+    }
+    // auto_mtp_file_vocab_paired: integrated NVIDIA at compute capability 11.0 or newer (GB10, Jetson Thor and a later part),
+    // off on every other class. A load of discrete cards keeps the windows.
+    for (const device_class & dc : classes()) {
+        const bool want = std::strncmp(dc.name, "GB10", 4) == 0 || std::strncmp(dc.name, "Jetson Thor", 11) == 0 ||
+                          std::strncmp(dc.name, "integrated NVIDIA cc 13.0", 25) == 0;
+        if (auto_mtp_file_vocab_paired(dc.gpus) != want) {
+            std::fprintf(stderr, "FAIL: auto_mtp_file_vocab_paired is %s on %s\n", want ? "off" : "on", dc.name);
+            failures++;
+        }
+    }
+    // localai_ext_moe_mxfp4: Automatic needs shared memory and the FP4 instruction; a discrete cc 12.0 card stays off
+    for (const device_class & dc : classes()) {
+        if (dc.gpus.size() != 1 || dc.gpus.front().v != vendor::nvidia) {
+            continue;
+        }
+        const props & d    = dc.gpus.front();
+        const bool    want = d.shares_cpu_memory && d.cc >= 1200 && d.fp4_mma;
+        if (auto_ext_moe_mxfp4(d) != want || (!d.shares_cpu_memory && auto_ext_moe_mxfp4(d))) {
+            std::fprintf(stderr, "FAIL: localai_ext_moe_mxfp4 Automatic is %d on %s\n", auto_ext_moe_mxfp4(d) ? 1 : 0, dc.name);
+            failures++;
+        }
+    }
     // The measured devices keep their state, whatever the rules become.
     for (const rule & r : rules()) {
         for (const device_class & dc : classes()) {
@@ -447,7 +509,11 @@ int main(int argc, char ** argv) {
             const bool measured = (gb10 && !(max_row && thor_only_row(r.option.substr(4)))) ||
                                   std::strncmp(dc.name, "Jetson Thor", 11) == 0 ||
                                   (!max_row && std::strncmp(dc.name, "Strix Halo", 10) == 0);
-            if (measured && r.before(dc.gpus) != r.after(dc.gpus)) {
+            // the two MTP draft rows changed on Strix Halo on purpose: automatic mode decoded below stock llama.cpp
+            // there (PATCHES.md, Measured MTP draft length on a Strix Halo)
+            const bool strix_mtp = (r.option == "localai_mtp_one_stream" || r.option == "localai_mtp_vocab_paired" || r.option == "localai_mtp_prompt_lite") &&
+                                   std::strncmp(dc.name, "Strix Halo", 10) == 0;
+            if (measured && !strix_mtp && r.before(dc.gpus) != r.after(dc.gpus)) {
                 std::fprintf(stderr, "FAIL: %s changed on %s, a device it was measured on\n", r.option.c_str(), dc.name);
                 failures++;
             }
@@ -487,6 +553,16 @@ int main(int argc, char ** argv) {
         }
     }
     failures += test_maximum_order();
+    // The rule for one slot of the prompt chunk: GB10 and Jetson Thor (measured) and a later integrated NVIDIA part by the
+    // same rule; every discrete card, Orin, AMD, Apple, a CPU load and a mixed load keep 2048.
+    for (const device_class & dc : classes()) {
+        const bool want = std::strncmp(dc.name, "GB10", 4) == 0 || std::strncmp(dc.name, "Jetson Thor", 11) == 0 ||
+                          std::strncmp(dc.name, "integrated NVIDIA cc 13.0", 25) == 0;
+        if (auto_prompt_chunk_one_slot(dc.gpus) != want) {
+            std::fprintf(stderr, "FAIL: prompt chunk for one slot on %s: want %s\n", dc.name, want ? "on" : "off");
+            failures++;
+        }
+    }
     // The free memory for an allocation: the kernel estimate counts only on a device that shares the memory of the CPU.
     {
         const char * text = "MemTotal:       125000000 kB\nMemFree:          900000 kB\nMemAvailable:   80000000 kB\nHugePages_Total:       0\n";

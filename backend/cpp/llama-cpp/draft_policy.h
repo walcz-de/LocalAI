@@ -341,6 +341,12 @@ inline int32_t env_int_or(const char * name, int32_t def) {
     return (end != v && *end == '\0' && n >= 0 && n <= 64) ? (int32_t) n : def;
 }
 
+// LLAMA_LOCALAI_DFLASH_ONE_STREAM=1 (model option localai_dflash_one_stream): see mode_params::one_fixed_len.
+inline bool dflash_one_stream_from_env() {
+    const char * v = std::getenv("LLAMA_LOCALAI_DFLASH_ONE_STREAM");
+    return v != nullptr && v[0] == '1' && v[1] == '\0';
+}
+
 // LLAMA_LOCALAI_SPEC_ACCEPT_GATE=1 (model option localai_draft_accept_gate): where the many-stream path drafts a
 // fixed length, it drafts a longer one while the measured acceptance of the first two draft positions is high
 // (mode_params::accept_gate). Off when unset.
@@ -452,7 +458,7 @@ struct mode_params {
     // of streams x (1 + length) rows costs the experts of every stream, so on GB10 a draft of 2 or 3
     // tokens won where one of 7 or 16 lost.
     // LLAMA_LOCALAI_SPEC_MULTI_STREAMS=N (set to 1 by the LocalAI server for its MTP default on the NVIDIA
-    // GB10): the path starts at N streams, so 1 also gives one stream the fixed drafts and no rests.
+    // GB10 and on an AMD GPU that shares the memory of the CPU): the path starts at N streams, so 1 also gives one stream the fixed drafts and no rests.
     int32_t multi_streams = env_int_or("LLAMA_LOCALAI_SPEC_MULTI_STREAMS", 2); // 0 turns this off (the arms above at every number of streams)
     int32_t multi_len     = 3;    // the fixed draft length (at most the ceiling); a length the user set wins
     bool    multi_fixed   = multi_fixed_from_env(); // draft multi_len at every step from multi_streams streams:
@@ -460,6 +466,17 @@ struct mode_params {
                                   // draft in the step). Measured on the GB10 and Thor with length 2.
     int32_t multi_few_len = env_int_or("LLAMA_LOCALAI_SPEC_MULTI_FEW_LEN", 0);      // multi_fixed, few streams: this length (0 = multi_len)
     int32_t multi_few_streams = env_int_or("LLAMA_LOCALAI_SPEC_MULTI_FEW_STREAMS", 4); // "few" is up to this many streams
+    // LLAMA_LOCALAI_DFLASH_ONE_STREAM=1 (localai_dflash_one_stream; the LocalAI server sets it, and multi_streams 1, for
+    // a DFlash-family drafter by its device rule): with the path started at one stream, one decoding stream drafts
+    // one_fixed_len tokens at every step, with no verdicts and no probe steps, as multi_fixed does, and the acceptance
+    // gate below drafts one_gate_len tokens instead while the first two draft positions are accepted at gate_open or
+    // more (structured text). Two and more streams keep their own rule (multi_fixed or the verdicts). It wins over
+    // multi_few_len at one stream. GB10, Qwen4-35B-A3B NVFP4, DFlash2, one stream: a fixed 3 was the fastest length
+    // on documents and conversation, a fixed 7 on structured text (5 lost 1% on documents).
+    // LLAMA_LOCALAI_SPEC_ONE_FIXED_LEN=N and LLAMA_LOCALAI_SPEC_ONE_GATE_LEN=N (0: no gate) set the lengths (tests and
+    // measurements). 0: off.
+    int32_t one_fixed_len = env_int_or("LLAMA_LOCALAI_SPEC_ONE_FIXED_LEN", dflash_one_stream_from_env() ? 3 : 0);
+    int32_t one_gate_len  = env_int_or("LLAMA_LOCALAI_SPEC_ONE_GATE_LEN", 7);
     // Measured draft length of the many-stream path (LLAMA_LOCALAI_SPEC_LEN_TUNE=1). The path starts at
     // multi_len and, every tune_every windows, drafts one window at the next longer and one at the next
     // shorter length. The step time of each length is a running average of its own steps (it depends on the
@@ -479,6 +496,15 @@ struct mode_params {
     int32_t multi_backoff_max = 512;  // up to this many
     int32_t multi_refresh = 1024; // drafting steps after which the plain step time is measured again
     double  multi_margin  = 1.03; // drafts must beat plain decoding by this much
+    // A lost verdict doubles the plain hold only when drafting lost clearly (a ratio under 1/multi_margin).
+    // Between 1/multi_margin and multi_margin the two are level within the error of a 16-step window (the
+    // accepted drafts of 8 streams over 16 steps move the ratio by about 4%), and the hold stays at
+    // multi_backoff_min. The hold also belongs to the requests that were measured: when half of the streams
+    // of this number of streams are new requests since the verdict, a hold over multi_backoff_min ends at
+    // multi_backoff_min. On Jetson Thor (Qwen4-35B-A3B, DFlash2, 8 streams) documents were level (0.95x to
+    // 1.07x) and the doubled hold of 512 plain steps went on into the next structured requests, where drafting
+    // was 1.2x: 41% of their steps were plain. LLAMA_LOCALAI_SPEC_MULTI_HOLD_FIX=0 restores the old hold.
+    bool    multi_hold_fix = env_int_or("LLAMA_LOCALAI_SPEC_MULTI_HOLD_FIX", 1) != 0;
     // Acceptance gate (LLAMA_LOCALAI_SPEC_ACCEPT_GATE=1): where the many-stream path drafts a fixed length
     // (multi_fixed), it drafts gate_len tokens instead while the acceptance of the first two draft positions,
     // measured on the verified drafts of all slots with a short memory, is at or above gate_open, and goes back
@@ -501,6 +527,26 @@ struct mode_params {
     double  gate_decay    = 0.993; // weight of the past verified drafts in the gate's acceptance, per verified draft
     double  gate_min_seen = 48.0; // verified drafts (decayed) before the gate may open
     int32_t gate_warm     = 2;    // first rounds of a length that are not timed (a new batch shape builds its graph)
+    // The gate's memory belongs to the text of the requests it measured (gate_decay keeps about 140 verified drafts,
+    // more than a whole request at one stream). When half of the decoding streams are new requests and the gate is
+    // open, the drafts of the new requests are also counted apart. After gate_fresh of them, if their score is under
+    // gate_close, the gate closes and keeps only them as its memory; else nothing changes. NVIDIA GB10 (Qwen4-35B-A3B,
+    // DFlash2, one stream): after structured requests the gate stayed open at 7 drafts for about 136 verified drafts
+    // of the next documents, which accept less (documents 13% slower). The first drafts of a new reply accept less
+    // than the rest on all text, so the check waits for gate_fresh drafts (a short memory closed the gate on the
+    // next structured request). LLAMA_LOCALAI_SPEC_GATE_FORGET=0 keeps one memory for all requests.
+    bool    gate_forget      = env_int_or("LLAMA_LOCALAI_SPEC_GATE_FORGET", 1) != 0;
+    int32_t gate_fresh       = 48;
+    // A closed gate opens only after gate_min_seen verified drafts over its long memory, so after earlier text that
+    // accepted less it opened about 120 drafts into structured requests, often after the request was over (NVIDIA
+    // GB10, Qwen4-35B-A3B, DFlash2, one stream: struct1 112 or 126 tokens/s by when the gate opened). With
+    // gate_fresh_open, the drafts of a new request are also counted apart while the gate is closed. After
+    // gate_fresh_open_n of them, and once more after twice as many, a score of gate_fresh_open_at or more opens the
+    // gate, with those drafts as its memory. The fresh-evidence close check above then applies as before.
+    // LLAMA_LOCALAI_SPEC_GATE_FRESH_OPEN=0 opens on the long memory only.
+    bool    gate_fresh_open    = env_int_or("LLAMA_LOCALAI_SPEC_GATE_FRESH_OPEN", 1) != 0;
+    int32_t gate_fresh_open_n  = 24;
+    double  gate_fresh_open_at = 0.84;
     int32_t gate_check    = 32;   // timed rounds of the floor length before the long one runs,
     int32_t gate_check_long = 64; // and of the long length before the guard compares them
     double  gate_stretch  = 1.5;  // the long round may take this many times the floor round
@@ -1213,6 +1259,7 @@ public:
         int64_t since_probe = 0;
         bool    fixed_noted = false; // multi_fixed: the first fixed plan was logged
         double  ratio = 0.0;       // last verdict: tokens per second with drafts over without
+        int32_t new_since = 0;     // new requests among these streams since the last verdict (multi_hold_fix)
         // measured draft length (mode_params::len_tune)
         int32_t len   = 0;         // the length of the steady windows (0: not started)
         int32_t run   = 0;         // the length of a probe window now (0: a steady window)
@@ -1257,7 +1304,8 @@ public:
         // rested): it holds everything these streams decode, so a rest at the end of the earlier requests
         // (their last plain steps) needs no wake. On the GB10 (Qwen4-35B-A3B, 4 streams) that wake made a
         // quarter of the rounds plain. One stream already does this (mode_controller::new_request).
-        bool all_new = rest_fix();
+        const int32_t n_in = (int32_t) in.size();
+        bool all_new = rest_fix(n_in);
         for (const auto & s : in) {
             all_new = all_new && new_task(s);
         }
@@ -1268,7 +1316,9 @@ public:
             }
             prompt_missed = false;
         }
+        int32_t n_new = 0;
         for (const auto & s : in) {
+            n_new += new_task(s) ? 1 : 0;
             slot(s.id, s.task);
         }
         ceiling_seen = std::max(ceiling_seen, max_cap(in));
@@ -1276,7 +1326,7 @@ public:
             // the drafter skipped batches (a rest at one stream, or a pause): wake it before it drafts
             modes.woken();
             multi_wake_left = mode_par.wake;
-            if (mode_par.multi_fixed && multi_events < 16) {
+            if (fixed_at(n_in) && multi_events < 16) {
                 char nb[160];
                 multi_events++;
                 std::snprintf(nb, sizeof(nb), "spec_auto: %d decoding streams, the drafter rested: %d plain steps before it drafts again\n", (int) in.size(), (int) multi_wake_left);
@@ -1286,12 +1336,28 @@ public:
         const int32_t key_b = slot_bucket((int32_t) in.size());
         multi_state & m = multi_[key_b];
         last.multi_key = key_b;
+        if (mode_par.gate_forget && gate_counting()) {
+            gate_new += n_new;
+            if (n_new > 0 && 2 * gate_new >= n_in) {
+                gate_new = 0;
+                gate_fresh_on = gate_open || mode_par.gate_fresh_open; // a closed gate keeps its memory unless gate_fresh_open
+                gate_fresh_counts.clear();
+            }
+        }
+        if (mode_par.multi_hold_fix) {
+            m.new_since += n_new;
+            if (!m.drafting && m.hold > mode_par.multi_backoff_min && 2 * m.new_since >= n_in) {
+                m.hold    = mode_par.multi_backoff_min;
+                m.backoff = mode_par.multi_backoff_min;
+            }
+        }
         if (multi_wake_left > 0) {
             multi_wake_left--;
             last.multi_kind = -1;
             return out;
         }
-        if (!mode_par.multi_fixed && !m.drafting) {
+        const bool fixed = fixed_at(n_in);
+        if (!fixed && !m.drafting) {
             if (m.probe_left > 0 || m.hold > 0) {
                 if (m.probe_left == 0) {
                     m.hold--;
@@ -1305,19 +1371,22 @@ public:
             }
             m.drafting = true;
         }
-        if (!mode_par.multi_fixed && m.probe_left > 0) {
+        if (!fixed && m.probe_left > 0) {
             last.multi_kind = 2; // the plain step time is measured before the first verdict
             return out;
         }
-        int32_t want = mode_par.multi_fixed && mode_par.multi_few_len > 0 && (int32_t) in.size() <= mode_par.multi_few_streams
+        int32_t want = mode_par.multi_fixed && mode_par.multi_few_len > 0 && n_in <= mode_par.multi_few_streams
                            ? mode_par.multi_few_len : mode_par.multi_len;
+        if (one_fixed(n_in)) {
+            want = mode_par.one_fixed_len;
+        }
         if (gate_on((int32_t) in.size())) {
             want = gate_plan(m, want, (int32_t) in.size());
         }
         const bool wp = wp_on((int32_t) in.size());
         if (wp) {
             want = wp_len(m, want, (int32_t) in.size());
-        } else if (mode_par.len_tune && !mode_par.multi_fixed) {
+        } else if (mode_par.len_tune && !fixed) {
             if (m.len <= 0) {
                 m.len   = std::max<int32_t>(1, std::min(want, tune_cap()));
                 m.since = std::max<int32_t>(0, mode_par.tune_every - 2); // the first probes come early
@@ -1326,7 +1395,7 @@ public:
         }
         const int32_t len = std::max<int32_t>(1, std::min(want, ceiling_seen));
         last.multi_len = len;
-        if ((mode_par.multi_fixed || wp) && !m.fixed_noted && multi_events < 16) {
+        if ((fixed || wp) && !m.fixed_noted && multi_events < 16) {
             char nb[160];
             m.fixed_noted = true;
             multi_events++;
@@ -1360,7 +1429,7 @@ public:
         if (gate_on((int32_t) mp.slots) && kind == 1 && mp.us > 0.0) {
             gate_fold(multi_[mp.key]);
         }
-        if (mode_par.multi_fixed || kind == 0 || kind == -1 || mp.us <= 0.0) {
+        if (fixed_at((int32_t) mp.slots) || kind == 0 || kind == -1 || mp.us <= 0.0) {
             return;
         }
         multi_state & m = multi_[mp.key];
@@ -1421,8 +1490,21 @@ public:
     // ---- acceptance gate (mode_params::accept_gate)
 
     bool gate_on(int32_t n_slots) const {
+        if (one_gate(n_slots)) {
+            return true;
+        }
         return mode_par.accept_gate && mode_par.multi_fixed && !mode_par.window_price &&
                !(mode_par.gate_yields && n_slots <= 1);
+    }
+
+    // localai_dflash_one_stream: the acceptance gate of one stream (mode_params::one_gate_len), with the thresholds
+    // and the guard of the gate.
+    bool one_gate(int32_t n_slots) const {
+        return one_fixed(n_slots) && mode_par.one_gate_len > mode_par.one_fixed_len && !mode_par.window_price;
+    }
+
+    bool gate_counting() const {
+        return mode_par.accept_gate || (mode_par.one_fixed_len > 0 && mode_par.multi_streams == 1 && mode_par.one_gate_len > mode_par.one_fixed_len);
     }
 
     // The draft length of this round for every slot: the fixed length, or the long one while the gate is open.
@@ -1432,8 +1514,10 @@ public:
         const double seen2 = gate_counts.den.size() > 1 ? gate_counts.den[1] : 0.0;
         const double a1 = seen > 0.0 ? gate_counts.num[0] / seen : 0.0;
         const double a2 = seen2 > 0.0 ? gate_counts.num[1] / seen2 : 0.0;
-        const bool open = accept_gate_next(gate_open, a1, a2, seen, seen2, mode_par.gate_open, mode_par.gate_close,
+        const bool open = gate_open_fresh ||
+                          accept_gate_next(gate_open, a1, a2, seen, seen2, mode_par.gate_open, mode_par.gate_close,
                                            mode_par.gate_min_seen);
+        gate_open_fresh = false;
         if (open != gate_open && gate_events < 16) {
             char nb[200];
             gate_events++;
@@ -1446,7 +1530,8 @@ public:
             m.g_off_left--;
             return floor_len;
         }
-        const int32_t long_len = std::min(m.g_cap > 0 ? std::min(m.g_cap, mode_par.gate_len) : mode_par.gate_len, ceiling_seen);
+        const int32_t g_len = one_gate(n_slots) ? mode_par.one_gate_len : mode_par.gate_len;
+        const int32_t long_len = std::min(m.g_cap > 0 ? std::min(m.g_cap, g_len) : g_len, ceiling_seen);
         if (!open || long_len <= floor_len) {
             return floor_len;
         }
@@ -1530,8 +1615,18 @@ public:
     // rests) act where the many-stream path drafts a fixed length and wakes for 32 plain steps after a rest.
     // With the measured length (NVIDIA cards with their own memory) the same fixes measured 1% to 4% slower at
     // 4 and 8 streams on an RTX 5090, so that path keeps the old reading.
-    bool rest_fix() const {
-        return mode_par.multi_fixed && !mode_par.pending_rest;
+    bool rest_fix(int32_t n_slots) const {
+        return fixed_at(n_slots) && !mode_par.pending_rest;
+    }
+
+    // One decoding stream with a fixed draft of one_fixed_len tokens (mode_params::one_fixed_len).
+    bool one_fixed(int32_t n_slots) const {
+        return mode_par.one_fixed_len > 0 && mode_par.multi_streams == 1 && n_slots == 1;
+    }
+
+    // The many-stream path drafts a fixed length at this number of streams: no verdicts, no probes.
+    bool fixed_at(int32_t n_slots) const {
+        return mode_par.multi_fixed || one_fixed(n_slots);
     }
 
     bool wp_on(int32_t n_slots) const {
@@ -1805,6 +1900,7 @@ public:
         }
         // tokens per step of the slots: 1 + accepted per slot with drafts, 1 without
         m.ratio = (1.0 + m.a) * m.tp / m.td;
+        m.new_since = 0;
         const bool pays = m.ratio >= mode_par.multi_margin;
         char b[200];
         if (pays) {
@@ -1812,7 +1908,8 @@ public:
             m.drafting = true;
             m.hold = 0;
         } else {
-            m.backoff = m.backoff <= 0 ? mode_par.multi_backoff_min : std::min(m.backoff * 2, mode_par.multi_backoff_max);
+            const bool level = mode_par.multi_hold_fix && m.ratio * mode_par.multi_margin >= 1.0;
+            m.backoff = (m.backoff <= 0 || level) ? mode_par.multi_backoff_min : std::min(m.backoff * 2, mode_par.multi_backoff_max);
             m.drafting = false;
             m.hold = m.backoff;
             m.probe_left = 0;
@@ -1852,7 +1949,7 @@ public:
             return;
         }
         last.valid = false;
-        if (last.paused && clean && n_tokens > last.n_base && rest_fix()) {
+        if (last.paused && clean && n_tokens > last.n_base && rest_fix(last.n_base)) {
             // no slot could draft because every slot still held a draft: the batch carried those drafts, so the
             // server ran the drafter on it (it rests only on a batch without drafts). Not a rest, no wake. On the
             // GB10 (Qwen4-35B-A3B, 4 streams) such steps after each new prompt cost 25% of the rounds in plain steps.
@@ -1915,9 +2012,41 @@ public:
         st.counts.add(n_draft, n_accepted);
         global.decay(par.decay_global);
         global.add(n_draft, n_accepted);
-        if (mode_par.accept_gate) {
+        if (gate_counting()) {
             gate_counts.decay(mode_par.gate_decay);
             gate_counts.add(n_draft, n_accepted);
+            if (gate_fresh_on && !gate_open && mode_par.gate_fresh_open) {
+                // a closed gate and a new request: the request's own drafts may open it (gate_fresh_open)
+                gate_fresh_counts.add(n_draft, n_accepted);
+                const accept_counts & f = gate_fresh_counts;
+                const int32_t n = (int32_t) f.den[0];
+                if (n == mode_par.gate_fresh_open_n || n == 2 * mode_par.gate_fresh_open_n) {
+                    const double f2 = f.den.size() > 1 ? f.den[1] : 0.0;
+                    const bool open = accept_gate_next(false, f.num[0] / f.den[0], f2 > 0.0 ? f.num[1] / f2 : 0.0, f.den[0], f2,
+                                                       mode_par.gate_fresh_open_at, mode_par.gate_close, 0.0);
+                    if (open) {
+                        gate_counts = gate_fresh_counts; // the request's own drafts become the memory
+                        gate_open_fresh = true;          // gate_plan opens on them
+                        gate_fresh_on = false;
+                    } else if (n == 2 * mode_par.gate_fresh_open_n) {
+                        gate_fresh_on = false;
+                    }
+                }
+            } else if (gate_fresh_on && !gate_open) {
+                gate_fresh_on = false; // the gate closed on its own
+            } else if (gate_fresh_on) {
+                gate_fresh_counts.add(n_draft, n_accepted);
+                const accept_counts & f = gate_fresh_counts;
+                if (f.den[0] >= mode_par.gate_fresh) {
+                    const double f2 = f.den.size() > 1 ? f.den[1] : 0.0;
+                    const bool keep = accept_gate_next(true, f.num[0] / f.den[0], f2 > 0.0 ? f.num[1] / f2 : 0.0, f.den[0], f2,
+                                                       mode_par.gate_open, mode_par.gate_close, mode_par.gate_min_seen);
+                    if (!keep) {
+                        gate_counts = gate_fresh_counts; // the gate closes at the next plan, on the new requests only
+                    }
+                    gate_fresh_on = false;
+                }
+            }
         }
         if (mode_par.len_tune) {
             tune_counts.decay(mode_par.tune_decay);
@@ -2098,6 +2227,10 @@ private:
     accept_counts wp_counts;   // verified drafts for the window price (short memory)
     accept_counts gate_counts; // verified drafts for the acceptance gate (short memory)
     bool gate_open = false;    // acceptance gate: the long length is drafted
+    int32_t gate_new = 0;        // gate_forget: new requests since the last fresh start
+    bool          gate_fresh_on = false; // gate_forget: the drafts of the new requests are counted apart
+    accept_counts gate_fresh_counts;     // gate_forget: those drafts
+    bool          gate_open_fresh = false; // gate_fresh_open: the next plan opens the gate
     int  gate_events = 0, gate_off_events = 0; // its log lines
     calibration calib;
     std::map<int32_t, curve> step_cost;  // by slot bucket and context bucket
