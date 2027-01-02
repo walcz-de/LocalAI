@@ -4,6 +4,7 @@
 #include <cctype>
 #include <cmath>
 #include <cstdlib>
+#include <limits>
 #include <vector>
 #include <optional>
 #include <string>
@@ -208,6 +209,15 @@ struct backend_sampling_model {
     // penalty is sampled on the backend as well, up to temperature_max_slots
     // requests.
     bool penalty_chain = false;
+    // localai_ext_head_screen_rows: the screen of the output head runs for the steps whose rows take the device greedy
+    // pick (patches 0108, 0220) and not for rows a backend sampler reads. A greedy request with a plain chain then keeps
+    // the device greedy pick, which gives the same token, and is not sampled on the backend.
+    bool greedy_device_ids = false;
+    // The most active requests for which greedy_device_ids keeps a greedy request off the backend. Above it the request is
+    // sampled on the backend as usual: the GPUs that read the head of a step of 1 row through a sketch (the head sketch
+    // of an AMD GPU that shares the CPU memory) have no device pick, so a step of several rows reads the full head and
+    // the host takes the largest value, which is slower than sampling on the backend.
+    int greedy_device_ids_max_slots = std::numeric_limits<int>::max();
 };
 
 // backend_sampling_request is what backend_sampling:auto knows about a request.
@@ -235,6 +245,9 @@ inline bool use_backend_sampling(const backend_sampling_model & model,
                                  int active_slots) {
     if (!model.gpu_offload || model.tensor_split || request.grammar || request.reasoning_budget ||
             request.pre_sampling_probs || active_slots < 1) {
+        return false;
+    }
+    if (request.greedy_chain && model.greedy_device_ids && active_slots <= model.greedy_device_ids_max_slots) {
         return false;
     }
     if (request.greedy_chain && model.greedy_requests && active_slots <= model.greedy_max_slots) {

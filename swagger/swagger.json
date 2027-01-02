@@ -21332,6 +21332,82 @@
             }
         },
         "/api/models/files": {
+            "get": {
+                "description": "Returns the relative path, size and LoRA status of the files under the models directory, in all sub-folders, ordered by folder and name. The LoRA status (yes, no or unknown) comes from the tensor names and metadata in the safetensors or GGUF header, not from the file name; LoHa and LoKr adapters count as yes, and pickle formats are unknown. Filters apply before offset and limit. Hidden entries, unfinished downloads and symbolic links that lead out of the models directory are left out. A folder that does not exist has no files.",
+                "tags": [
+                    "models"
+                ],
+                "summary": "List the files of the models directory",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Folder relative to the models directory",
+                        "name": "folder",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "Only files with this extension",
+                        "name": "extension",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "Only files whose name contains this text, any letter case",
+                        "name": "name",
+                        "in": "query"
+                    },
+                    {
+                        "enum": [
+                            "yes",
+                            "no",
+                            "unknown"
+                        ],
+                        "type": "string",
+                        "description": "Only files with this LoRA status",
+                        "name": "lora",
+                        "in": "query"
+                    },
+                    {
+                        "type": "integer",
+                        "description": "Matching files to skip",
+                        "name": "offset",
+                        "in": "query"
+                    },
+                    {
+                        "type": "integer",
+                        "description": "Maximum number of files (default 200, at most 1000)",
+                        "name": "limit",
+                        "in": "query"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/localai.ListModelFilesResponse"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/schema.ErrorResponse"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/schema.ErrorResponse"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/schema.ErrorResponse"
+                        }
+                    }
+                }
+            },
             "post": {
                 "description": "Fetches a file such as a LoRA adapter (.safetensors) from an https URL on a public host into a path under the models directory. The path must be relative, must not contain \"..\", and must end in a weight extension (.safetensors, .gguf, .bin, .pt, .pth, .ckpt, .onnx). An existing file is not replaced unless overwrite is true. The size is checked against max_bytes (default 2 GiB, at most 8 GiB) before and after the download. The call returns when the download ends.",
                 "tags": [
@@ -40170,6 +40246,25 @@
                 }
             }
         },
+        "localai.ListModelFilesResponse": {
+            "type": "object",
+            "properties": {
+                "files": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/localai.ModelFileEntry"
+                    }
+                },
+                "folder": {
+                    "description": "Folder is the folder that was listed; empty for the whole directory.",
+                    "type": "string"
+                },
+                "truncated": {
+                    "description": "Truncated says that more files match than Files holds.",
+                    "type": "boolean"
+                }
+            }
+        },
         "localai.LoadOutcomesResponse": {
             "type": "object",
             "properties": {
@@ -40195,6 +40290,10 @@
                 },
                 "routes": {
                     "description": "Routes limits the connections of the worker: nats, websocket. Empty allows any.",
+                "next_offset": {
+                    "description": "NextOffset is the offset of the next page when truncated is true.",
+                    "type": "integer"
+                },
                     "type": "array",
                     "items": {
                         "type": "string"
@@ -40284,6 +40383,18 @@
                 }
             }
         },
+        "localai.ModelFileEntry": {
+            "type": "object",
+            "properties": {
+                "bytes": {
+                    "type": "integer"
+                },
+                "path": {
+                    "description": "Path is relative to the models directory.",
+                    "type": "string"
+                }
+            }
+        },
         "localai.ModelResponse": {
             "type": "object",
             "properties": {
@@ -40308,6 +40419,15 @@
                 },
                 "pending_cleanup": {
                     "type": "integer"
+                },
+                "lora": {
+                    "description": "LoRA is yes, no or unknown, read from the content of the file.",
+                    "type": "string",
+                    "enum": [
+                        "yes",
+                        "no",
+                        "unknown"
+                    ]
                 },
                 "success": {
                     "type": "boolean"

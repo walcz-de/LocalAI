@@ -313,7 +313,7 @@ test.describe('Runtime tuning: speed rows', () => {
     await level(page, 'prompts', 'off').click()
     await expect(level(page, 'prompts', 'off')).toHaveAttribute('aria-checked', 'true')
     await expect(page.getByTestId('rt-speed-prompts-line')).toHaveText('Off: every step of this row is off, as in plain llama.cpp.')
-    await expect(page.getByTestId('rt-applied')).toContainText('Faster prompts: Off: 41 settings changed')
+    await expect(page.getByTestId('rt-applied')).toContainText('Faster prompts: Off: 44 settings changed')
     await expect(level(page, 'replies', 'auto')).toHaveAttribute('aria-checked', 'true')
     await save(page).click()
     await expect.poll(() => state.patches.length).toBe(1)
@@ -367,7 +367,7 @@ test.describe('Runtime tuning: speed rows', () => {
     await save(page).click()
     await expect.poll(() => state.patches.length).toBe(1)
     const written = lastPatch(state).options
-    expect(written).toHaveLength(1 + 41 + 43 + 4)
+    expect(written).toHaveLength(1 + 44 + 45 + 4)
     // The steps for one kind of hardware are not written.
     expect(written).not.toContain('localai_metal_fa_gqa:false')
   })
@@ -460,7 +460,7 @@ test.describe('Runtime tuning: speed rows', () => {
       localai_ext_hc_gate_mma: 'NVIDIA CUDA',
       localai_ext_hc_gate_tile: 'NVIDIA CUDA; Automatic: NVIDIA with shared memory, 8.0 or newer',
       localai_ext_moe_fp4: 'NVIDIA CUDA',
-      localai_ext_moe_mxfp4: 'NVIDIA CUDA, FP4 tensor cores (compute capability 12.0 and 12.1)',
+      localai_ext_moe_mxfp4: 'NVIDIA CUDA, FP4 tensor cores (compute capability 12.0 and 12.1); Automatic: NVIDIA with shared memory, 12.0 or newer, when the copy fits',
       localai_ext_hc_post: 'NVIDIA CUDA',
       localai_ext_ffn_post: 'NVIDIA CUDA; Automatic: NVIDIA with shared memory, 8.0 or newer',
       localai_int8_dense_wide: 'NVIDIA CUDA',
@@ -473,7 +473,10 @@ test.describe('Runtime tuning: speed rows', () => {
       localai_ext_hc_few: 'NVIDIA CUDA; Automatic: NVIDIA with shared memory, 8.0 or newer',
       localai_ext_gdn: 'NVIDIA CUDA; Automatic: NVIDIA with shared memory, 11.0 or newer',
       localai_ext_gdn_replay: 'Where localai_ext_gdn runs',
+      localai_ext_gdp: 'NVIDIA CUDA; Automatic: NVIDIA with shared memory, 11.0 or newer',
       localai_gdn_qkv_bf16: 'NVIDIA CUDA',
+      localai_gdn_z_bf16: 'NVIDIA CUDA',
+      localai_int8_dense_tma: 'NVIDIA CUDA, compute capability 9.0 or newer; Automatic: NVIDIA with shared memory, 11.0 or newer',
       localai_ext_hc_link: 'NVIDIA CUDA; Automatic: NVIDIA with shared memory, 11.0 or newer',
       localai_q1_mmvq: 'NVIDIA CUDA',
       localai_ext_hc_few_pair: 'NVIDIA CUDA; Automatic: NVIDIA with shared memory, 11.0 or newer',
@@ -486,6 +489,8 @@ test.describe('Runtime tuning: speed rows', () => {
       localai_ext_moe_half: 'NVIDIA CUDA; Automatic: NVIDIA with shared memory, 11.0 or newer',
       localai_ext_moe_tiles: 'NVIDIA CUDA; Automatic: NVIDIA with shared memory, 12.0 or newer',
       localai_ext_head_screen: 'NVIDIA CUDA; Automatic: NVIDIA with shared memory, 11.0 or newer',
+      localai_ext_head_screen_rows: 'NVIDIA CUDA; Automatic: NVIDIA with shared memory, 11.0 or newer',
+      localai_ext_head_sketch: 'NVIDIA CUDA and AMD ROCm (32-lane waves)',
       localai_result_batch: 'Every backend',
       localai_yield_park: 'GPU that shares memory with the CPU',
       localai_gpu_sample_temp: 'GPU that shares memory with the CPU',
@@ -503,8 +508,9 @@ test.describe('Runtime tuning: speed rows', () => {
       localai_draft_window_price: 'Any GPU, a model with its MTP head inside the file',
       localai_draft_accept_gate: 'Any GPU, a model with its MTP head inside the file',
       localai_dflash_one_stream: 'Any GPU, a DFlash-family drafter; Automatic: NVIDIA with shared memory, 11.0 or newer',
-      localai_draft_quant: 'Any GPU with a full-precision drafter file; Automatic: NVIDIA with shared memory, 11.0 or newer',
+      localai_draft_quant: 'Any GPU, a drafter file with full-precision matrices; Automatic: NVIDIA with shared memory, 11.0 or newer',
       localai_prompt_lane: 'Every backend',
+      localai_exact_verify: 'NVIDIA CUDA; off by default',
       localai_softcap_relu_sqr: 'NVIDIA CUDA; Automatic: NVIDIA with shared memory, 8.0 or newer',
       localai_mxfp4_gb10: 'NVIDIA GB10',
       localai_mmq_few_dense: 'NVIDIA Thor',

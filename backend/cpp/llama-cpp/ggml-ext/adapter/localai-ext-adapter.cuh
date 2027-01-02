@@ -35,13 +35,18 @@
 #include "localai-gdn-ninfer.cuh"
 #include "localai-int8-dense-cast.cuh" // 0376: the BF16 qkv rows of the int8 matmul (localai.gdn)
 #include "localai-ssm-conv-policy.cuh"
+// the kernels of the patch series that localai.gdp runs or stands for (0320, 0322, 0395)
+#include "localai-gdn-heads.cuh"
+#include "localai-qkv-conv-policy.cuh"
 
 #include "../localai-ext/localai-ext.h"
 #include "localai-device-props.cuh" // the rules of the automatic defaults (backend/cpp/llama-cpp/device_rules.h)
 
 #include <cstddef>
 
-#ifdef LOCALAI_EXT_CUDA
+// HIP: only a translation unit that defines LOCALAI_EXT_HIP_HEAD before it includes this file (localai-ext-head-screen.cu: the
+// 2-bit sketch of the output head) sees the helpers below. The other ops of the extension are not built for HIP.
+#if defined(LOCALAI_EXT_CUDA) || defined(LOCALAI_EXT_HIP_HEAD)
 
 // the q8_1 image of an activation as the MMQ kernels read it: blocks of 128 values, block (column block, token) at
 // column block * n_tokens + token, the quantised values after 16 bytes of scales
@@ -193,7 +198,8 @@ static inline mm_path mul_mat_path(const ggml_tensor * w, const int64_t n_cols, 
 
     const int cc        = cc_of(device);
     const int warp_size = warp_size_of(device);
-    if (!GGML_CUDA_CC_IS_NVIDIA(cc) || ggml_cuda_op_mul_mat_use_fwht(&dst) || ggml_cuda_should_use_mm_small_k(w, &src1, &dst)) {
+    if (!(GGML_CUDA_CC_IS_NVIDIA(cc) || GGML_CUDA_CC_IS_AMD(cc)) || ggml_cuda_op_mul_mat_use_fwht(&dst) ||
+            ggml_cuda_should_use_mm_small_k(w, &src1, &dst)) {
         return mm_path::other;
     }
     const bool few = ggml_cuda_should_use_mmq_few(w, &src1, nullptr, &dst, cc);
@@ -309,4 +315,4 @@ static inline void mul_mat_plain(ggml_backend_cuda_context & ctx, const ggml_ten
 
 } // namespace localai_ext_adapter
 
-#endif // LOCALAI_EXT_CUDA
+#endif // LOCALAI_EXT_CUDA || LOCALAI_EXT_HIP_HEAD

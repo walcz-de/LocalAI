@@ -11,6 +11,7 @@ import (
 	"time"
 
 	pb "github.com/mudler/LocalAI/pkg/grpc/proto"
+	"github.com/mudler/LocalAI/pkg/lineengine"
 )
 
 // Default end-of-turn ids of the Qwen-family models Strata serves
@@ -23,7 +24,8 @@ var defaultEOSIDs = []int{248044, 248046}
 // Hy4-Flash, which runs on its own engine program ("strata-hy4"); see hy4.go.
 // Inkling is Thinking Machines Inkling 2 Mini, which runs on a third engine
 // program ("strata-inkling"); see inkling.go. Glimmer is Meta Muse-Glimmer
-// 1.5 30B, on a fourth ("strata-glimmer"); see glimmer.go.
+// 1.5 30B, on a fourth ("strata-glimmer"); see glimmer.go. NemoChonk is Mistral 5
+// NemoChonk-Nano-95B-A7B, on a fifth ("strata-nemochonk"); see nemochonk.go.
 // family:deepseek41 is refused at load: Strata ships an engine for it
 // (strata-dsv41) since v0.2.39, but this backend does not drive it.
 const (
@@ -31,6 +33,7 @@ const (
 	familyHy4        = "hy4"
 	familyInkling    = "inkling"
 	familyGlimmer    = "glimmer"
+	familyNemochonk  = "nemochonk"
 	familyDeepSeek41 = "deepseek41"
 )
 
@@ -57,7 +60,7 @@ type loadConfig struct {
 	// build is set when the pack does not exist yet and must be made from the
 	// GGUF files before the engine starts (the pack_gguf option).
 	build *packBuild
-	// family is familyQwen, familyHy4, familyInkling or familyGlimmer.
+	// family is familyQwen, familyHy4, familyInkling, familyGlimmer or familyNemochonk.
 	family string
 
 	// hy4 is set for the Hy4 family: the files of a .strata model and the
@@ -73,6 +76,10 @@ type loadConfig struct {
 	// model and the options of the strata-glimmer engine. Nil for every other
 	// family.
 	glimmer *glimmerConfig
+
+	// nemochonk is set for the NemoChonk family: the files of a NemoChonk model
+	// and the options of the strata-nemochonk engine. Nil for every other family.
+	nemochonk *nemochonkConfig
 
 	// nativePack is set when the pack is a native (IQ) pack, the kind the iq
 	// pack tool makes. The engine refuses it without --native, --spec and
@@ -116,6 +123,9 @@ func (c loadConfig) engineArgs() []string {
 	}
 	if c.glimmer != nil {
 		return c.glimmerEngineArgs()
+	}
+	if c.nemochonk != nil {
+		return c.nemochonkEngineArgs()
 	}
 	var args []string
 	if !c.noPackFlag {
@@ -245,35 +255,26 @@ func planPack(c *loadConfig, opts *pb.ModelOptions, kv map[string]string) (strin
 // every backend with the model and binds to the first Load that succeeds.
 func parseLoad(opts *pb.ModelOptions) (loadConfig, error) {
 	c := loadConfig{ctxSize: int(opts.GetContextSize()), mainGPU: strings.TrimSpace(opts.GetMainGPU())}
-	kv := map[string]string{}
-	for _, o := range opts.GetOptions() {
-		k, v, _ := strings.Cut(o, ":")
-		k, v = strings.TrimSpace(k), strings.TrimSpace(v)
-		if k == "env" {
-			if !strings.Contains(v, "=") {
-				return c, fmt.Errorf("strata: env option %q must be KEY=VALUE", v)
-			}
-			c.env = append(c.env, v)
-			continue
+	kv, many := lineengine.SplitOptions(opts.GetOptions(), "env")
+	for _, v := range many["env"] {
+		if !strings.Contains(v, "=") {
+			return c, fmt.Errorf("strata: env option %q must be KEY=VALUE", v)
 		}
-		kv[k] = v
+		c.env = append(c.env, v)
 	}
 	for k, v := range opts.GetEnvVars() {
 		c.env = append(c.env, k+"="+v)
 	}
 	c.family = familyQwen
-	switch f := kv["family"]; f {
-	case "", familyQwen:
-	case familyHy4:
-		c.family = familyHy4
-	case familyInkling:
-		c.family = familyInkling
-	case familyGlimmer:
-		c.family = familyGlimmer
-	case familyDeepSeek41:
-		return c, errors.New("strata: family:deepseek41 is not supported: Strata v0.2.15 removed DeepSeek V4.1, and although it is back since v0.2.39 as the strata-dsv41 engine, this backend does not drive that engine")
-	default:
-		return c, fmt.Errorf("strata: family %q must be %s, %s, %s or %s", f, familyQwen, familyHy4, familyInkling, familyGlimmer)
+	if f := kv["family"]; f != "" {
+		spec, ok := lookupFamily(f)
+		if !ok {
+			return c, unknownFamilyError(f)
+		}
+		if spec.refusal != "" {
+			return c, errors.New(spec.refusal)
+		}
+		c.family = spec.name
 	}
 	envName := "STRATA_ENGINE_PATH"
 	c.enginePath = kv["engine_path"]
@@ -289,14 +290,8 @@ func parseLoad(opts *pb.ModelOptions) (loadConfig, error) {
 	}
 	c.enginePath = enginePath
 
-	if c.family == familyHy4 {
-		return parseHy4(c, kv, opts)
-	}
-	if c.family == familyInkling {
-		return parseInkling(c, kv, opts)
-	}
-	if c.family == familyGlimmer {
-		return parseGlimmer(c, kv, opts)
+	if spec := familyOrQwen(c.family); spec.parse != nil {
+		return spec.parse(c, kv, opts)
 	}
 
 	pack, dirs, err := planPack(&c, opts, kv)
@@ -346,27 +341,18 @@ func parseRuntime(c *loadConfig, kv map[string]string) {
 	c.python = kv["python"]
 	c.mediaMarker = kv["media_marker"]
 	if v := kv["engine_args"]; v != "" {
-		c.extraArgs = strings.Fields(v)
+		c.extraArgs = lineengine.SplitArgs(v)
 	}
 }
 
 // parseTimeouts reads the two timeouts and the end-of-turn ids.
 func parseTimeouts(c *loadConfig, kv map[string]string) error {
-	c.readyTimeout = 15 * time.Minute
-	if v := kv["ready_timeout"]; v != "" {
-		d, err := time.ParseDuration(v)
-		if err != nil || d <= 0 {
-			return fmt.Errorf("strata: bad ready_timeout %q", v)
-		}
-		c.readyTimeout = d
+	var err error
+	if c.readyTimeout, err = lineengine.PositiveDuration(kv, "ready_timeout", 15*time.Minute); err != nil {
+		return fmt.Errorf("strata: %w", err)
 	}
-	c.stopTimeout = defaultStopTimeout
-	if v := kv["stop_timeout"]; v != "" {
-		d, err := time.ParseDuration(v)
-		if err != nil || d <= 0 {
-			return fmt.Errorf("strata: bad stop_timeout %q", v)
-		}
-		c.stopTimeout = d
+	if c.stopTimeout, err = lineengine.PositiveDuration(kv, "stop_timeout", defaultStopTimeout); err != nil {
+		return fmt.Errorf("strata: %w", err)
 	}
 	if v := kv["eos_ids"]; v != "" {
 		c.eos = []int{}

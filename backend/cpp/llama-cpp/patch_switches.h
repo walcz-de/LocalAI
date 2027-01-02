@@ -74,6 +74,7 @@ inline constexpr patch_switch patch_switches[] = {
     { "localai_moe_reduce_order",     "LLAMA_LOCALAI_MOE_REDUCE_ORDER"     }, // patches/0377
     { "localai_verify_ids",           "LLAMA_LOCALAI_VERIFY_IDS"           }, // patches/0367
     { "localai_verify_ids_taps",      "LLAMA_LOCALAI_VERIFY_IDS_TAPS"      }, // patches/0390
+    { "localai_exact_verify",         "LLAMA_LOCALAI_EXACT_VERIFY"         }, // patches/0368
     { "localai_q1_mmvq",              "LLAMA_LOCALAI_Q1_MMVQ"              }, // patches/0333
     { "localai_prefill_fusion",       "LLAMA_LOCALAI_PREFILL_FUSION"       }, // patches/0134
     { "localai_ext_hc_pre",           "LLAMA_LOCALAI_EXT_HC_PRE"           }, // ggml-ext, op localai.hc.pre
@@ -92,9 +93,14 @@ inline constexpr patch_switch patch_switches[] = {
     { "localai_ext_moe_half",         "LLAMA_LOCALAI_EXT_MOE_HALF"          }, // ggml-ext
     { "localai_ext_moe_tiles",        "LLAMA_LOCALAI_EXT_MOE_TILES"         }, // ggml-ext
     { "localai_ext_head_screen",      "LLAMA_LOCALAI_EXT_HEAD_SCREEN"       }, // ggml-ext
+    { "localai_ext_head_screen_rows", "LLAMA_LOCALAI_EXT_HEAD_SCREEN_ROWS"  }, // ggml-ext, steps of 2 to 8 rows
+    { "localai_ext_head_sketch",      "LLAMA_LOCALAI_EXT_HEAD_SKETCH"       }, // ggml-ext, 2-bit sketch of the head
     { "localai_ext_gdn",              "LLAMA_LOCALAI_EXT_GDN"              }, // ggml-ext, op localai.gdn
     { "localai_ext_gdn_replay",       "LLAMA_LOCALAI_EXT_GDN_REPLAY"       }, // ggml-ext, localai.gdn in a replay context
+    { "localai_ext_gdp",              "LLAMA_LOCALAI_EXT_GDP"              }, // ggml-ext, op localai.gdp
     { "localai_gdn_qkv_bf16",         "LLAMA_LOCALAI_GDN_QKV_BF16"         }, // patches/0376
+    { "localai_gdn_z_bf16",           "LLAMA_LOCALAI_GDN_Z_BF16"           }, // patches/0391
+    { "localai_int8_dense_tma",       "LLAMA_LOCALAI_INT8_DENSE_TMA"       }, // patches/0392
     { "localai_ext_hc_link",          "LLAMA_LOCALAI_EXT_HC_LINK"          }, // ggml-ext, linked localai.hc.post / localai.ffn.post
     { "localai_ext_qsa_pick",         "LLAMA_LOCALAI_EXT_QSA_PICK"         }, // ggml-ext, ops localai.qsa.pick and localai.qsa.mask
     { "localai_ext_qsa_score",        "LLAMA_LOCALAI_EXT_QSA_SCORE"        }, // ggml-ext, op localai.qsa.score

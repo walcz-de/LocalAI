@@ -76,6 +76,17 @@ func registerModelTools(s *mcp.Server, client LocalAIClient, opts Options) {
 	})
 
 	mcp.AddTool(s, &mcp.Tool{
+		Name:        ToolListModelFiles,
+		Description: "List files under the models directory, in all sub-folders, with size and lora (yes, no, unknown), read from the file content and not the name. For which LoRA adapters are installed, set lora to yes and no folder. unknown: cannot be told, such as .pt or .ckpt files. A model with the option lora_dir:<folder> (get_model_config) loads only LoRAs whose path starts with that folder; report other files as outside it. In <lora:PATH:WEIGHT>, PATH is relative to that folder, without extension. While truncated is true, call again with offset set to next_offset.",
+	}, func(ctx context.Context, _ *mcp.CallToolRequest, args ListModelFilesRequest) (*mcp.CallToolResult, any, error) {
+		resp, err := client.ListModelFiles(ctx, args)
+		if err != nil {
+			return errorResult(err), nil, nil
+		}
+		return jsonResult(resp), nil, nil
+	})
+
+	mcp.AddTool(s, &mcp.Tool{
 		Name:        ToolGetJobStatus,
 		Description: "Poll the status of an install/delete/upgrade job by id. Returns processed, progress, message, and error fields.",
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, args struct {

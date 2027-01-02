@@ -49,6 +49,8 @@
 //                         rule (device_rules.h, auto_draft_quant) turns it on for a load with a draft model
 //   0361 prompt_lane      every backend (server loop); off unless its variable is 1. The device rule of
 //                         grpc-server.cpp (device_rules.h, auto_prompt_lane) keeps it off on every load
+//   0368 exact_verify     a GPU (it acts only in the CUDA backend); off unless its variable is 1. No device rule
+//                         turns it on, and Maximum does not
 //   0070, 0071 (Metal)    a Metal device
 //   0082 moe_stream       any GPU (it acts only on a MoE model streamed from disk)
 // A switch this file does not know, or a CUDA switch without the CUDA report
@@ -188,6 +190,7 @@ inline report_rule report_rule_of(const std::string & option) {
         { "localai_moe_reduce_order",    report_rule::cuda           }, // 0377 (CUDA and HIP)
         { "localai_verify_ids",          report_rule::cuda           }, // 0367
         { "localai_verify_ids_taps",     report_rule::cuda           }, // 0390
+        { "localai_exact_verify",        report_rule::opt_in_gpu     }, // 0368 (off unless the variable is 1; no device rule turns it on)
         { "localai_q1_mmvq",             report_rule::cuda           }, // 0333
         { "localai_prefill_fusion",      report_rule::cuda           }, // 0134
         { "localai_ext_hc_pre",          report_rule::cuda           }, // ggml-ext
@@ -206,10 +209,15 @@ inline report_rule report_rule_of(const std::string & option) {
         { "localai_ext_moe_half",        report_rule::cuda           }, // ggml-ext
         { "localai_ext_moe_tiles",       report_rule::cuda           }, // ggml-ext
         { "localai_ext_head_screen",     report_rule::cuda           }, // ggml-ext
+        { "localai_ext_head_screen_rows", report_rule::cuda          }, // ggml-ext
+        { "localai_ext_head_sketch",     report_rule::cuda           }, // ggml-ext
         { "localai_state_arena",         report_rule::cuda           }, // 0365
         { "localai_ext_gdn",             report_rule::cuda           }, // ggml-ext
         { "localai_ext_gdn_replay",      report_rule::every_backend  }, // ggml-ext, localai.gdn in a replay context
+        { "localai_ext_gdp",             report_rule::cuda           }, // ggml-ext
         { "localai_gdn_qkv_bf16",        report_rule::cuda           }, // 0376
+        { "localai_gdn_z_bf16",          report_rule::cuda           }, // 0391
+        { "localai_int8_dense_tma",      report_rule::cuda           }, // 0392
         { "localai_ext_hc_link",         report_rule::cuda           }, // ggml-ext
         { "localai_ext_qsa_pick",        report_rule::cuda           }, // ggml-ext
         { "localai_ext_qsa_score",       report_rule::cuda           }, // ggml-ext

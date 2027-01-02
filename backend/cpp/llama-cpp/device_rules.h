@@ -127,6 +127,8 @@ inline bool nvidia_unified_thor(const props & d) {
 inline bool auto_attn_glue(const props & d) {
     return nvidia_unified_measured(d);
 }
+// 0392 localai_int8_dense_tma (bit-identical: the int8 GEMM of 0122 with TMA loads). Automatic runs it on the unified-memory class (Jetson Thor and GB10, 11.0 or newer), measured on both (GB10 with Qwen4 and NemoChonk end to end; Jetson Thor with Qwen4, first token 2.4% shorter at 4K and 2.1% at 16K, nothing slower); discrete cards were not measured.
+inline bool auto_int8_dense_tma(const props & d) { return nvidia_unified_measured(d); }
 // 0367 localai_verify_ids (bit-identical: the greedy token of each verify row of speculative decoding is picked on the device
 // by the reduction of 0108, a tie, NaN or infinity leaving the row to the host sampler). Automatic runs it on the unified-memory
 // class measured end to end: Jetson Thor and GB10. On Thor the host argmax over the 248,320 logits of a row costs 0.2 ms per
@@ -199,6 +201,10 @@ inline bool auto_ext_moe_tiles(const props & d) {
 inline bool auto_ext_gdn(const props & d) {
     return nvidia_unified_measured(d);
 }
+// extension localai_ext_gdp (bit-identical while 0128, 0320 and 0322 run; the node also needs them on)
+inline bool auto_ext_gdp(const props & d) {
+    return nvidia_unified_measured(d);
+}
 // extension localai_ext_hc_link (bit-identical; acts only where localai.hc.post or localai.ffn.post runs)
 inline bool auto_ext_hc_link(const props & d) {
     return nvidia_unified_measured(d);
@@ -225,6 +231,13 @@ inline bool auto_ext_moe_down(const props & d) {
 // its planes. Measured on Jetson Thor; a discrete card is outside the rule (it reads fewer bytes there too, but the
 // planes take memory of the card and the kernel was not measured there).
 inline bool auto_ext_head_screen(const props & d) {
+    return nvidia_unified_measured(d);
+}
+// extension localai_ext_head_screen_rows (the greedy tokens are the same, as for localai_ext_head_screen): the screen for
+// steps of 2 to 8 rows and for the verify rows of speculative decoding, and greedy requests take the device greedy pick
+// so that the screen runs. The same rule as localai_ext_head_screen: NVIDIA with shared memory, compute capability 11.0 or
+// newer; a discrete card is outside the rule (the planes take memory of the card).
+inline bool auto_ext_head_screen_rows(const props & d) {
     return nvidia_unified_measured(d);
 }
 // 0365 localai_state_arena (same output): the host buffers of state saves in one pinned arena that is registered once.
@@ -346,8 +359,8 @@ inline bool auto_gpu_sample_penalty(const std::vector<props> & gpus) {
     return load_shares_cpu_memory(gpus);
 }
 
-// localai_draft_quant (draft_quant.h; the target checks every draft token): a full-precision drafter is quantized
-// once to Q8_0 next to it and that copy is loaded. On for a load whose GPUs are NVIDIA GPUs that share the memory of
+// localai_draft_quant (draft_quant.h; the target checks every draft token): the BF16 and F16 matrices of a drafter
+// are quantized once to Q8_0 next to it (quantized and F32 tensors keep their type) and that copy is loaded. On for a load whose GPUs are NVIDIA GPUs that share the memory of
 // the CPU, compute capability 11.0 or newer, where the drafter's weight reads are a measured part of the round. A
 // discrete card loads the drafter as it is until it is measured.
 inline bool auto_draft_quant(const std::vector<props> & gpus) {
@@ -452,6 +465,19 @@ struct max_rule {
     const char * measured;             // where that class was measured
 };
 
+// 0391 localai_gdn_z_bf16: Maximum runs it on NVIDIA GPUs that share the memory of the CPU at compute capability 12.0 or
+// newer (GB10). On Jetson Thor (11.0) the prompts were 0.3% to 0.9% shorter, but speculative decoding with MTP on the
+// structured prompts was 5.3% slower (4 boots, both boots with the switch under both boots without), so Thor keeps it off.
+inline bool max_gdn_z_bf16(const props & d) {
+    return nvidia_unified_at_least(d, 1200);
+}
+
+// localai_ext_head_sketch: the GPUs of the measurements (NVIDIA that shares the memory of the CPU, 11.0 or newer) and an
+// AMD RDNA3.5 GPU that shares it (the Ryzen AI and Strix Halo APUs, wave size 32).
+inline bool max_head_sketch(const props & d) {
+    return nvidia_unified_measured(d) || (amd_rdna3_5(d) && d.shares_cpu_memory);
+}
+
 inline const std::vector<max_rule> & max_rules() {
     // The Maximum rows were measured on Jetson Thor and GB10 (PATCHES.md, the speed rows and the rules of each
     // patch). Nothing else is admitted yet. mmvq_geom and moe_groups follow their Automatic rules (Thor only): on GB10
@@ -468,10 +494,12 @@ inline const std::vector<max_rule> & max_rules() {
         { "localai_int8_dense_wide", speed_row::prompts, nvidia_unified_measured, "0146 rules, Thor and GB10" },
         { "localai_ext_rows16",      speed_row::prompts, nvidia_unified_measured, "rows16 rules, Thor and GB10" },
         { "localai_gdn_qkv_bf16",    speed_row::prompts, nvidia_unified_measured, "0376 rules, Thor and GB10" },
+        { "localai_gdn_z_bf16",      speed_row::prompts, max_gdn_z_bf16,          "0391 rules, GB10; Thor MTP struct1 5.3% slower" },
         { "localai_prompt_chunk",    speed_row::prompts, nvidia_unified_measured, "prompt chunk rules, GB10 and Thor" },
         { "localai_mmvq_geom",       speed_row::replies, auto_mmvq_geom,          "0026 rules, Thor only (the Automatic rule); GB10 plain decode 2% to 4% slower" },
         { "localai_li_small_tile",   speed_row::replies, nvidia_unified_measured, "0096 rules, Thor and GB10" },
         { "localai_moe_groups",      speed_row::replies, auto_moe_groups,         "0121 rules, Thor only (the Automatic rule); GB10 within noise" },
+        { "localai_ext_head_sketch", speed_row::replies, max_head_sketch,          "head sketch, Thor and GB10 (op microbench), Strix Halo (op microbench and 1-stream served decode)" },
     };
     return rules;
 }

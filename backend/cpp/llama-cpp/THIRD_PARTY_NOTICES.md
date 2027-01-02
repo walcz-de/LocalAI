@@ -23,8 +23,9 @@ patch credits the idea and this file has no entry.
   a producer that converts the value tile from FP32 to BF16, and the removal of the ragged,
   BF16-state and normalising variants. LocalAI also added a chain kernel for the ggml extension
   operation `localai.gdn` (the convolution, the norm of q and k and the prepare packets in one
-  kernel, our own code around the shared prepare part) and a BF16 value input of the recurrence;
-  the header lists these changes too.
+  kernel, our own code around the shared prepare part) and a BF16 value input of the recurrence,
+  then (patch `0395-cuda-gdn-ninfer-gdp.patch`) a prepare kernel and a form of the recurrence for
+  the GDP layers of the operation `localai.gdp`; the header lists these changes too.
 
 A second set of files is derived from a later commit of the same project:
 
@@ -83,10 +84,26 @@ A second set of files is derived from a later commit of the same project:
 - Also used by: the ggml extension operation `localai.qsa.score` (`LLAMA_LOCALAI_EXT_QSA_SCORE`, `ggml-ext/`), as a
   source of the idea only (release v0.11.0, its windowed block scores): the scores that the causal mask hides are not
   computed. No Basalt code is copied.
-- Also used by: the ggml extension operation `localai.head.screen` (`LLAMA_LOCALAI_EXT_HEAD_SCREEN`, `ggml-ext/`), as a
+- Also used by: the ggml extension operation `localai.head.screen` (`LLAMA_LOCALAI_EXT_HEAD_SCREEN` and `LLAMA_LOCALAI_EXT_HEAD_SCREEN_ROWS`, `ggml-ext/`), as a
   source of the idea only (release v0.11.0, its int8 head screen): a pass over a smaller copy of the output head bounds
   every logit, and only the rows that can hold the largest value are computed exactly. The planes, the bounds and the
   exact pass are our own. No Basalt code is copied.
+- Also used by: patch `0392-cuda-int8-dense-tma.patch` (`LLAMA_LOCALAI_INT8_DENSE_TMA`), as a source of the
+  design only (its int8 prefill GEMM, itself after NInfer, Apache-2.0): one producer warp loads the tiles with the
+  Tensor Memory Accelerator into a ring of stages with mbarriers, and consumer warps run the int8 sums. The kernel
+  is written for this patch. No Basalt or NInfer code is copied.
+
+## gufo
+
+- Project: gufo, https://github.com/gufo-org/gufo (read at commit 576680e)
+- Licence: MIT.
+- Used by: the sketch of the ggml extension operation `localai.head.screen` (`LLAMA_LOCALAI_EXT_HEAD_SKETCH`,
+  `ggml-ext/cuda/localai-ext-head-screen.cu`), as a source of the idea only (its head sketch, a RaBitQ-style code of the
+  output head after a random rotation): the head rows lose their mean, get a fixed random rotation and a code of a few
+  bits per value, and a step bounds every logit from the code with a probabilistic bound before the exact pass. The
+  rotation for 3072 values, the 2-bit level code, the layout, the bounds and the load check are our own. No gufo code
+  is copied. The screen of the output head with the 5-bit planes (`LLAMA_LOCALAI_EXT_HEAD_SCREEN`) also credits the
+  head screen of gufo for its idea.
 
 ## PrismML llama.cpp fork
 

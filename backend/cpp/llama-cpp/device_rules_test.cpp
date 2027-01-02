@@ -60,6 +60,11 @@ bool thor_only_row(const std::string & option) {
     return option == "localai_mmvq_geom" || option == "localai_moe_groups";
 }
 
+// the Maximum row that leaves Jetson Thor out on purpose: 0391 made MTP on structured prompts slower there (see changes())
+bool thor_off_row(const std::string & option) {
+    return option == "localai_gdn_z_bf16";
+}
+
 const std::vector<device_class> & classes() {
     static const std::vector<device_class> c = {
         { "GB10 (DGX Spark, cc 12.1, integrated)",           { nvidia(1210, true, 48, 24, true) } },
@@ -145,6 +150,7 @@ const std::vector<rule> & rules() {
         { "localai_ext_ffn_post",      per_device(old_thor_or_gb10), per_device(auto_ext_ffn_post) },
         { "localai_ext_hc_few",        per_device(old_thor_or_gb10), per_device(auto_ext_hc_few) },
         { "localai_ext_gdn",           per_device(old_thor_or_gb10), per_device(auto_ext_gdn) },
+        { "localai_ext_gdp",           per_device(old_thor_or_gb10), per_device(auto_ext_gdp) },
         { "localai_ext_qsa_pick",      per_device(old_thor_or_gb10), per_device(auto_ext_qsa_pick) },
         { "localai_ext_qsa_score",     per_device(old_thor_or_gb10), per_device(auto_ext_qsa_score) },
         { "localai_ext_qsa_kv_max",    per_device(old_thor_or_gb10), per_device(auto_ext_qsa_kv_max) },
@@ -180,6 +186,8 @@ const std::vector<rule> & rules() {
         { "localai_fast_logprobs",     auto_fast_logprobs, auto_fast_logprobs },
         // new with its rule: the state measured on Jetson Thor (and GB10 by the same rule) is the first state of the table
         { "localai_ext_head_screen",   per_device(auto_ext_head_screen), per_device(auto_ext_head_screen) },
+        // new with its rule: the state measured on Jetson Thor and GB10 is the first state of the table
+        { "localai_ext_head_screen_rows", per_device(auto_ext_head_screen_rows), per_device(auto_ext_head_screen_rows) },
         // the Automatic rules of 0026 and 0121 (`cc == 1100 && integrated` in the patches), now written once here
         { "localai_mmvq_geom",         per_device(old_thor), per_device(auto_mmvq_geom) },
         { "localai_moe_groups",        per_device(old_thor), per_device(auto_moe_groups) },
@@ -193,6 +201,8 @@ const std::vector<rule> & rules() {
         { "localai_verify_ids",        per_device(old_thor_or_gb10), per_device(auto_verify_ids) },
         // Thor and GB10 (cc 11.0 and 12.1, shared memory), off on discrete cards: the class of 0367
         { "localai_verify_ids_taps",   per_device(old_thor_or_gb10), per_device(auto_verify_ids_taps) },
+        // new with its rule: the state measured on GB10 and Jetson Thor is the first state of the table
+        { "localai_int8_dense_tma",    per_device(auto_int8_dense_tma), per_device(auto_int8_dense_tma) },
         // new with its rule: AMD RDNA3.5 that shares the CPU memory, measured on Strix Halo; every NVIDIA class stays off
         { "localai_moe_reduce_order",  per_device(auto_moe_reduce_order), per_device(auto_moe_reduce_order) },
     };
@@ -228,7 +238,7 @@ const std::map<std::pair<std::string, std::string>, std::string> & changes() {
         const char * disc  = "a discrete card is outside the rule; no discrete card of this compute capability exists";
         for (const char * o : { "localai_li_small_tile", "localai_hc_norm", "localai_gdn_heads", "localai_qkv_conv",
                                 "localai_gdn_close_split", "localai_prefill_fusion", "localai_softcap_relu_sqr",
-                                "localai_ext_hc_pre", "localai_ext_hc_gate_tile", "localai_ext_ffn_post", "localai_ext_hc_few", "localai_ext_gdn",
+                                "localai_ext_hc_pre", "localai_ext_hc_gate_tile", "localai_ext_ffn_post", "localai_ext_hc_few", "localai_ext_gdn", "localai_ext_gdp",
                                 "localai_ext_rows16", "localai_ext_hc_link",
                                 "localai_ext_qsa_pick", "localai_ext_qsa_score", "localai_ext_qsa_kv_max",
                                 "localai_ext_q8_few", "localai_ext_hc_few_tr", "localai_ext_moe_down", "localai_ext_moe_half", "localai_attn_glue", "localai_verify_ids",
@@ -284,7 +294,15 @@ const std::map<std::pair<std::string, std::string>, std::string> & changes() {
                 // admitted: the measured devices and a later integrated NVIDIA part (Jetson Thor only for the two rows
                 // that follow their Automatic rule); a CPU load gets nothing either way (Maximum wrote the switch
                 // before, but no CUDA switch acts there)
+                if (thor && thor_off_row(m.option)) {
+                    c[{ o, dc.name }] = "Jetson Thor: MTP on the structured prompts was 5.3% slower with 0391 (4 boots, beyond the boot spread in both pairs): Maximum leaves it off";
+                    continue;
+                }
                 if (dc.gpus.empty() || thor || (!thor_only_row(m.option) && (gb10 || future))) {
+                    continue;
+                }
+                // the head sketch was measured on Strix Halo as well: Maximum admits it there, as it did before the rules
+                if (std::string(m.option) == "localai_ext_head_sketch" && std::strncmp(dc.name, "Strix Halo", 10) == 0) {
                     continue;
                 }
                 c[{ o, dc.name }] = std::strncmp(dc.name, "RTX 5090", 8) == 0 ? rtx5090
@@ -507,7 +525,7 @@ int main(int argc, char ** argv) {
             const bool gb10     = std::strncmp(dc.name, "GB10", 4) == 0;
             // the two rows that follow a Thor-only Automatic rule are off on GB10 on purpose (see changes())
             const bool measured = (gb10 && !(max_row && thor_only_row(r.option.substr(4)))) ||
-                                  std::strncmp(dc.name, "Jetson Thor", 11) == 0 ||
+                                  (std::strncmp(dc.name, "Jetson Thor", 11) == 0 && !(max_row && thor_off_row(r.option.substr(4)))) ||
                                   (!max_row && std::strncmp(dc.name, "Strix Halo", 10) == 0);
             // the two MTP draft rows changed on Strix Halo on purpose: automatic mode decoded below stock llama.cpp
             // there (PATCHES.md, Measured MTP draft length on a Strix Halo)

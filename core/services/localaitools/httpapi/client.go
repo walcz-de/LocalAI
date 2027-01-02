@@ -409,6 +409,29 @@ func (c *Client) ImportModelURI(ctx context.Context, req localaitools.ImportMode
 	return &localaitools.ImportModelURIResponse{JobID: raw.ID}, nil
 }
 
+func (c *Client) ListModelFiles(ctx context.Context, req localaitools.ListModelFilesRequest) (*localaitools.ListModelFilesResponse, error) {
+	q := url.Values{}
+	for key, value := range map[string]string{"folder": req.Folder, "extension": req.Extension, "name": req.Name, "lora": req.LoRA} {
+		if value != "" {
+			q.Set(key, value)
+		}
+	}
+	for key, value := range map[string]int{"offset": req.Offset, "limit": req.Limit} {
+		if value != 0 {
+			q.Set(key, strconv.Itoa(value))
+		}
+	}
+	path := routeModelsFiles
+	if len(q) > 0 {
+		path += "?" + q.Encode()
+	}
+	var out localaitools.ListModelFilesResponse
+	if err := c.do(ctx, http.MethodGet, path, nil, &out); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
 func (c *Client) InstallModelFile(ctx context.Context, req localaitools.InstallModelFileRequest) (*localaitools.InstallModelFileResponse, error) {
 	var out localaitools.InstallModelFileResponse
 	if err := c.do(ctx, http.MethodPost, routeModelsFiles, req, &out); err != nil {

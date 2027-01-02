@@ -7178,6 +7178,19 @@ definitions:
           $ref: '#/definitions/library.Info'
         type: array
     type: object
+  localai.ListModelFilesResponse:
+    properties:
+      files:
+        items:
+          $ref: '#/definitions/localai.ModelFileEntry'
+        type: array
+      folder:
+        description: Folder is the folder that was listed; empty for the whole directory.
+        type: string
+      truncated:
+        description: Truncated says that more files match than Files holds.
+        type: boolean
+    type: object
   localai.LoadOutcomesResponse:
     properties:
       outcomes:
@@ -7196,6 +7209,9 @@ definitions:
       label:
         description: Label is a note for the list, for example the name of the machine.
         type: string
+      next_offset:
+        description: NextOffset is the offset of the next page when truncated is true.
+        type: integer
       routes:
         description: 'Routes limits the connections of the worker: nats, websocket.
           Empty allows any.'
@@ -7267,6 +7283,14 @@ definitions:
           of GET /api/features.
         type: boolean
     type: object
+  localai.ModelFileEntry:
+    properties:
+      bytes:
+        type: integer
+      path:
+        description: Path is relative to the models directory.
+        type: string
+    type: object
   localai.ModelResponse:
     properties:
       config: {}
@@ -7285,6 +7309,13 @@ definitions:
       pending_cleanup:
         type: integer
       success:
+      lora:
+        description: LoRA is yes, no or unknown, read from the content of the file.
+        enum:
+        - "yes"
+        - "no"
+        - unknown
+        type: string
         type: boolean
     type: object
   localai.ModelUpgradeRunResponse:
@@ -42453,6 +42484,64 @@ paths:
       tags:
       - models
   /api/models/files:
+    get:
+      description: Returns the relative path, size and LoRA status of the files under
+        the models directory, in all sub-folders, ordered by folder and name. The
+        LoRA status (yes, no or unknown) comes from the tensor names and metadata
+        in the safetensors or GGUF header, not from the file name; LoHa and LoKr adapters
+        count as yes, and pickle formats are unknown. Filters apply before offset
+        and limit. Hidden entries, unfinished downloads and symbolic links that lead
+        out of the models directory are left out. A folder that does not exist has
+        no files.
+      parameters:
+      - description: Folder relative to the models directory
+        in: query
+        name: folder
+        type: string
+      - description: Maximum number of files (default 200, at most 1000)
+        in: query
+        name: limit
+        type: integer
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/localai.ListModelFilesResponse'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/schema.ErrorResponse'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/schema.ErrorResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/schema.ErrorResponse'
+      summary: List the files of the models directory
+      - description: Only files with this extension
+        in: query
+        name: extension
+        type: string
+      - description: Only files whose name contains this text, any letter case
+        in: query
+        name: name
+        type: string
+      - description: Only files with this LoRA status
+        enum:
+        - "yes"
+        - "no"
+        - unknown
+        in: query
+        name: lora
+        type: string
+      - description: Matching files to skip
+        in: query
+        name: offset
+        type: integer
+      tags:
+      - models
     post:
       description: Fetches a file such as a LoRA adapter (.safetensors) from an https
         URL on a public host into a path under the models directory. The path must
